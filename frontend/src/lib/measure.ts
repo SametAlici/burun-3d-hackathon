@@ -9,11 +9,12 @@ export interface ExtraAnchors {
 }
 
 export interface Measurements {
-  nasofrontal: number;   // degrees, angle at nasion between glabella and nose tip (typical 115–135)
-  nasolabial: number;    // degrees, angle at subnasale between columella point and upper-lip point (typical 90–110)
-  tipProjection: number; // mm, how far the tip projects forward of the subnasale along z (tip.z - subnasale.z)
-  length: number;        // mm, nasion → tip distance
-  alarWidth: number;     // mm, |alarBaseL.x - alarBaseR.x|
+  nasofrontal: number;   // derece: glabella–nasion–uç açısı (ideal 115–130°)
+  nasolabial: number;    // derece: kolumella–subnasale–üst dudak açısı (ideal 90–105°)
+  tipProjection: number; // mm: ucun subnasale'ye göre ileri çıkıntısı (tip.z - subnasale.z)
+  length: number;        // mm: nasion → uç mesafesi
+  alarWidth: number;     // mm: |alarBaseL.x - alarBaseR.x|
+  goodeRatio: number;    // Goode oranı: uç projeksiyonu / burun uzunluğu (ideal 0,55–0,60)
   points: {
     glabella: Vec3;
     nasion: Vec3;
@@ -24,6 +25,71 @@ export interface Measurements {
     alarL: Vec3;
     alarR: Vec3;
   };
+}
+
+export type MeasureKey = keyof Omit<Measurements, "points">;
+export type ClinicalStatus = "ideal" | "warn" | "extreme" | "none";
+
+export interface ClinicalRange {
+  min: number;
+  max: number;
+  extremeMin: number;
+  extremeMax: number;
+  rangeLabel: string;
+  note?: string;
+}
+
+export const SURGICAL_LIMIT_WARNING = "Cerrahi sınırları zorluyor — hekim değerlendirmesi gerekir";
+
+export const CLINICAL_RANGES: Partial<Record<MeasureKey, ClinicalRange>> = {
+  nasofrontal: {
+    min: 115,
+    max: 130,
+    extremeMin: 100,
+    extremeMax: 145,
+    rangeLabel: "115–130°",
+  },
+  nasolabial: {
+    min: 90,
+    max: 105,
+    extremeMin: 75,
+    extremeMax: 118,
+    rangeLabel: "90–105°",
+    note: "kadın 95–105°, erkek 90–95°",
+  },
+  goodeRatio: {
+    min: 0.55,
+    max: 0.60,
+    extremeMin: 0.40,
+    extremeMax: 0.72,
+    rangeLabel: "0,55–0,60",
+  },
+};
+
+const ANATOMICAL_LIMITS: Partial<Record<MeasureKey, [number, number]>> = {
+  tipProjection: [10, 42],
+  length: [30, 75],
+  alarWidth: [18, 52],
+};
+
+/** Tek bir ölçümü klinik ideal aralığa ve cerrahi sınırlara göre değerlendirir. */
+export function evaluateMeasure(key: MeasureKey, value: number): ClinicalStatus {
+  const r = CLINICAL_RANGES[key];
+  if (r) {
+    if (value < r.extremeMin || value > r.extremeMax) return "extreme";
+    if (value >= r.min && value <= r.max) return "ideal";
+    return "warn";
+  }
+  const lim = ANATOMICAL_LIMITS[key];
+  if (lim && (value < lim[0] || value > lim[1])) return "extreme";
+  return "none";
+}
+
+/** NL > 118° veya herhangi bir ölçüm ideal aralıktan çok uzaksa uyarı verir. */
+export function hasSurgicalLimitWarning(m: Measurements): boolean {
+  if (m.nasolabial > 118) return true;
+  const keys: MeasureKey[] = ["nasofrontal", "nasolabial", "goodeRatio", "tipProjection", "length", "alarWidth"];
+  return keys.some((k) => evaluateMeasure(k, m[k]) === "extreme");
 }
 
 const MM = 0.001;
@@ -119,12 +185,16 @@ export function computeMeasurements(
 
   // Nazofrontal ve nazolabial açılar klinikte profil (sagittal, y–z) düzleminde ölçülür → x bileşenini at.
   const sag = (p: Vec3): Vec3 => [0, p[1], p[2]];
+  const tipProjection = (tip[2] - subnasale[2]) / MM;
+  const length = dist(nasion, tip) / MM;
+  const goodeRatio = length > 1e-6 ? tipProjection / length : 0;
   return {
     nasofrontal: angleDeg(sag(glabella), sag(nasion), sag(tip)),
     nasolabial: angleDeg(sag(columella), sag(subnasale), sag(lip)),
-    tipProjection: (tip[2] - subnasale[2]) / MM,
-    length: dist(nasion, tip) / MM,
+    tipProjection,
+    length,
     alarWidth: Math.abs(alarL[0] - alarR[0]) / MM,
+    goodeRatio,
     points: {
       glabella,
       nasion,

@@ -7,48 +7,16 @@ import {
   applyTools, buildRig, changeList, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
   type ToolDef, type ToolValues, type ViewId,
 } from "../lib/nose";
-import { computeMeasurements, findExtraAnchors, type Measurements } from "../lib/measure";
+import {
+  computeMeasurements,
+  findExtraAnchors,
+  hasSurgicalLimitWarning,
+  SURGICAL_LIMIT_WARNING,
+} from "../lib/measure";
 import { makePafta } from "../lib/pafta";
 import { VIEWS, viewPose } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
-import MeasureOverlay from "./Measurements";
-
-const fmtNum = (v: number, unit: string) => `${unit === "°" ? Math.round(v) : v.toFixed(1).replace(".", ",")} ${unit}`;
-
-function MeasureTable({ before, after }: { before: Measurements; after: Measurements }) {
-  const rows: [string, keyof Omit<Measurements, "points">, string][] = [
-    ["Nazofrontal açı", "nasofrontal", "°"],
-    ["Nazolabial açı", "nasolabial", "°"],
-    ["Uç projeksiyonu", "tipProjection", "mm"],
-    ["Burun uzunluğu", "length", "mm"],
-    ["Kanat tabanı genişliği", "alarWidth", "mm"],
-  ];
-  return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="label text-left">
-          <th className="font-normal py-1">Ölçüm</th><th className="font-normal text-right">Öncesi</th>
-          <th className="font-normal text-right">Sonrası</th><th className="font-normal text-right">Fark</th>
-        </tr>
-      </thead>
-      <tbody className="tabular-nums">
-        {rows.map(([label, key, unit]) => {
-          const d = after[key] - before[key];
-          return (
-            <tr key={key} className="border-t border-line">
-              <td className="py-1">{label}</td>
-              <td className="text-right">{fmtNum(before[key], unit)}</td>
-              <td className="text-right font-semibold">{fmtNum(after[key], unit)}</td>
-              <td className={`text-right ${Math.abs(d) > 0.05 ? "text-teal-dark font-semibold" : "text-slate-400"}`}>
-                {Math.abs(d) > 0.05 ? (d > 0 ? "+" : "−") + fmtNum(Math.abs(d), unit) : "—"}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
+import MeasureOverlay, { MeasureTable } from "./Measurements";
 
 export interface EditorProps {
   head: HeadData;
@@ -107,7 +75,10 @@ function Slider({ def, value, active, onFocusTool, onChange, onCommit }: {
 }
 
 export default function Editor({ head, timing, warnings = [], onNew }: EditorProps) {
-  const rig = useMemo(() => buildRig(head.base, head.noseMask), [head]);
+  const rig = useMemo(
+    () => buildRig(head.base, head.noseMask, { index: head.subIndex, parents: head.parents }),
+    [head],
+  );
   const before = useMemo(() => head.geometry.clone(), [head]);
   const after = useMemo(() => head.geometry.clone(), [head]);
   const diffMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), []);
@@ -133,6 +104,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const [view, setView] = useState<ViewId>("right45");
   const [mode, setMode] = useState<CompareMode>("side");
   const [curtain, setCurtain] = useState(50);
+  const [showGhost, setShowGhost] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -225,7 +197,12 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   };
   const doPafta = async (fmt: "png" | "pdf") => {
     setBusy("Pafta hazırlanıyor…");
-    try { await makePafta({ head, before, after, rig, values, material: baseMat, look }, fmt); } finally { setBusy(null); }
+    try {
+      await makePafta(
+        { head, before, after, rig, values, material: baseMat, look, measurements: { before: mBefore, after: mAfter } },
+        fmt,
+      );
+    } finally { setBusy(null); }
   };
 
   const onCurtainDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -279,6 +256,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
                 </div>
                 <div className="relative">
                   <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
+                    ghostGeometry={showGhost ? before : null}
                     overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} />
                   <span className="pill absolute top-3 left-3 !text-teal-dark !border-teal/40">sonrası</span>
                 </div>
@@ -286,6 +264,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
             ) : (
               <div className="absolute inset-0">
                 <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
+                    ghostGeometry={showGhost ? before : null}
                     overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
                 <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}>
                   <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
@@ -303,13 +282,28 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
             )}
           </div>
           <div className="border-t border-line px-4 py-2.5 flex flex-wrap items-center gap-2 justify-between">
-            <div className="flex gap-1 bg-mist rounded-full p-1">
-              {(["side", "curtain"] as CompareMode[]).map((m) => (
-                <button key={m} onClick={() => setMode(m)}
-                  className={`px-3 py-1 rounded-full text-sm ${mode === m ? "bg-teal text-white" : "text-slate-600"}`}>
-                  {m === "side" ? "Yan yana" : "Perde"}
-                </button>
-              ))}
+            <div className="flex items-center gap-2">
+              <div className="flex gap-1 bg-mist rounded-full p-1">
+                {(["side", "curtain"] as CompareMode[]).map((m) => (
+                  <button key={m} onClick={() => setMode(m)}
+                    className={`px-3 py-1 rounded-full text-sm ${mode === m ? "bg-teal text-white" : "text-slate-600"}`}>
+                    {m === "side" ? "Yan yana" : "Perde"}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGhost((g) => !g)}
+                aria-pressed={showGhost}
+                title="Sonrası görünümünde öncesi burnu yarı saydam hayalet katman olarak gösterir"
+                className={`px-3 py-1.5 rounded-full text-sm border transition ${
+                  showGhost
+                    ? "bg-teal text-white border-teal"
+                    : "bg-mist text-slate-600 border-transparent hover:border-teal/40"
+                }`}
+              >
+                Hayalet
+              </button>
             </div>
             {hasMap && (
               <div className="flex gap-1 bg-mist rounded-full p-1" title="Fotoğraf: doku fotoğraftaki gibi; Stüdyo: 3D ışık">
@@ -377,11 +371,19 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
                 )}
               </p>
             )}
+            {!showMeasure && changes.length > 0 && hasSurgicalLimitWarning(mAfter) && (
+              <div
+                role="alert"
+                className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+              >
+                ⚠ {SURGICAL_LIMIT_WARNING}
+              </div>
+            )}
           </div>
 
           {showMeasure && (
             <div className="border-t border-line pt-3">
-              <span className="label">Ölçümler (modelden) · NF nazofrontal · NL nazolabial · U uzunluk · UP uç projeksiyonu · KT kanat tabanı</span>
+              <span className="label">Ölçümler (modelden) · NF nazofrontal · NL nazolabial · G Goode · U uzunluk · UP uç projeksiyonu · KT kanat tabanı</span>
               <div className="mt-1"><MeasureTable before={mBefore} after={mAfter} /></div>
             </div>
           )}

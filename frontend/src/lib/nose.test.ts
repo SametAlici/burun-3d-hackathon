@@ -3,7 +3,7 @@ import { makeDemoHead } from "./demoHead";
 import { applyTools, buildRig, measuredEffect, TOOLS, zeroValues, formatValue } from "./nose";
 
 const demo = makeDemoHead();
-const rig = buildRig(demo.positions, demo.noseMask);
+const rig = buildRig(demo.positions, demo.noseMask, demo.index);
 const A = rig.anchors;
 const y = (i: number) => demo.positions[3 * i + 1];
 const x = (i: number) => demo.positions[3 * i];
@@ -91,6 +91,62 @@ describe("davranış kuralları", () => {
       expect(maxStrain).toBeLessThan(0.9);
     });
   }
+
+  it("eğrilik düzeltme: yana kaymış burun ucu yüz orta düzlemine yaklaşır", () => {
+    const shifted = demo.positions.slice();
+    const tipIdx = rig.anchors.tip;
+    const tx = shifted[3 * tipIdx], ty = shifted[3 * tipIdx + 1], tz = shifted[3 * tipIdx + 2];
+    const shiftMm = 0.005; // +5 mm yanal eğrilik
+    for (let i = 0; i < shifted.length / 3; i++) {
+      const dx = shifted[3 * i] - tx;
+      const dy = shifted[3 * i + 1] - ty;
+      const dz = shifted[3 * i + 2] - tz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      // Uç çevresini yumuşakça yana kaydır (yüz simetrisi bozulmaz)
+      shifted[3 * i] += shiftMm * Math.exp(-d2 / (2 * 0.014 * 0.014));
+    }
+    const crookedRig = buildRig(shifted, demo.noseMask, demo.index);
+    const crookedTip = crookedRig.anchors.tip;
+    const faceMidX = crookedRig.anchors.midX;
+    const beforeDist = Math.abs(shifted[3 * crookedTip] - faceMidX);
+
+    // Simetri düzlemi eğri uca değil yüz orta hattına (≈ 0) oturmalı
+    expect(Math.abs(faceMidX)).toBeLessThan(0.001);
+    expect(beforeDist).toBeGreaterThan(0.003);
+
+    const fixed = applyTools(crookedRig, { ...zeroValues(), deviation: 100 });
+    const afterDist = Math.abs(fixed[3 * crookedTip] - faceMidX);
+    expect(afterDist).toBeLessThan(beforeDist * 0.25);
+    expect(afterDist).toBeLessThan(0.001);
+  });
+
+  it("Taubin yumuşatma FLAME boyutunda (< 2 ms) ve yalnızca maskSoft > 0 üzerinde çalışır", () => {
+    // FLAME ≈ 5023 vertex boyutunda mesh
+    const flameLike = makeDemoHead(60, 85);
+    const flameRig = buildRig(flameLike.positions, flameLike.noseMask, flameLike.index);
+    expect(flameRig.smoothGraph).not.toBeNull();
+    const vals = { ...zeroValues(), hump: -2.5, tipProjection: 1.5, tipRotation: 6 };
+    const out = new Float32Array(flameRig.base.length);
+    // Isınma
+    applyTools(flameRig, vals, out);
+    const runs = 20;
+    const t0 = performance.now();
+    for (let k = 0; k < runs; k++) applyTools(flameRig, vals, out);
+    const avgMs = (performance.now() - t0) / runs;
+    expect(avgMs).toBeLessThan(2);
+
+    // Alt bölümlenmiş mesh'te (parents) taban kenar topolojisinin de kurulduğunu doğrula
+    const nBase = flameLike.positions.length / 3;
+    const edgePairs: number[] = [];
+    for (let f = 0; f < flameLike.index.length; f += 3) {
+      edgePairs.push(flameLike.index[f], flameLike.index[f + 1]);
+    }
+    const parents = new Int32Array((nBase + edgePairs.length / 2) * 2);
+    for (let k = 0; k < edgePairs.length; k++) parents[nBase * 2 + k] = edgePairs[k];
+    const subRig = buildRig(flameLike.positions, flameLike.noseMask, { parents });
+    expect(subRig.smoothGraph).not.toBeNull();
+    expect(subRig.smoothGraph!.activeCount).toBe(flameRig.smoothGraph!.activeCount);
+  });
 
   it("biçimlendirme Türkçe ondalık virgül", () => {
     expect(formatValue(-2, "mm")).toBe("−2,0 mm");

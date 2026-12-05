@@ -101,17 +101,22 @@ export function computeAnchors(pos: Float32Array, noseMask?: ArrayLike<number> |
   let mask = new Uint8Array(n);
   if (noseMask && noseMask.length > 0) for (let k = 0; k < noseMask.length; k++) mask[noseMask[k]] = 1;
 
-  // Uç: maskede (yoksa orta hatta yakın) en öndeki nokta
-  const hasMask = noseMask && noseMask.length > 0;
-  let cx = 0;
-  if (!hasMask) {
+  // Yüz orta düzlemi: burun ucundan değil, burun dışı kafa/yüz simetri çapalarından hesaplanır.
+  const hasMask = Boolean(noseMask && noseMask.length > 0);
+  const headCenter = (excludeMask: boolean) => {
     let mn = Infinity, mx = -Infinity;
-    for (let i = 0; i < n; i++) { mn = Math.min(mn, pos[3 * i]); mx = Math.max(mx, pos[3 * i]); }
-    cx = (mn + mx) / 2;
-  }
-  const tip = argBest(n, (i) => (hasMask ? mask[i] === 1 : Math.abs(pos[3 * i] - cx) < 0.015), (i) => pos[3 * i + 2]);
+    for (let i = 0; i < n; i++) {
+      if (excludeMask && mask[i] === 1) continue;
+      const x = pos[3 * i];
+      if (x < mn) mn = x;
+      if (x > mx) mx = x;
+    }
+    return Number.isFinite(mn) && Number.isFinite(mx) ? (mn + mx) / 2 : 0;
+  };
+  let headMidX = headCenter(hasMask);
+  // Uç: maskede (yoksa yüz orta hattı çevresinde) en öndeki nokta
+  const tip = argBest(n, (i) => (hasMask ? mask[i] === 1 : Math.abs(pos[3 * i] - headMidX) < 0.015), (i) => pos[3 * i + 2]);
   const T = get(pos, tip);
-  const midX = T[0];
 
   if (!hasMask) {
     mask = new Uint8Array(n);
@@ -119,45 +124,65 @@ export function computeAnchors(pos: Float32Array, noseMask?: ArrayLike<number> |
       const p = get(pos, i);
       if (dist(p, T) < 0.035 && p[2] > T[2] - 0.03 && p[1] < T[1] + 0.045 && p[1] > T[1] - 0.025) mask[i] = 1;
     }
+    headMidX = headCenter(true);
   }
 
-  const midline = (i: number, tol = 0.004) => Math.abs(pos[3 * i] - midX) < tol;
-  // Nasion: orta hatta, ucun 25–60 mm üstünde, en geride (z en küçük) kalan nokta — kaşlar arası çukur
-  const nasion = argBest(n, (i) => midline(i) && pos[3 * i + 1] > T[1] + 0.025 && pos[3 * i + 1] < T[1] + 0.06 && pos[3 * i + 2] > T[2] - 0.05,
+  const faceMidline = (i: number, tol = 0.004) => Math.abs(pos[3 * i] - headMidX) < tol;
+  // Nasion: yüz orta hattında, ucun 25–60 mm üstünde, en geride (z en küçük) kalan nokta — kaşlar arası çukur.
+  // Önce dar bantta (±1,5 mm) ara ki kavisli yüzeyde kenara kaymasın; bulunamazsa ±4 mm'ye genişlet.
+  const findNasion = (tol: number) => argBest(n,
+    (i) => faceMidline(i, tol) && pos[3 * i + 1] > T[1] + 0.025 && pos[3 * i + 1] < T[1] + 0.06 && pos[3 * i + 2] > T[2] - 0.05,
     (i) => -pos[3 * i + 2]);
-  // Subnasale: ucun 5–25 mm altında, orta hatta en geride kalan nokta (kolumella–dudak birleşimi)
-  const subnasale = argBest(n, (i) => midline(i) && pos[3 * i + 1] < T[1] - 0.004 && pos[3 * i + 1] > T[1] - 0.025 && pos[3 * i + 2] > T[2] - 0.035,
+  const nasion = findNasion(0.0015) >= 0 ? findNasion(0.0015) : findNasion(0.004);
+  // Subnasale: ucun 5–25 mm altında, yüz orta hattında en geride kalan nokta (kolumella–dudak birleşimi)
+  const findSubnasale = (tol: number) => argBest(n,
+    (i) => faceMidline(i, tol) && pos[3 * i + 1] < T[1] - 0.004 && pos[3 * i + 1] > T[1] - 0.025 && pos[3 * i + 2] > T[2] - 0.035,
     (i) => -pos[3 * i + 2]);
+  const subnasale = findSubnasale(0.0015) >= 0 ? findSubnasale(0.0015) : findSubnasale(0.004);
   const N = get(pos, nasion);
   const S = get(pos, subnasale);
-  const onLine = (t: number) => nearest(pos, n, [midX, N[1] + (T[1] - N[1]) * t, N[2] + (T[2] - N[2]) * t + 0.002],
-    (i) => midline(i, 0.005) && pos[3 * i + 2] > Math.min(N[2], T[2]) - 0.01);
-  // Sırt noktalarını yüzeyde bulmak için: o yükseklikte orta hatta en öndeki vertex
-  const dorsalAt = (t: number) => {
-    const y = N[1] + (T[1] - N[1]) * t;
-    return argBest(n, (i) => midline(i, 0.004) && Math.abs(pos[3 * i + 1] - y) < 0.003, (i) => pos[3 * i + 2]);
-  };
-  const rhinion = dorsalAt(0.5) >= 0 ? dorsalAt(0.5) : onLine(0.5);
-  const supratip = dorsalAt(0.82) >= 0 ? dorsalAt(0.82) : onLine(0.82);
-  const columella = nearest(pos, n, [midX, (T[1] + S[1]) / 2, (T[2] + S[2]) / 2 - 0.002], (i) => midline(i, 0.004));
 
-  // Belirli yükseklik bandında (ve istenirse yeterince önde) orta hattan en uzak maske noktası
-  const side = (sgn: number, yLo: number, yHi: number, zMin = -Infinity) => {
+  // Belirli yükseklik bandında (ve istenirse yeterince önde) referans eksenden en uzak maske noktası
+  const side = (sgn: number, yLo: number, yHi: number, zMin = -Infinity, refX = headMidX) => {
     const best = argBest(n, (i) => mask[i] === 1 && pos[3 * i + 1] >= yLo && pos[3 * i + 1] <= yHi &&
-      pos[3 * i + 2] >= zMin && sgn * (pos[3 * i] - midX) > 0, (i) => sgn * (pos[3 * i] - midX));
+      pos[3 * i + 2] >= zMin && sgn * (pos[3 * i] - refX) > 0, (i) => sgn * (pos[3 * i] - refX));
     return best >= 0 ? best : argBest(n, (i) => mask[i] === 1 && pos[3 * i + 1] >= yLo && pos[3 * i + 1] <= yHi &&
-      sgn * (pos[3 * i] - midX) > 0, (i) => sgn * (pos[3 * i] - midX));
+      sgn * (pos[3 * i] - refX) > 0, (i) => sgn * (pos[3 * i] - refX));
   };
   const alarBaseL = side(1, S[1] - 0.004, S[1] + 0.008);
   const alarBaseR = side(-1, S[1] - 0.004, S[1] + 0.008);
+
+  // Simetri düzlemi: kanonik yüz merkezi + nasion + kanat tabanları ortalaması (eğri uçtan bağımsız)
+  const midSamples: number[] = [headMidX];
+  if (nasion >= 0 && Math.abs(N[0] - headMidX) < 0.003) midSamples.push(N[0]);
+  if (alarBaseL >= 0 && alarBaseR >= 0) midSamples.push((pos[3 * alarBaseL] + pos[3 * alarBaseR]) / 2);
+  const midX = midSamples.reduce((acc, v) => acc + v, 0) / midSamples.length;
+
+  // Sırt ve kolumella çapaları: burun eğriyse gerçek sırt çizgisi (N→T) boyunca aranır
+  const onLine = (t: number) => {
+    const rx = N[0] + (T[0] - N[0]) * t;
+    return nearest(pos, n, [rx, N[1] + (T[1] - N[1]) * t, N[2] + (T[2] - N[2]) * t + 0.002],
+      (i) => Math.abs(pos[3 * i] - rx) < 0.005 && pos[3 * i + 2] > Math.min(N[2], T[2]) - 0.01);
+  };
+  // Sırt noktalarını yüzeyde bulmak için: o yükseklikte sırt çizgisine yakın en öndeki vertex
+  const dorsalAt = (t: number) => {
+    const rx = N[0] + (T[0] - N[0]) * t;
+    const y = N[1] + (T[1] - N[1]) * t;
+    return argBest(n, (i) => Math.abs(pos[3 * i] - rx) < 0.005 && Math.abs(pos[3 * i + 1] - y) < 0.003, (i) => pos[3 * i + 2]);
+  };
+  const rhinion = dorsalAt(0.5) >= 0 ? dorsalAt(0.5) : onLine(0.5);
+  const supratip = dorsalAt(0.82) >= 0 ? dorsalAt(0.82) : onLine(0.82);
+  const colX = (T[0] + S[0]) / 2;
+  const columella = nearest(pos, n, [colX, (T[1] + S[1]) / 2, (T[2] + S[2]) / 2 - 0.002], (i) => Math.abs(pos[3 * i] - colX) < 0.005);
+
   // Kanat kenarı (lobül): kanat tabanından daha önde kalan en dış nokta
-  const alarRimL = side(1, S[1] + 0.002, T[1], S[2] - 0.004);
-  const alarRimR = side(-1, S[1] + 0.002, T[1], S[2] - 0.004);
+  const alarRimL = side(1, S[1] + 0.002, T[1], S[2] - 0.004, midX);
+  const alarRimR = side(-1, S[1] + 0.002, T[1], S[2] - 0.004, midX);
   const Rh = get(pos, rhinion);
   // Sırt çizgileri: sırtın üst yüzeyi (rhinion'un en çok 4 mm gerisi). FLAME burun maskesi yan duvarları da
   // kapsadığından bu filtre olmadan "sırt" yanaklara yakın çıkıyordu (gerçek kafada ±15 mm).
-  const dorsumL = side(1, Rh[1] - 0.003, Rh[1] + 0.003, Rh[2] - 0.004);
-  const dorsumR = side(-1, Rh[1] - 0.003, Rh[1] + 0.003, Rh[2] - 0.004);
+  const dorsumL = side(1, Rh[1] - 0.003, Rh[1] + 0.003, Rh[2] - 0.004, Rh[0]);
+  const dorsumR = side(-1, Rh[1] - 0.003, Rh[1] + 0.003, Rh[2] - 0.004, Rh[0]);
 
   return {
     anchors: { midX, tip, nasion, rhinion, supratip, subnasale, columella, alarBaseL, alarBaseR, alarRimL, alarRimR, dorsumL, dorsumR },
@@ -175,7 +200,21 @@ export interface ToolField {
   core?: [number, number];  // lateral: çekirdeğin sol/sağ en dış vertex'i (ölçüm için)
   pivot?: Vec3;             // rotate
   mirror?: Int32Array;      // symmetry: ayna vertex'i
+  shiftX?: Float32Array;    // symmetry: eğri burun eksenini yüz orta düzlemine çekme ofseti
 }
+
+/** Taban topolojisinde Taubin yumuşatma için sıkıştırılmış komşuluk grafiği (yalnız maskSoft > 0). */
+export interface SmoothGraph {
+  activeCount: number;
+  ring: Int32Array;         // [0..activeCount-1] aktif vertex'ler, devamı 1-halka sınır komşuları
+  weights: Float32Array;    // aktif vertex'lerin maskSoft değerleri
+  adjOff: Int32Array;       // CSR ofsetleri (uzunluk: activeCount + 1)
+  adjIdx: Int32Array;       // ring içindeki yerel komşu indeksleri
+}
+
+export type BaseTopology =
+  | ArrayLike<number>
+  | { index?: ArrayLike<number> | null; parents?: ArrayLike<number> | null };
 
 export interface NoseRig {
   n: number;
@@ -184,6 +223,7 @@ export interface NoseRig {
   mask: Uint8Array;
   maskSoft: Float32Array;   // maske içinde 1, dışında 3 mm'de 0'a iner
   fields: Record<string, ToolField>;
+  smoothGraph: SmoothGraph | null;
 }
 
 /** Merkezde Rc yarıçaplı plato (w=1), R'de 0. */
@@ -223,7 +263,95 @@ function coreExtremes(pos: Float32Array, w: Float32Array, midX: number): [number
   return [li, ri, Math.max(half, 0.002)];
 }
 
-export function buildRig(base: Float32Array, noseMask?: ArrayLike<number> | null): NoseRig {
+/** Taban topolojisinden yalnız maskSoft > 0 vertex'ler için CSR komşuluk grafiği kurar. */
+function buildSmoothGraph(
+  n: number,
+  maskSoft: Float32Array,
+  topology?: BaseTopology | null,
+): SmoothGraph | null {
+  if (!topology) return null;
+  let index: ArrayLike<number> | null = null;
+  let parents: ArrayLike<number> | null = null;
+  if (typeof (topology as ArrayLike<number>).length === "number") {
+    index = topology as ArrayLike<number>;
+  } else {
+    const t = topology as { index?: ArrayLike<number> | null; parents?: ArrayLike<number> | null };
+    index = t.index ?? null;
+    parents = t.parents ?? null;
+  }
+  if (!index && !parents) return null;
+
+  const active: number[] = [];
+  const localId = new Int32Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    if (maskSoft[i] > 0) {
+      localId[i] = active.length;
+      active.push(i);
+    }
+  }
+  const activeCount = active.length;
+  if (activeCount === 0) return null;
+
+  const adjSets: Set<number>[] = Array.from({ length: activeCount }, () => new Set<number>());
+  const addEdge = (u: number, v: number) => {
+    if (u === v || u < 0 || v < 0 || u >= n || v >= n) return;
+    const lu = localId[u];
+    const lv = localId[v];
+    if (lu >= 0) adjSets[lu].add(v);
+    if (lv >= 0) adjSets[lv].add(u);
+  };
+
+  // Alt bölümlenmiş FLAME mesh'inde her kenar orta noktası (s >= n) iki FLAME taban ucunu verir
+  if (parents && parents.length >= 2 * n) {
+    const nSub = Math.floor(parents.length / 2);
+    for (let s = n; s < nSub; s++) {
+      addEdge(parents[2 * s], parents[2 * s + 1]);
+    }
+  }
+  // Doğrudan taban üçgenleri (alt bölümleme yoksa tüm üçgenler)
+  if (index) {
+    for (let f = 0; f + 2 < index.length; f += 3) {
+      const a = index[f], b = index[f + 1], c = index[f + 2];
+      if (a < n && b < n && c < n) {
+        addEdge(a, b);
+        addEdge(b, c);
+        addEdge(c, a);
+      }
+    }
+  }
+
+  const ring = active.slice();
+  let totalEdges = 0;
+  for (let k = 0; k < activeCount; k++) {
+    for (const v of adjSets[k]) {
+      if (localId[v] < 0) {
+        localId[v] = ring.length;
+        ring.push(v);
+      }
+      totalEdges++;
+    }
+  }
+  if (totalEdges === 0) return null;
+
+  const adjOff = new Int32Array(activeCount + 1);
+  const adjIdx = new Int32Array(totalEdges);
+  const weights = new Float32Array(activeCount);
+  let ptr = 0;
+  for (let k = 0; k < activeCount; k++) {
+    weights[k] = maskSoft[ring[k]];
+    adjOff[k] = ptr;
+    for (const v of adjSets[k]) adjIdx[ptr++] = localId[v];
+  }
+  adjOff[activeCount] = ptr;
+
+  return { activeCount, ring: Int32Array.from(ring), weights, adjOff, adjIdx };
+}
+
+export function buildRig(
+  base: Float32Array,
+  noseMask?: ArrayLike<number> | null,
+  topology?: BaseTopology | null,
+): NoseRig {
   const n = base.length / 3;
   const { anchors: A, mask } = computeAnchors(base, noseMask);
   const P = (i: number) => get(base, i);
@@ -358,23 +486,54 @@ export function buildRig(base: Float32Array, noseMask?: ArrayLike<number> | null
   }
   // 10) Kanat açıklığı: alar kenarlar
   fields.alarFlare = lateral("alarFlare", radialPair(base, n, P(A.alarRimL), P(A.alarRimR), 0.008, maskSoft, 0.0025));
-  // 11) Eğrilik: ayna eşlemesiyle orta hatta simetrileştirme
+  // 11) Eğrilik: burun eksenini yüz simetri düzlemine (A.midX) çekme + ayna simetrileştirme
   {
     const w = new Float32Array(n);
     const mirror = new Int32Array(n).fill(-1);
+    const shiftX = new Float32Array(n);
     const cand: number[] = [];
     for (let i = 0; i < n; i++) if (maskSoft[i] > 0) cand.push(i);
+
+    // Burun sırtı çapalarının yüz orta düzleminden yanal sapması (nasion ve subnasale yüz orta hattında 0 kabul edilir)
+    const ridgePts = [
+      { y: N[1], dx: 0 },
+      { y: Rh[1], dx: Rh[0] - A.midX },
+      { y: St[1], dx: St[0] - A.midX },
+      { y: T[1], dx: T[0] - A.midX },
+      { y: S[1], dx: 0 },
+    ].sort((a, b) => a.y - b.y);
+    const centerShift = (y: number): number => {
+      if (ridgePts.length === 0) return 0;
+      if (y <= ridgePts[0].y) return ridgePts[0].dx;
+      const last = ridgePts[ridgePts.length - 1];
+      if (y >= last.y) return last.dx;
+      for (let k = 0; k < ridgePts.length - 1; k++) {
+        const a = ridgePts[k], b = ridgePts[k + 1];
+        if (y >= a.y && y <= b.y) {
+          const dy = b.y - a.y;
+          if (dy < 1e-6) return (a.dx + b.dx) / 2;
+          return a.dx + (b.dx - a.dx) * smooth((y - a.y) / dy);
+        }
+      }
+      return 0;
+    };
+
+    const centeredX = new Float32Array(n);
     for (const i of cand) {
-      const p = P(i);
-      const r: Vec3 = [2 * A.midX - p[0], p[1], p[2]];
+      w[i] = maskSoft[i];
+      shiftX[i] = -centerShift(base[3 * i + 1]);
+      centeredX[i] = base[3 * i] + shiftX[i] * maskSoft[i];
+    }
+    for (const i of cand) {
+      const r: Vec3 = [2 * A.midX - centeredX[i], base[3 * i + 1], base[3 * i + 2]];
       let best = -1, bd = Infinity;
       for (const j of cand) {
-        const d = dist(r, P(j));
+        const d = Math.hypot(r[0] - centeredX[j], r[1] - base[3 * j + 1], r[2] - base[3 * j + 2]);
         if (d < bd) { bd = d; best = j; }
       }
-      if (bd < 0.004) { mirror[i] = best; w[i] = maskSoft[i]; }
+      if (bd < 0.006) mirror[i] = best;
     }
-    fields.deviation = { def: def("deviation"), w, mirror };
+    fields.deviation = { def: def("deviation"), w, mirror, shiftX };
   }
   // 12) Uç üstü çukurluğu: supratip, geri (+ = daha derin çukur)
   {
@@ -383,9 +542,29 @@ export function buildRig(base: Float32Array, noseMask?: ArrayLike<number> | null
     fields.supratip = { def: def("supratip"), w, dir: [0, 0, -1] };
   }
 
+  const smoothGraph = buildSmoothGraph(n, maskSoft, topology);
+  const rig: NoseRig = { n, base, anchors: A, mask, maskSoft, fields, smoothGraph };
+
+  // Taubin yumuşatma dar çekirdekli araçlarda (ör. uç genişliği, kolumella) tepe genliğini hafifçe
+  // düşürebilir; doğrusal ön-ölçekleme ile çekirdekte ölçülen etki kaydırıcı değerine birebir tutulur.
+  if (smoothGraph) {
+    for (const t of TOOLS) {
+      if (t.kind === "symmetry") continue;
+      const probe = t.kind === "rotate" ? 10 : 1;
+      const measured = measuredEffect(rig, t.id, probe);
+      if (Math.abs(measured) > 0.5 * probe) {
+        const gain = probe / measured;
+        if (Math.abs(gain - 1) > 0.005) {
+          const clamped = Math.max(0.85, Math.min(1.2, gain));
+          const w = fields[t.id].w;
+          for (let i = 0; i < n; i++) w[i] *= clamped;
+        }
+      }
+    }
+  }
+
   void noseLen;
-  void Rh;
-  return { n, base, anchors: A, mask, maskSoft, fields };
+  return rig;
 }
 
 function normalizeAt(w: Float32Array, core: number) {
@@ -395,16 +574,82 @@ function normalizeAt(w: Float32Array, core: number) {
 
 // ------------------------------------------------------------------ uygula
 
+const TAUBIN_ITERS = 2;
+const TAUBIN_LAMBDA = 0.3;
+const TAUBIN_MU = -0.31;
+
+/**
+ * Yer değiştirme alanına (p - base) hacim koruyucu Taubin yumuşatma uygular.
+ * Yalnız maskSoft > 0 vertex'ler maskSoft ağırlığıyla güncellenir; temel anatomi detayları bozulmaz.
+ */
+function taubinSmoothDisplacements(base: Float32Array, p: Float32Array, g: SmoothGraph): void {
+  const { activeCount, ring, weights, adjOff, adjIdx } = g;
+  const ringLen = ring.length;
+  const dA = new Float32Array(ringLen * 3);
+  const dB = new Float32Array(ringLen * 3);
+
+  for (let k = 0; k < ringLen; k++) {
+    const v = 3 * ring[k], o = 3 * k;
+    dA[o] = p[v] - base[v];
+    dA[o + 1] = p[v + 1] - base[v + 1];
+    dA[o + 2] = p[v + 2] - base[v + 2];
+  }
+  // Sınır (maskSoft = 0) komşuları sabit kalır
+  if (ringLen > activeCount) {
+    dB.set(dA.subarray(activeCount * 3), activeCount * 3);
+  }
+
+  const pass = (src: Float32Array, dst: Float32Array, factor: number) => {
+    for (let k = 0; k < activeCount; k++) {
+      const start = adjOff[k], end = adjOff[k + 1];
+      const deg = end - start;
+      const o = 3 * k;
+      if (deg === 0) {
+        dst[o] = src[o];
+        dst[o + 1] = src[o + 1];
+        dst[o + 2] = src[o + 2];
+        continue;
+      }
+      let ax = 0, ay = 0, az = 0;
+      for (let e = start; e < end; e++) {
+        const no = 3 * adjIdx[e];
+        ax += src[no];
+        ay += src[no + 1];
+        az += src[no + 2];
+      }
+      const inv = 1 / deg;
+      const f = factor * weights[k];
+      dst[o] = src[o] + f * (ax * inv - src[o]);
+      dst[o + 1] = src[o + 1] + f * (ay * inv - src[o + 1]);
+      dst[o + 2] = src[o + 2] + f * (az * inv - src[o + 2]);
+    }
+  };
+
+  for (let it = 0; it < TAUBIN_ITERS; it++) {
+    pass(dA, dB, TAUBIN_LAMBDA);
+    pass(dB, dA, TAUBIN_MU);
+  }
+
+  for (let k = 0; k < activeCount; k++) {
+    const v = 3 * ring[k], o = 3 * k;
+    p[v] = base[v] + dA[o];
+    p[v + 1] = base[v + 1] + dA[o + 1];
+    p[v + 2] = base[v + 2] + dA[o + 2];
+  }
+}
+
 /** Araç değerlerini uygula → yeni konumlar (Float32Array, base ile aynı uzunlukta). */
 export function applyTools(rig: NoseRig, values: ToolValues, out?: Float32Array): Float32Array {
   const { n, base, fields, anchors: A } = rig;
   const p = out ?? new Float32Array(base.length);
   p.set(base);
+  let changed = false;
 
   // 1) Öteleme türü araçlar (orijinal konumdan hesaplanır, toplanır)
   for (const id of ["hump", "tipProjection", "radix", "length", "columella", "supratip"]) {
     const v = values[id] ?? 0;
     if (!v) continue;
+    changed = true;
     const f = fields[id];
     const s = v * MM;
     const d = f.dir!;
@@ -420,6 +665,7 @@ export function applyTools(rig: NoseRig, values: ToolValues, out?: Float32Array)
   for (const id of ["tipWidth", "alarBase", "dorsumWidth", "alarFlare"]) {
     const v = values[id] ?? 0;
     if (!v) continue;
+    changed = true;
     const f = fields[id];
     const half = (v * MM) / 2;
     for (let i = 0; i < n; i++) {
@@ -434,6 +680,7 @@ export function applyTools(rig: NoseRig, values: ToolValues, out?: Float32Array)
   {
     const deg = values.tipRotation ?? 0;
     if (deg) {
+      changed = true;
       const f = fields.tipRotation;
       const [, py, pz] = f.pivot!;
       for (let i = 0; i < n; i++) {
@@ -448,24 +695,40 @@ export function applyTools(rig: NoseRig, values: ToolValues, out?: Float32Array)
       }
     }
   }
-  // 4) Eğrilik düzeltme: p → lerp(p, simetrik(p), t)
+  // 4) Eğrilik düzeltme: önce yüz orta düzlemine (A.midX) çek, sonra simetrileştir
   {
     const t = (values.deviation ?? 0) / 100;
     if (t) {
+      changed = true;
       const f = fields.deviation;
       const src = p.slice();
+      const cen = src.slice();
+      if (f.shiftX) {
+        for (let i = 0; i < n; i++) {
+          const wi = f.w[i];
+          if (wi) cen[3 * i] = src[3 * i] + f.shiftX[i] * wi;
+        }
+      }
       for (let i = 0; i < n; i++) {
+        const wi = f.w[i];
+        if (!wi) continue;
         const j = f.mirror![i];
-        if (j < 0 || !f.w[i]) continue;
-        const sx = (src[3 * i] + (2 * A.midX - src[3 * j])) / 2;
-        const sy = (src[3 * i + 1] + src[3 * j + 1]) / 2;
-        const sz = (src[3 * i + 2] + src[3 * j + 2]) / 2;
-        const k = t * f.w[i];
-        p[3 * i] += (sx - src[3 * i]) * k;
-        p[3 * i + 1] += (sy - src[3 * i + 1]) * k;
-        p[3 * i + 2] += (sz - src[3 * i + 2]) * k;
+        let tx = cen[3 * i], ty = cen[3 * i + 1], tz = cen[3 * i + 2];
+        if (j >= 0) {
+          tx = (cen[3 * i] + (2 * A.midX - cen[3 * j])) / 2;
+          ty = (cen[3 * i + 1] + cen[3 * j + 1]) / 2;
+          tz = (cen[3 * i + 2] + cen[3 * j + 2]) / 2;
+        }
+        const k = t * wi;
+        p[3 * i] = src[3 * i] + (tx - src[3 * i]) * k;
+        p[3 * i + 1] = src[3 * i + 1] + (ty - src[3 * i + 1]) * k;
+        p[3 * i + 2] = src[3 * i + 2] + (tz - src[3 * i + 2]) * k;
       }
     }
+  }
+  // 5) Taubin yumuşatma (2 yineleme, λ=0.3, μ=-0.31, yalnız maskSoft > 0)
+  if (changed && rig.smoothGraph) {
+    taubinSmoothDisplacements(base, p, rig.smoothGraph);
   }
   return p;
 }

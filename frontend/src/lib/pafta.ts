@@ -1,9 +1,17 @@
 // Pafta (F17): 6 standart görünümün öncesi/sonrası tek sayfada PNG ya da PDF.
 import { jsPDF } from "jspdf";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { download } from "./exporter";
 import type { HeadData } from "./head";
-import { changeList, formatValue, type NoseRig, type ToolValues } from "./nose";
+import {
+  computeMeasurements,
+  findExtraAnchors,
+  hasSurgicalLimitWarning,
+  SURGICAL_LIMIT_WARNING,
+  type Measurements,
+} from "./measure";
+import { applyTools, changeList, formatValue, type NoseRig, type ToolValues } from "./nose";
 import { FOV, VIEWS, viewPose } from "./views";
 
 export interface PaftaInput {
@@ -16,6 +24,61 @@ export interface PaftaInput {
   /** Görüntüleyicideki malzeme ve ışık modu (pafta ekrandakiyle aynı görünsün) */
   material?: THREE.Material;
   look?: "photo" | "studio";
+  /** İsteğe bağlı hazır öncesi/sonrası ölçümleri (yoksa rig + values üzerinden hesaplanır) */
+  measurements?: { before: Measurements; after: Measurements };
+}
+
+export interface PaftaMeasureCell {
+  label: string;
+  beforeText: string;
+  afterText: string;
+  changed: boolean;
+}
+
+const fmtDeg = (v: number): string => `${Math.round(v)}°`;
+const fmtMm = (v: number): string => `${v.toFixed(1).replace(".", ",")} mm`;
+const fmtRatio = (v: number): string => v.toFixed(2).replace(".", ",");
+
+/** Alt ölçüm şeridi için 6 temel metriğin öncesi → sonrası metinlerini üretir. */
+export function paftaMeasureRows(before: Measurements, after: Measurements): PaftaMeasureCell[] {
+  return [
+    {
+      label: "Nazofrontal açı",
+      beforeText: fmtDeg(before.nasofrontal),
+      afterText: fmtDeg(after.nasofrontal),
+      changed: Math.abs(after.nasofrontal - before.nasofrontal) >= 0.5,
+    },
+    {
+      label: "Nazolabial açı",
+      beforeText: fmtDeg(before.nasolabial),
+      afterText: fmtDeg(after.nasolabial),
+      changed: Math.abs(after.nasolabial - before.nasolabial) >= 0.5,
+    },
+    {
+      label: "Burun uzunluğu",
+      beforeText: fmtMm(before.length),
+      afterText: fmtMm(after.length),
+      changed: Math.abs(after.length - before.length) >= 0.05,
+    },
+    {
+      label: "Uç projeksiyonu",
+      beforeText: fmtMm(before.tipProjection),
+      afterText: fmtMm(after.tipProjection),
+      changed: Math.abs(after.tipProjection - before.tipProjection) >= 0.05,
+    },
+    {
+      label: "Kanat tabanı",
+      beforeText: fmtMm(before.alarWidth),
+      afterText: fmtMm(after.alarWidth),
+      changed: Math.abs(after.alarWidth - before.alarWidth) >= 0.05,
+    },
+    {
+      label: "Goode oranı",
+      beforeText: fmtRatio(before.goodeRatio),
+      afterText: fmtRatio(after.goodeRatio),
+      changed: Math.abs(after.goodeRatio - before.goodeRatio) >= 0.005,
+    },
+  ];
 }
 
 const FONT = "Inter, system-ui, sans-serif";
@@ -24,7 +87,7 @@ const FOOTER_TEXT = "Görselleştirme amaçlıdır; tıbbi tanı veya cerrahi so
 
 const TILE_RENDER_SIZE = 640;
 const SHEET_W = 3200;
-const SHEET_H = 1450;
+const SHEET_H = 1572;
 const PAD_X = 64;
 const ROW_LABEL_W = 156;
 const ROW_LABEL_GAP = 22;
@@ -35,6 +98,10 @@ const GRID_X = PAD_X + ROW_LABEL_W + ROW_LABEL_GAP;
 const ROW1_Y = 318;
 const ROW_GAP = 40;
 const ROW2_Y = ROW1_Y + TILE_SIZE + ROW_GAP;
+const STRIP_Y = ROW2_Y + TILE_SIZE + 36;
+const STRIP_H = 124;
+const FOOTER_LINE_Y = STRIP_Y + STRIP_H + 28;
+const FOOTER_TEXT_Y = FOOTER_LINE_Y + 52;
 
 function roundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -152,11 +219,76 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
   });
 }
 
+function drawMeasureStrip(
+  ctx: CanvasRenderingContext2D,
+  before: Measurements,
+  after: Measurements,
+): void {
+  const rows = paftaMeasureRows(before, after);
+  const stripW = SHEET_W - PAD_X * 2;
+  const colW = stripW / rows.length;
+
+  roundedRectPath(ctx, PAD_X, STRIP_Y, stripW, STRIP_H, 14);
+  ctx.fillStyle = "#f8fafc";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#dfe5ea";
+  ctx.stroke();
+
+  ctx.textBaseline = "alphabetic";
+  for (let i = 0; i < rows.length; i++) {
+    const colX = PAD_X + i * colW;
+    if (i > 0) {
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(colX, STRIP_Y + 20);
+      ctx.lineTo(colX, STRIP_Y + STRIP_H - 20);
+      ctx.stroke();
+    }
+
+    const row = rows[i];
+    const centerX = colX + colW / 2;
+
+    // Üst satır: ölçüm adı
+    ctx.textAlign = "center";
+    ctx.font = `600 20px ${FONT}`;
+    ctx.fillStyle = "#64748b";
+    ctx.fillText(row.label.toLocaleUpperCase("tr-TR"), centerX, STRIP_Y + 44);
+
+    // Alt satır: öncesi → sonrası (değiştiyse sonrası teal vurgulu)
+    const arrow = "  →  ";
+    ctx.font = `600 26px ${FONT}`;
+    const wBefore = ctx.measureText(row.beforeText).width;
+    const wArrow = ctx.measureText(arrow).width;
+    ctx.font = `700 26px ${FONT}`;
+    const wAfter = ctx.measureText(row.afterText).width;
+    const totalW = wBefore + wArrow + wAfter;
+    let cursorX = centerX - totalW / 2;
+
+    ctx.textAlign = "left";
+    ctx.font = `600 26px ${FONT}`;
+    ctx.fillStyle = "#475569";
+    ctx.fillText(row.beforeText, cursorX, STRIP_Y + 92);
+    cursorX += wBefore;
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(arrow, cursorX, STRIP_Y + 92);
+    cursorX += wArrow;
+
+    ctx.font = `700 26px ${FONT}`;
+    ctx.fillStyle = row.changed ? "#2c5f69" : "#16212b";
+    ctx.fillText(row.afterText, cursorX, STRIP_Y + 92);
+  }
+}
+
 export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promise<void> {
   let renderer: THREE.WebGLRenderer | null = null;
   let scene: THREE.Scene | null = null;
   let beforeMesh: THREE.Mesh | null = null;
   let afterMesh: THREE.Mesh | null = null;
+  let envTex: THREE.Texture | null = null;
+  let roomEnv: RoomEnvironment | null = null;
 
   try {
     const sheet = document.createElement("canvas");
@@ -237,6 +369,17 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
     scene = new THREE.Scene();
     scene.background = new THREE.Color("#ffffff");
 
+    // Stüdyo modunda HeadCanvas ile birebir aynı RoomEnvironment ortam ışığı (yoğunluk 0.35);
+    // fotoğraf modu kendi gölgelemeli malzemesini (photoMaterial) kullandığı için ortam ışığı gerekmez.
+    if (!photo) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      roomEnv = new RoomEnvironment();
+      envTex = pmrem.fromScene(roomEnv, 0.04).texture;
+      scene.environment = envTex;
+      (scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.35;
+      pmrem.dispose();
+    }
+
     const hemi = new THREE.HemisphereLight("#ffffff", "#cbbcb2", 0.55 * kL);
     scene.add(hemi);
 
@@ -305,19 +448,37 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
       drawTile(ctx, renderer.domElement, colX, ROW2_Y);
     }
 
+    // Alt ölçüm şeridi (öncesi → sonrası)
+    const mPair = input.measurements ?? (() => {
+      const extra = findExtraAnchors(input.rig.base, input.rig.anchors);
+      const afterPos = applyTools(input.rig, input.values);
+      return {
+        before: computeMeasurements(input.rig.base, input.rig.anchors, extra),
+        after: computeMeasurements(afterPos, input.rig.anchors, extra),
+      };
+    })();
+    drawMeasureStrip(ctx, mPair.before, mPair.after);
+
     // Alt bilgi ayırıcı çizgi ve yasal uyarı
     ctx.strokeStyle = "#eef2f5";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(PAD_X, 1336);
-    ctx.lineTo(SHEET_W - PAD_X, 1336);
+    ctx.moveTo(PAD_X, FOOTER_LINE_Y);
+    ctx.lineTo(SHEET_W - PAD_X, FOOTER_LINE_Y);
     ctx.stroke();
 
     ctx.font = `400 22px ${FONT}`;
     ctx.fillStyle = "#6b7c8a";
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(FOOTER_TEXT, PAD_X, 1388);
+    ctx.fillText(FOOTER_TEXT, PAD_X, FOOTER_TEXT_Y);
+
+    if (hasSurgicalLimitWarning(mPair.after)) {
+      ctx.font = `600 22px ${FONT}`;
+      ctx.fillStyle = "#b45309";
+      ctx.textAlign = "right";
+      ctx.fillText(`⚠ ${SURGICAL_LIMIT_WARNING}`, SHEET_W - PAD_X, FOOTER_TEXT_Y);
+    }
 
     // İndirme
     const stamp = formatStamp(now);
@@ -348,9 +509,12 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
     alert("Pafta oluşturulamadı: " + message);
   } finally {
     if (scene) {
+      scene.environment = null;
       if (beforeMesh) scene.remove(beforeMesh);
       if (afterMesh) scene.remove(afterMesh);
     }
+    if (envTex) envTex.dispose();
+    if (roomEnv) roomEnv.dispose();
     if (renderer) {
       renderer.dispose();
       renderer.forceContextLoss();

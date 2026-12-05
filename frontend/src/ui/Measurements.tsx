@@ -1,7 +1,14 @@
-// 3D ölçüm katmanı (Canvas içine yerleştirilir): açı/uzunluk çizgileri, nokta işaretleri ve Türkçe etiketler.
+// 3D ölçüm katmanı (Canvas içine yerleştirilir) ve klinik aralık rozetli ölçüm tablosu.
 import { Html, Line } from "@react-three/drei";
 import { useMemo } from "react";
-import type { Measurements } from "../lib/measure";
+import {
+  CLINICAL_RANGES,
+  evaluateMeasure,
+  hasSurgicalLimitWarning,
+  SURGICAL_LIMIT_WARNING,
+  type MeasureKey,
+  type Measurements,
+} from "../lib/measure";
 import type { Vec3 } from "../lib/nose";
 
 const MARKER_RADIUS = 0.0008; // 0,8 mm
@@ -10,6 +17,7 @@ const MARKER_RENDER_ORDER = 11;
 
 const fmtDeg = (v: number): string => `${Math.round(v)}°`;
 const fmtMm = (v: number): string => `${v.toFixed(1).replace(".", ",")} mm`;
+const fmtRatio = (v: number): string => v.toFixed(2).replace(".", ",");
 
 export default function MeasureOverlay({
   m,
@@ -66,7 +74,11 @@ export default function MeasureOverlay({
     { key: "nasofrontal", pos: geometryData.labelPos.nasofrontal, text: `NF ${fmtDeg(m.nasofrontal)}` },
     { key: "nasolabial", pos: geometryData.labelPos.nasolabial, text: `NL ${fmtDeg(m.nasolabial)}` },
     { key: "length", pos: geometryData.labelPos.length, text: `U ${fmtMm(m.length)}` },
-    { key: "tipProjection", pos: geometryData.labelPos.tipProjection, text: `UP ${fmtMm(m.tipProjection)}` },
+    {
+      key: "tipProjection",
+      pos: geometryData.labelPos.tipProjection,
+      text: `UP ${fmtMm(m.tipProjection)} · G ${fmtRatio(m.goodeRatio)}`,
+    },
     { key: "alarWidth", pos: geometryData.labelPos.alarWidth, text: `KT ${fmtMm(m.alarWidth)}` },
   ];
 
@@ -130,5 +142,104 @@ export default function MeasureOverlay({
         </Html>
       ))}
     </group>
+  );
+}
+
+type TableRowDef = {
+  label: string;
+  key: MeasureKey;
+  unit: "°" | "mm" | "";
+  eps: number;
+};
+
+const TABLE_ROWS: ReadonlyArray<TableRowDef> = [
+  { label: "Nazofrontal açı", key: "nasofrontal", unit: "°", eps: 0.5 },
+  { label: "Nazolabial açı", key: "nasolabial", unit: "°", eps: 0.5 },
+  { label: "Goode oranı", key: "goodeRatio", unit: "", eps: 0.005 },
+  { label: "Uç projeksiyonu", key: "tipProjection", unit: "mm", eps: 0.05 },
+  { label: "Burun uzunluğu", key: "length", unit: "mm", eps: 0.05 },
+  { label: "Kanat tabanı genişliği", key: "alarWidth", unit: "mm", eps: 0.05 },
+];
+
+function fmtCell(v: number, unit: "°" | "mm" | ""): string {
+  if (unit === "°") return fmtDeg(v);
+  if (unit === "mm") return fmtMm(v);
+  return fmtRatio(v);
+}
+
+/** Klinik ideal aralık rozetli ve cerrahi sınır uyarılı öncesi/sonrası ölçüm tablosu. */
+export function MeasureTable({ before, after }: { before: Measurements; after: Measurements }): JSX.Element {
+  const limitExceeded = hasSurgicalLimitWarning(after);
+  return (
+    <div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="label text-left">
+            <th className="font-normal py-1">Ölçüm</th>
+            <th className="font-normal text-right">Öncesi</th>
+            <th className="font-normal text-right">Sonrası</th>
+            <th className="font-normal text-right">Fark</th>
+            <th className="font-normal text-right pl-2">İdeal</th>
+          </tr>
+        </thead>
+        <tbody className="tabular-nums">
+          {TABLE_ROWS.map((row) => {
+            const d = after[row.key] - before[row.key];
+            const changed = Math.abs(d) >= row.eps;
+            const range = CLINICAL_RANGES[row.key];
+            const status = evaluateMeasure(row.key, after[row.key]);
+            return (
+              <tr key={row.key} className="border-t border-line">
+                <td className="py-1.5 pr-2">
+                  <div>{row.label}</div>
+                  {range?.note && (
+                    <div className="text-[10px] text-slate-400 leading-tight">{range.note}</div>
+                  )}
+                </td>
+                <td className="text-right whitespace-nowrap">{fmtCell(before[row.key], row.unit)}</td>
+                <td className="text-right font-semibold whitespace-nowrap">{fmtCell(after[row.key], row.unit)}</td>
+                <td className={`text-right whitespace-nowrap ${changed ? "text-teal-dark font-semibold" : "text-slate-400"}`}>
+                  {changed ? (d > 0 ? "+" : "−") + fmtCell(Math.abs(d), row.unit) : "—"}
+                </td>
+                <td className="text-right pl-2 whitespace-nowrap">
+                  {range ? (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] border ${
+                        status === "ideal"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-300"
+                      }`}
+                      title={status === "ideal" ? "Klinik ideal aralıkta" : "Klinik ideal aralık dışında"}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          status === "ideal" ? "bg-emerald-500" : "bg-amber-500"
+                        }`}
+                      />
+                      {range.rangeLabel}
+                    </span>
+                  ) : status === "extreme" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] border bg-amber-50 text-amber-800 border-amber-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      Sınır dışı
+                    </span>
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {limitExceeded && (
+        <div
+          role="alert"
+          className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+        >
+          ⚠ {SURGICAL_LIMIT_WARNING}
+        </div>
+      )}
+    </div>
   );
 }

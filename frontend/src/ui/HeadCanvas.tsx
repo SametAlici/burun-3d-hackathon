@@ -1,7 +1,7 @@
 // Tek bir 3D görünüm. Birden fazla HeadCanvas aynı CamState'i paylaşarak kilitli kamerayla döner.
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -102,17 +102,43 @@ function LookSetup({ look }: { look: Look }) {
   return null;
 }
 
+/** Yarı saydam teal hayalet katman: "sonrası" tuvalinde "öncesi" geometrisini üst üste gösterir. */
+function GhostMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  const mat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: "#3b7a86",
+        emissive: "#2c5f69",
+        emissiveIntensity: 0.35,
+        roughness: 0.6,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    [],
+  );
+  useEffect(() => () => mat.dispose(), [mat]);
+  return <mesh geometry={geometry} material={mat} renderOrder={2} />;
+}
+
 export interface HeadCanvasProps {
   id: string;
   look?: Look;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   cam: MutableRefObject<CamState>;
+  ghostGeometry?: THREE.BufferGeometry | null; // aktifse "öncesi" geometrisini yarı saydam teal olarak çizer
   overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
   onCreated?: (gl: THREE.WebGLRenderer) => void;
 }
 
-export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated, look = "studio" }: HeadCanvasProps) {
+export default function HeadCanvas({
+  id, geometry, material, cam, ghostGeometry, overlay, onCreated, look = "studio",
+}: HeadCanvasProps) {
   const k = look === "photo" ? 0.45 : 1;
   return (
     <Canvas
@@ -133,6 +159,7 @@ export default function HeadCanvas({ id, geometry, material, cam, overlay, onCre
       <directionalLight position={[0, -0.5, 0.7]} intensity={0.2 * k} />
       <directionalLight position={[0, 0.3, -0.8]} intensity={0.5 * k} />
       <mesh geometry={geometry} material={material} />
+      {ghostGeometry && <GhostMesh geometry={ghostGeometry} />}
       {overlay}
       <CamSync cam={cam} id={id} keyIntensity={2.2 * k} />
     </Canvas>

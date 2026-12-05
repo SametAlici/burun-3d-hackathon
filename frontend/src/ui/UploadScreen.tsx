@@ -310,9 +310,15 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
     };
   }, []);
 
-  const missingRequired = REQUIRED_SLOTS.filter((slot) => !files[slot]);
+  // Ön fotoğraf yoksa video yüklendiğinde ön kare backend tarafından videodan alınır
+  const hasFrontOrVideo = Boolean(files.front || files.video);
+  const frontFromVideo = !files.front && Boolean(files.video);
+  const missingRequired = REQUIRED_SLOTS.filter((slot) =>
+    slot === "front" ? !hasFrontOrVideo : !files[slot]
+  );
   const uploadedCount = Object.values(files).filter(Boolean).length;
-  const canSubmit = missingRequired.length === 0 && !isGenerating;
+  const canSubmit =
+    Boolean(files.right45 && files.left45) && hasFrontOrVideo && !isGenerating;
 
   const handleSelectFile = (slot: Slot, file: File) => {
     setFiles((prev) => ({ ...prev, [slot]: file }));
@@ -500,12 +506,14 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
 
   const statusText =
     uploadedCount === 0
-      ? "Henüz fotoğraf yüklenmedi. Model oluşturmak için 3 zorunlu fotoğraf gerekli."
+      ? "Henüz fotoğraf yüklenmedi. Model oluşturmak için ön (veya video), sağ çapraz ve sol çapraz gerekli."
       : missingRequired.length > 0
-        ? `Model oluşturmak için 3 zorunlu fotoğraf gerekli (eksik: ${missingRequired
-            .map((s) => SLOT_LABELS[s])
-            .join(", ")})`
-        : "3 zorunlu fotoğraf hazır. Model oluşturabilirsiniz.";
+        ? `Model oluşturmak için zorunlu alanlar eksik (${missingRequired
+            .map((s) => (s === "front" ? `${SLOT_LABELS[s]} (veya video)` : SLOT_LABELS[s]))
+            .join(", ")}).`
+        : frontFromVideo
+          ? "Sağ/sol çapraz ve video hazır. Ön fotoğraf videodan alınır; model oluşturabilirsiniz."
+          : "3 zorunlu fotoğraf hazır. Model oluşturabilirsiniz.";
 
   return (
     <div className="min-h-full bg-mist text-ink">
@@ -626,7 +634,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
               <SlotTile
                 key={slot}
                 slot={slot}
-                required={true}
+                required={slot === "front" ? !frontFromVideo : true}
                 file={files[slot]}
                 disabled={isGenerating}
                 onSelect={handleSelectFile}
@@ -647,6 +655,9 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
               />
             ))}
           </div>
+          <p className="text-xs text-slate-500">
+            Ön fotoğraf yoksa videodan alınır
+          </p>
         </section>
 
         {/* Shooting tips collapsible box */}
