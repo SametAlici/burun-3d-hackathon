@@ -522,9 +522,9 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             k = k * k * (3 - 2 * k)
             k = cv2.GaussianBlur(k.astype(np.float32), (0, 0), 3)
             # Delik içi düz siyah değil: deri tonundan koyu kırmızımsı kahveye kademeli geçiş (gerçek burun deliği)
-            inner = np.array([0.20, 0.11, 0.09], np.float32)
+            inner = np.array([0.13, 0.07, 0.06], np.float32)
             dark = tex * 0.35 * 0.5 + inner[None, None, :] * 0.5
-            a = (0.78 * k)[..., None]
+            a = (0.92 * k)[..., None]
             tex = tex * (1 - a) + np.minimum(dark, tex) * a
         except Exception as e:  # gölge eklenemezse doku olduğu gibi kalır
             print("BURUN AO HATASI:", repr(e))
