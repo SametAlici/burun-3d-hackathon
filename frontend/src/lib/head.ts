@@ -140,6 +140,10 @@ varying float vPhotoLocalY;`,
           float ndv = clamp(dot(pn, pv), 0.0, 1.0);
           vec3 pl = normalize(vec3(-0.45, 0.55, 0.70));
           float ndl = dot(pn, pl);
+          // Aşağı bakan yüzeyler (çene altı): dokuda gerçek gölge zaten var; üstten ışık bir kat daha karartınca
+          // "çift çene" bandı oluşuyordu → yapay gölgeyi frenle
+          float underChin = smoothstep(-0.15, -0.55, pn.y);
+          ndl = mix(ndl, max(ndl, -0.10), underChin * 0.75);
           // RGB sarmalı gölgeleme (ön-bütünleşik SSS yaklaşımı): gölgeler gri yerine sıcak kırmızımsı tona gider
           vec3 wrapOff = vec3(0.50, 0.32, 0.20);
           vec3 wrapRgb = clamp((vec3(ndl) + wrapOff) / (vec3(1.0) + wrapOff), 0.0, 1.0);

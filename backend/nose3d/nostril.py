@@ -119,7 +119,7 @@ def deepen_nostrils(verts: np.ndarray, faces: np.ndarray, masks: dict, depth_mm:
                         hops[j] = d
                         nxt.append(j)
             cur = nxt
-        t = np.clip(hops / 2.0, 0, 1)
+        t = np.clip(hops / 1.0, 0, 1)   # FLAME çukuru 1–2 halka derin: içteki halka tam derinlik
         w = np.where(cav, t * t * (3 - 2 * t), 0.0)
         axis = np.array([0.0, 1.0, -0.35])
         axis /= np.linalg.norm(axis)

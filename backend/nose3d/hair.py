@@ -18,9 +18,9 @@ import numpy as np
 from .segment import BG, HAIR
 
 MAX_HAIR = 0.045      # m — saç kalınlığı üst sınırı
-MIN_HAIR = -0.006     # m — model siluetten taşarsa biraz içeri çekmeye izin
+MIN_HAIR = -0.015     # m — FLAME kafatası gerçekten büyükse (kısa saç) içeri çekmeye izin
 CAP_SIDE = 0.008      # m — şakak/kulak üstü saç kalınlığı sınırı
-CAP_TOP = 0.022       # m — tepe
+CAP_TOP = 0.030       # m — tepe
 CAP_BACK = 0.018      # m — kafa arkası
 MARCH_PX = 220
 
