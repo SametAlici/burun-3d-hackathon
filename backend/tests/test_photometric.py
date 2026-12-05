@@ -231,7 +231,9 @@ def test_tanh_clamp_and_normal_offset_application():
     assert torch.isfinite(z_out).all() and torch.allclose(z_out, torch.zeros(2))
 
 
-def test_compute_offset_weights_regions_and_smooth_ramp():
+def test_compute_offset_weights_regions_and_smooth_ramp(monkeypatch):
+    import nose3d.photometric as _pm
+    monkeypatch.setattr(_pm, 'PROTECT_NOSE_LIPS', False)
     """Yüz/burun/alın aktif, göz küresi/iç dudak/boyun/kulak/saçlı deri 0 ve sınırda yumuşak geçiş."""
     v, f, _ = _uv_ellipsoid(n_lat=24, n_lon=36)
     masks = {
@@ -628,3 +630,17 @@ def test_refine_photometric_recovers_synthetic_bump():
     # Maske dışı sabit bölgeler (saçlı deri, boyun) hiç değişmemeli
     frozen = np.unique(np.concatenate([scalp_idx, neck_idx]))
     assert np.allclose(verts_out[frozen], verts_base[frozen], atol=1e-7)
+
+
+def test_nose_and_lips_protected_from_photometric_offsets():
+    """Burun ve dudak şekli profil siluetinden gelir: fotometrik ağırlık orada sıfır olmalı."""
+    import nose3d.photometric as _pm
+    assert _pm.PROTECT_NOSE_LIPS
+    v, f, _ = _uv_ellipsoid(n_lat=24, n_lon=36)
+    masks = {
+        "face": np.nonzero((v[:, 2] > 0.0) & (v[:, 1] > -0.065) & (v[:, 1] < 0.045))[0],
+        "nose": np.nonzero((v[:, 2] > 0.080) & (np.abs(v[:, 0]) < 0.018) & (np.abs(v[:, 1]) < 0.020))[0],
+    }
+    w, _ = _pm.compute_offset_weights(len(v), f, masks, falloff_hops=4, face_max_mm=3.0, nose_max_mm=4.0)
+    assert np.all(w[masks["nose"]] == 0.0)
+    assert w[masks["face"]].max() > 0.5

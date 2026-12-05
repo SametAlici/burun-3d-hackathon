@@ -1590,7 +1590,7 @@ def _fit_ear_protrusion(
     return rot_deg, used, True
 
 
-def fit_ears(
+def _fit_ears_raw(
     verts: np.ndarray,
     faces: np.ndarray,
     views: list[Any],
@@ -1769,3 +1769,68 @@ def fit_ears(
     except Exception as e:
         _safe_log(log, f"ear_fit hatası (girdi korundu): {e!r}")
         return verts, {"left": _empty_ear_info(), "right": _empty_ear_info()}
+
+
+EAR_MIRROR = True         # yalnız bir kulak bulunduysa kaymayı diğerine aynala
+EAR_SYM_MAX_DY_MM = 4.0   # iki kulağın dikey kayma farkı bunu aşmasın (gerçek kulaklar yaklaşık simetrik)
+
+
+def _symmetrize_ears(verts_in: np.ndarray, verts_out: np.ndarray, faces: np.ndarray, masks: dict,
+                     info: dict) -> tuple[np.ndarray, dict]:
+    """Bir kulak yukarıda/aşağıda kalmasın: dikey farkı sınırla; yalnız bir taraf bulunduysa kaymayı aynala."""
+    L, R = info.get("left", {}), info.get("right", {})
+    sL = np.array(L.get("shift_mm", [0, 0, 0]), float) if L.get("ok") else None
+    sR = np.array(R.get("shift_mm", [0, 0, 0]), float) if R.get("ok") else None
+    corr = {"left": np.zeros(3), "right": np.zeros(3)}
+    if sL is not None and sR is not None:
+        dy = sL[1] - sR[1]
+        if abs(dy) > EAR_SYM_MAX_DY_MM:
+            ex = (abs(dy) - EAR_SYM_MAX_DY_MM) / 2.0 * np.sign(dy)
+            corr["left"][1] -= ex
+            corr["right"][1] += ex
+    elif EAR_MIRROR and sL is not None and sR is None:
+        corr["right"] = np.array([-sL[0], sL[1], sL[2]])          # x aynalanır (FLAME: sol +x, sağ −x)
+    elif EAR_MIRROR and sR is not None and sL is None:
+        corr["left"] = np.array([-sR[0], sR[1], sR[2]])
+    if not any(np.abs(c).max() > 1e-6 for c in corr.values()):
+        return verts_out, info
+    n = len(verts_in)
+    F = np.asarray(faces)
+    out = np.array(verts_out, np.float64, copy=True)
+    for side, key in (("left", "left_ear"), ("right", "right_ear")):
+        c = corr[side]
+        if np.abs(c).max() < 1e-6 or key not in masks:
+            continue
+        ear = np.zeros(n, bool)
+        ear[np.asarray(masks[key])] = True
+        # 3 halka yumuşak geçiş (kulak kökünde çatlak olmasın), yüz/göz/burun/dudak sabit
+        w = ear.astype(float)
+        cur = ear.copy()
+        for ring in range(1, 4):
+            touch = cur[F].any(1)
+            nxt = np.zeros(n, bool)
+            nxt[F[touch].ravel()] = True
+            nxt &= ~cur
+            t = 1.0 - ring / 4.0
+            w[nxt] = t * t * (3 - 2 * t)
+            cur |= nxt
+        for k in ("face", "nose", "lips", "left_eyeball", "right_eyeball", "eye_region"):
+            if k in masks:
+                w[np.asarray(masks[k])] = 0.0
+        w[ear] = 1.0
+        out += (c / 1000.0)[None, :] * w[:, None]
+        d = info.setdefault(side, {})
+        d["sym_correction_mm"] = [round(float(x), 2) for x in c]
+        if not d.get("ok"):
+            d["mirrored_from_other_side"] = True
+    return out.astype(np.asarray(verts_out).dtype), info
+
+
+def fit_ears(verts, faces, views, cameras, masks, log=print):
+    """Kulak hizalama + simetri koruması (bkz. _fit_ears_raw, _symmetrize_ears). Asla istisna fırlatmaz."""
+    out, info = _fit_ears_raw(verts, faces, views, cameras, masks, log=log)
+    try:
+        out, info = _symmetrize_ears(np.asarray(verts), out, faces, masks, info)
+    except Exception as e:  # simetri adımı başarısızsa ham sonuç
+        _safe_log(log, f"ear_fit simetri atlandı: {e!r}")
+    return out, info

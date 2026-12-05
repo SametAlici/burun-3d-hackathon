@@ -152,7 +152,9 @@ def _render_head_and_ear_seg(
     return seg
 
 
-def test_left_ear_shift_and_scale_profile():
+def test_left_ear_shift_and_scale_profile(monkeypatch):
+    import nose3d.ear_fit as _ef
+    monkeypatch.setattr(_ef, 'EAR_MIRROR', False)
     """Profil kamerasından 6 mm kaymış ve 1.1× ölçeklenmiş sol kulak doğru geri kazanılmalı."""
     w, h = 600, 800
     v, f, masks = _make_head_with_ears()
@@ -635,3 +637,19 @@ def test_combined_front_protrusion_and_profile_shift_scale():
     assert abs(info["left"]["scale_w"] - sw_true) < 0.06, info["left"]
     assert abs(info["left"]["rotation_deg"] - rot_true) <= 3.0, info["left"]
     assert "left90" in info["left"]["used_views"] and "front" in info["left"]["used_views"]
+
+
+def test_symmetrize_mirrors_and_limits_vertical_gap():
+    """Bir kulak yukarıda kalmasın: tek taraf bulunduysa aynalanır; iki taraf varsa dikey fark ≤ 4 mm."""
+    import numpy as np
+    from nose3d.ear_fit import _symmetrize_ears
+    v = np.zeros((6, 3)); f = np.array([[0, 1, 2], [3, 4, 5]])
+    masks = {"left_ear": np.array([0, 1, 2]), "right_ear": np.array([3, 4, 5])}
+    info = {"left": {"ok": True, "shift_mm": [2.0, 10.0, -3.0]}, "right": {"ok": False, "shift_mm": [0, 0, 0]}}
+    out, info = _symmetrize_ears(v, v.copy(), f, masks, info)
+    assert np.allclose(out[3:] * 1000, [-2.0, 10.0, -3.0])
+    assert np.allclose(out[:3], 0.0)
+    info2 = {"left": {"ok": True, "shift_mm": [0, 12.0, 0]}, "right": {"ok": True, "shift_mm": [0, 0.0, 0]}}
+    out2, _ = _symmetrize_ears(v, v.copy(), f, masks, info2)
+    gap = (12.0 + out2[0, 1] * 1000) - (0.0 + out2[3, 1] * 1000)
+    assert abs(gap - 4.0) < 1e-6

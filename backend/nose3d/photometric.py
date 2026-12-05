@@ -58,6 +58,7 @@ MAX_VIEWS: int = 8                    # RTX 5060 süre/bellek bütçesi için en
 FALLOFF_HOPS: int = 4                 # Sınır/boyun/kulak/saçlı deri geçiş adımı
 FACE_MAX_OFFSET_MM: float = 3.0       # Yüz bölgesi azami normal ofseti (mm)
 NOSE_MAX_OFFSET_MM: float = 4.0       # Burun bölgesi azami normal ofseti (mm)
+PROTECT_NOSE_LIPS = True     # burun/dudak profil siluetinden; fotometrik dokunmaz
 SKIN_ERODE_PX: int = 3                # FACE_SKIN maskesi içe daraltma yarıçapı (px)
 BLUR_SIGMA_FULL: float = 1.0          # Tam çözünürlükte karşılaştırma Gauss bulanıklığı (px)
 BLUR_SIGMA_HALF: float = 0.7          # Yarı çözünürlükte karşılaştırma Gauss bulanıklığı (px)
@@ -418,6 +419,14 @@ def compute_offset_weights(
         hard_excl[lips_in] = True
 
     outer = ~include
+    # Burun ve dudaklar: şekilleri profil siluetinden (daha güvenilir) gelir; gölgelemeden çıkarılan sinyal burun
+    # sırtını çökertip dudakları öne itiyordu (Kişi 3'te ölçüldü) → fotometrik ofset burun/dudakta sıfır, yumuşak
+    # geçişle (sınır mesafesi rampası) çevresine yayılır
+    if PROTECT_NOSE_LIPS:
+        for k in ("nose", "lips"):
+            idx = _valid_idx(k)
+            if len(idx):
+                outer[idx] = True
     for k in ("boundary", "neck", "left_ear", "right_ear", "scalp"):
         idx = _valid_idx(k)
         if len(idx):
