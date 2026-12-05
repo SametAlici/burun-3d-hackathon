@@ -40,3 +40,4 @@ frontend/dist/
 
 # Yerel araç ayarı
 .claude/launch.json
+*.tsbuildinfo
