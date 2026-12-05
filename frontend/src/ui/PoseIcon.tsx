@@ -41,9 +41,9 @@ export default function PoseIcon({ slot, className = "w-16 h-16" }: PoseIconProp
       )}
 
       {(slot === "right45" || slot === "left45") && (
-        /* right45: person turns to THEIR right -> nose points image-left.
-           left45: horizontal mirror -> nose points image-right. */
-        <g transform={slot === "left45" ? "translate(64 0) scale(-1 1)" : undefined}>
+        /* Tıbbi standart (şartname simgeleri): sağ çapraz = kişinin sağ yanı kameraya dönük,
+           burun görüntüde SAĞA bakar. Çizim sola bakan burunla yapılıp sağ için aynalanır. */
+        <g transform={slot === "right45" ? "translate(64 0) scale(-1 1)" : undefined}>
           {/* 3/4 turned head outline */}
           <path d="M33.5 10.5c9 0 15 7.5 15 18 0 6-2 11.5-5.5 15.5-2.7 3-6.5 5.5-12.5 5.8-4.8.2-8.8-2.2-10.8-5.8-2-3.5-2.7-8.2-2.7-13.5 0-12 6.8-20 16.5-20z" />
           {/* Visible back-side ear */}
@@ -62,9 +62,8 @@ export default function PoseIcon({ slot, className = "w-16 h-16" }: PoseIconProp
       )}
 
       {(slot === "right90" || slot === "left90") && (
-        /* right90: person turns 90° to THEIR right -> side profile facing image-left.
-           left90: horizontal mirror -> side profile facing image-right. */
-        <g transform={slot === "left90" ? "translate(64 0) scale(-1 1)" : undefined}>
+        /* Sağ profil = burun görüntüde sağa bakar (aynalanmış çizim). */
+        <g transform={slot === "right90" ? "translate(64 0) scale(-1 1)" : undefined}>
           {/* Side profile silhouette */}
           <path d="M30 53.5V48.5C25.8 48.5 22 47.8 21 45.4c-.5-1.4.2-2.5-.5-3.5-.8-1.1.3-2.2 1.3-2.9-1.4-.8-2-2-1.3-3.8l-5.3-1.6c-1.2-.4-1.4-1.8-.4-2.8l5.7-5.6c.1-4 1.6-9 6-11.8 4.5-2.7 11.5-2.7 16.5 1.3 4.5 3.6 6 10 5 16.5-.8 5-3.5 8.5-5.5 11.5v10.8" />
           {/* Profile eye and brow */}

@@ -283,16 +283,19 @@ export function buildRig(base: Float32Array, noseMask?: ArrayLike<number> | null
   }
   // 3) Uç kalkıklığı: uç + kolumella, subnasale'nin 4 mm gerisindeki pivot etrafında x ekseninde dönme
   {
+    // Şartname: "burun ile üst dudak arasındaki açı değişir" → dönme merkezi subnasale; kolumella ve uç birlikte
+    // döner, üst dudak (subnasale'nin altı) sabit kalır. Böylece nazolabial açı ≈ kaydırıcı değeri kadar değişir.
     const w = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       if (wideSoft[i] <= 0) continue;
       const p = P(i);
       const dTip = falloff(dist(p, T), 0.028, 0.003);
       const dCol = falloff(dist(p, Co), 0.015, 0.002);
-      w[i] = Math.max(dTip, dCol) * wideSoft[i];
+      const aboveLip = smooth(0.5 + (p[1] - S[1]) / 0.005);
+      w[i] = Math.max(dTip, dCol) * aboveLip * wideSoft[i];
     }
     normalizeAt(w, A.tip);
-    fields.tipRotation = { def: def("tipRotation"), w, pivot: [A.midX, S[1], S[2] - 0.004] };
+    fields.tipRotation = { def: def("tipRotation"), w, pivot: [A.midX, S[1], S[2]] };
   }
   // Genişlik araçları: plato çekirdek (w=1) + yumuşak kenar; çekirdeğin en dış noktaları s/2 kadar kayar
   const lateral = (id: string, w: Float32Array): ToolField => {

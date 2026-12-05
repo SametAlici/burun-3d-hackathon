@@ -7,9 +7,48 @@ import {
   applyTools, buildRig, changeList, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
   type ToolDef, type ToolValues, type ViewId,
 } from "../lib/nose";
+import { computeMeasurements, findExtraAnchors, type Measurements } from "../lib/measure";
 import { makePafta } from "../lib/pafta";
 import { VIEWS, viewPose } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState } from "./HeadCanvas";
+import MeasureOverlay from "./Measurements";
+
+const fmtNum = (v: number, unit: string) => `${unit === "°" ? Math.round(v) : v.toFixed(1).replace(".", ",")} ${unit}`;
+
+function MeasureTable({ before, after }: { before: Measurements; after: Measurements }) {
+  const rows: [string, keyof Omit<Measurements, "points">, string][] = [
+    ["Nazofrontal açı", "nasofrontal", "°"],
+    ["Nazolabial açı", "nasolabial", "°"],
+    ["Uç projeksiyonu", "tipProjection", "mm"],
+    ["Burun uzunluğu", "length", "mm"],
+    ["Kanat tabanı genişliği", "alarWidth", "mm"],
+  ];
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="label text-left">
+          <th className="font-normal py-1">Ölçüm</th><th className="font-normal text-right">Öncesi</th>
+          <th className="font-normal text-right">Sonrası</th><th className="font-normal text-right">Fark</th>
+        </tr>
+      </thead>
+      <tbody className="tabular-nums">
+        {rows.map(([label, key, unit]) => {
+          const d = after[key] - before[key];
+          return (
+            <tr key={key} className="border-t border-line">
+              <td className="py-1">{label}</td>
+              <td className="text-right">{fmtNum(before[key], unit)}</td>
+              <td className="text-right font-semibold">{fmtNum(after[key], unit)}</td>
+              <td className={`text-right ${Math.abs(d) > 0.05 ? "text-teal-dark font-semibold" : "text-slate-400"}`}>
+                {Math.abs(d) > 0.05 ? (d > 0 ? "+" : "−") + fmtNum(Math.abs(d), unit) : "—"}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
 
 export interface EditorProps {
   head: HeadData;
@@ -72,9 +111,13 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const before = useMemo(() => head.geometry.clone(), [head]);
   const after = useMemo(() => head.geometry.clone(), [head]);
   const diffMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), []);
-  const deformed = useRef<Float32Array>(new Float32Array(head.base.length));
+  const extraAnchors = useMemo(() => findExtraAnchors(head.base, rig.anchors), [head, rig]);
+  const mBefore = useMemo(() => computeMeasurements(head.base, rig.anchors, extraAnchors), [head, rig, extraAnchors]);
 
   const [values, setValues] = useState<ToolValues>(zeroValues);
+  const afterPos = useMemo(() => applyTools(rig, values), [rig, values]);
+  const mAfter = useMemo(() => computeMeasurements(afterPos, rig.anchors, extraAnchors), [afterPos, rig, extraAnchors]);
+  const [showMeasure, setShowMeasure] = useState(false);
   const [past, setPast] = useState<ToolValues[]>([]);
   const [future, setFuture] = useState<ToolValues[]>([]);
   const committed = useRef<ToolValues>(zeroValues());
@@ -89,7 +132,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
 
   // Deformasyonu uygula
   useEffect(() => {
-    const p = applyTools(rig, values, deformed.current);
+    const p = afterPos;
     writeToGeometry(head, after, p);
     if (showDiff) {
       const d = displacementMm(rig, p);
@@ -110,7 +153,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
       // demo kafanın ten renklerini geri yükle
       after.setAttribute("color", (head.geometry.getAttribute("color") as THREE.BufferAttribute).clone());
     }
-  }, [values, rig, head, after, showDiff]);
+  }, [afterPos, rig, head, after, showDiff]);
 
   const selectView = useCallback((v: ViewId) => {
     setView(v);
@@ -222,19 +265,23 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
             {mode === "side" ? (
               <div className="absolute inset-0 grid grid-cols-2">
                 <div className="relative border-r border-line">
-                  <HeadCanvas id="before" geometry={before} material={head.material} cam={cam} />
+                  <HeadCanvas id="before" geometry={before} material={head.material} cam={cam}
+                    overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
                   <span className="pill absolute top-3 left-3">öncesi</span>
                 </div>
                 <div className="relative">
-                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} />
+                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam}
+                    overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} />
                   <span className="pill absolute top-3 left-3 !text-teal-dark !border-teal/40">sonrası</span>
                 </div>
               </div>
             ) : (
               <div className="absolute inset-0">
-                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} /></div>
+                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam}
+                    overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
                 <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}>
-                  <HeadCanvas id="before" geometry={before} material={head.material} cam={cam} />
+                  <HeadCanvas id="before" geometry={before} material={head.material} cam={cam}
+                    overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
                 </div>
                 <div className="absolute top-0 bottom-0 w-8 -ml-4 cursor-ew-resize flex justify-center z-10"
                   style={{ left: `${curtain}%` }} onPointerDown={onCurtainDrag} role="slider" aria-label="Perde"
@@ -256,6 +303,10 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
                 </button>
               ))}
             </div>
+            <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+              <input type="checkbox" checked={showMeasure} onChange={(e) => setShowMeasure(e.target.checked)} className="accent-teal" />
+              Ölçüm çizgileri
+            </label>
             <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
               <input type="checkbox" checked={showDiff} onChange={(e) => setShowDiff(e.target.checked)} className="accent-teal" />
               Fark haritası (mm)
@@ -309,6 +360,13 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
               </p>
             )}
           </div>
+
+          {showMeasure && (
+            <div className="border-t border-line pt-3">
+              <span className="label">Ölçümler (modelden) · NF nazofrontal · NL nazolabial · U uzunluk · UP uç projeksiyonu · KT kanat tabanı</span>
+              <div className="mt-1"><MeasureTable before={mBefore} after={mAfter} /></div>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2 mt-auto">
             <button onClick={undo} disabled={!past.length} className="pill disabled:opacity-40">↶ Geri al</button>

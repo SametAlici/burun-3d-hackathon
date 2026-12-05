@@ -1,8 +1,10 @@
 // Pafta (F17): 6 standart görünümün öncesi/sonrası tek sayfada PNG ya da PDF.
-// (Geçici iskelet — tam sürüm ayrı yazılacak.)
-import type * as THREE from "three";
+import { jsPDF } from "jspdf";
+import * as THREE from "three";
+import { download } from "./exporter";
 import type { HeadData } from "./head";
-import type { NoseRig, ToolValues } from "./nose";
+import { changeList, formatValue, type NoseRig, type ToolValues } from "./nose";
+import { FOV, VIEWS, viewPose } from "./views";
 
 export interface PaftaInput {
   head: HeadData;
@@ -13,6 +15,333 @@ export interface PaftaInput {
   title?: string;
 }
 
-export async function makePafta(_input: PaftaInput, _format: "png" | "pdf"): Promise<void> {
-  alert("Pafta yakında eklenecek.");
+const FONT = "Inter, system-ui, sans-serif";
+const DEFAULT_TITLE = "Burun Simülasyonu · Öncesi / Sonrası";
+const FOOTER_TEXT = "Görselleştirme amaçlıdır; tıbbi tanı veya cerrahi sonuç garantisi değildir.";
+
+const TILE_RENDER_SIZE = 640;
+const SHEET_W = 3200;
+const SHEET_H = 1450;
+const PAD_X = 64;
+const ROW_LABEL_W = 156;
+const ROW_LABEL_GAP = 22;
+const COL_GAP = 22;
+const TILE_SIZE = 464;
+const TILE_RADIUS = 16;
+const GRID_X = PAD_X + ROW_LABEL_W + ROW_LABEL_GAP;
+const ROW1_Y = 318;
+const ROW_GAP = 40;
+const ROW2_Y = ROW1_Y + TILE_SIZE + ROW_GAP;
+
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function formatStamp(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}`;
+}
+
+function wrapBulletItems(
+  ctx: CanvasRenderingContext2D,
+  items: string[],
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const sep = " · ";
+  const lines: string[] = [];
+  let current = "";
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const candidate = current ? `${current}${sep}${item}` : item;
+    if (!current || ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else if (lines.length + 1 < maxLines) {
+      lines.push(current);
+      current = item;
+    } else {
+      let truncated = `${current}${sep}${item}`;
+      while (truncated.length > 1 && ctx.measureText(`${truncated}…`).width > maxWidth) {
+        truncated = truncated.slice(0, -1).trimEnd();
+      }
+      current = `${truncated}…`;
+      break;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function drawRowBadge(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  rowY: number,
+  accent: boolean,
+): void {
+  const badgeW = ROW_LABEL_W - 8;
+  const badgeH = 56;
+  const x = PAD_X;
+  const y = rowY + (TILE_SIZE - badgeH) / 2;
+
+  roundedRectPath(ctx, x, y, badgeW, badgeH, 14);
+  ctx.fillStyle = accent ? "#edf5f7" : "#f5f7f9";
+  ctx.fill();
+  ctx.lineWidth = accent ? 2.5 : 2;
+  ctx.strokeStyle = accent ? "#3b7a86" : "#dfe5ea";
+  ctx.stroke();
+
+  ctx.font = `700 28px ${FONT}`;
+  ctx.fillStyle = accent ? "#3b7a86" : "#475569";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + badgeW / 2, y + badgeH / 2 + 1);
+}
+
+function drawTile(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement,
+  x: number,
+  y: number,
+): void {
+  ctx.save();
+  roundedRectPath(ctx, x, y, TILE_SIZE, TILE_SIZE, TILE_RADIUS);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, x, y, TILE_SIZE, TILE_SIZE);
+  ctx.restore();
+
+  roundedRectPath(ctx, x, y, TILE_SIZE, TILE_SIZE, TILE_RADIUS);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#dfe5ea";
+  ctx.stroke();
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Görsel dışa aktarılamadı."));
+      },
+      type,
+      quality,
+    );
+  });
+}
+
+export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promise<void> {
+  let renderer: THREE.WebGLRenderer | null = null;
+  let scene: THREE.Scene | null = null;
+  let beforeMesh: THREE.Mesh | null = null;
+  let afterMesh: THREE.Mesh | null = null;
+
+  try {
+    const sheet = document.createElement("canvas");
+    sheet.width = SHEET_W;
+    sheet.height = SHEET_H;
+    const ctx = sheet.getContext("2d");
+    if (!ctx) throw new Error("2D çizim bağlamı oluşturulamadı.");
+
+    // Beyaz arka plan
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, SHEET_W, SHEET_H);
+
+    // Üst bilgi: başlık, tarih/saat ve değişiklik listesi
+    const now = new Date();
+    const title = input.title?.trim() || DEFAULT_TITLE;
+    const dateStr = now.toLocaleString("tr-TR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    ctx.font = `700 46px ${FONT}`;
+    ctx.fillStyle = "#16212b";
+    ctx.fillText(title, PAD_X, 112);
+
+    ctx.textAlign = "right";
+    ctx.font = `500 24px ${FONT}`;
+    ctx.fillStyle = "#5a6b7a";
+    ctx.fillText(dateStr, SHEET_W - PAD_X, 108);
+
+    const changes = changeList(input.values);
+    ctx.textAlign = "left";
+    ctx.font = `500 24px ${FONT}`;
+    if (changes.length === 0) {
+      ctx.fillStyle = "#6b7c8a";
+      ctx.fillText("Değişiklik yok", PAD_X, 166);
+    } else {
+      const items = changes.map((c) => `${c.label} ${formatValue(c.value, c.unit)}`);
+      const lines = wrapBulletItems(ctx, items, SHEET_W - PAD_X * 2, 2);
+      ctx.fillStyle = "#334155";
+      const startY = lines.length === 1 ? 166 : 158;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, PAD_X, startY + idx * 34);
+      });
+    }
+
+    // Üst bilgi ayırıcı çizgi
+    ctx.strokeStyle = "#dfe5ea";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(PAD_X, 228);
+    ctx.lineTo(SHEET_W - PAD_X, 228);
+    ctx.stroke();
+
+    // Satır etiketleri
+    drawRowBadge(ctx, "Öncesi", ROW1_Y, false);
+    drawRowBadge(ctx, "Sonrası", ROW2_Y, true);
+
+    // Offscreen WebGLRenderer ve ışık kurulumu (HeadCanvas ile uyumlu)
+    renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      preserveDrawingBuffer: true,
+      alpha: false,
+    });
+    renderer.setPixelRatio(1);
+    renderer.setSize(TILE_RENDER_SIZE, TILE_RENDER_SIZE, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.setClearColor(0xffffff, 1);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color("#ffffff");
+
+    const hemi = new THREE.HemisphereLight("#ffffff", "#cbbcb2", 0.55);
+    scene.add(hemi);
+
+    const fill1 = new THREE.DirectionalLight("#ffffff", 0.45);
+    fill1.position.set(-0.6, 0.2, 0.6);
+    scene.add(fill1);
+
+    const fill2 = new THREE.DirectionalLight("#ffffff", 0.2);
+    fill2.position.set(0, -0.5, 0.7);
+    scene.add(fill2);
+
+    const fill3 = new THREE.DirectionalLight("#ffffff", 0.5);
+    fill3.position.set(0, 0.3, -0.8);
+    scene.add(fill3);
+
+    const keyLight = new THREE.DirectionalLight("#ffffff", 2.2);
+    scene.add(keyLight);
+    scene.add(keyLight.target);
+
+    beforeMesh = new THREE.Mesh(input.before, input.head.material);
+    afterMesh = new THREE.Mesh(input.after, input.head.material);
+    scene.add(beforeMesh, afterMesh);
+
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 5);
+    const keyOffset = new THREE.Vector3();
+
+    // 6 standart görünümü çiz ve paftaya yerleştir
+    for (let i = 0; i < VIEWS.length; i++) {
+      const view = VIEWS[i];
+      const colX = GRID_X + i * (TILE_SIZE + COL_GAP);
+
+      // Sütun görünüm başlığı
+      ctx.font = `600 26px ${FONT}`;
+      ctx.fillStyle = "#334155";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(view.label, colX + TILE_SIZE / 2, 290);
+
+      const pose = viewPose(view.id, input.rig.base, input.rig.anchors);
+      camera.position.copy(pose.pos);
+      camera.lookAt(pose.target);
+      camera.updateMatrixWorld();
+
+      keyOffset.set(0.15, 0.25, 0).applyQuaternion(camera.quaternion);
+      keyLight.position.copy(camera.position).add(keyOffset);
+      keyLight.target.position.copy(pose.target);
+      keyLight.target.updateMatrixWorld();
+
+      // Öncesi
+      beforeMesh.visible = true;
+      afterMesh.visible = false;
+      renderer.render(scene, camera);
+      drawTile(ctx, renderer.domElement, colX, ROW1_Y);
+
+      // Sonrası
+      beforeMesh.visible = false;
+      afterMesh.visible = true;
+      renderer.render(scene, camera);
+      drawTile(ctx, renderer.domElement, colX, ROW2_Y);
+    }
+
+    // Alt bilgi ayırıcı çizgi ve yasal uyarı
+    ctx.strokeStyle = "#eef2f5";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(PAD_X, 1336);
+    ctx.lineTo(SHEET_W - PAD_X, 1336);
+    ctx.stroke();
+
+    ctx.font = `400 22px ${FONT}`;
+    ctx.fillStyle = "#6b7c8a";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(FOOTER_TEXT, PAD_X, 1388);
+
+    // İndirme
+    const stamp = formatStamp(now);
+    if (format === "png") {
+      const blob = await canvasToBlob(sheet, "image/png");
+      download(blob, `burun3d_pafta_${stamp}.png`);
+    } else {
+      const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 10;
+      const availW = pageW - margin * 2;
+      const availH = pageH - margin * 2;
+      const sheetAspect = SHEET_W / SHEET_H;
+      const availAspect = availW / availH;
+
+      const imgW = sheetAspect > availAspect ? availW : availH * sheetAspect;
+      const imgH = sheetAspect > availAspect ? availW / sheetAspect : availH;
+      const imgX = (pageW - imgW) / 2;
+      const imgY = (pageH - imgH) / 2;
+
+      const jpegDataUrl = sheet.toDataURL("image/jpeg", 0.92);
+      pdf.addImage(jpegDataUrl, "JPEG", imgX, imgY, imgW, imgH);
+      pdf.save(`burun3d_pafta_${stamp}.pdf`);
+    }
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    alert("Pafta oluşturulamadı: " + message);
+  } finally {
+    if (scene) {
+      if (beforeMesh) scene.remove(beforeMesh);
+      if (afterMesh) scene.remove(afterMesh);
+    }
+    if (renderer) {
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+  }
 }

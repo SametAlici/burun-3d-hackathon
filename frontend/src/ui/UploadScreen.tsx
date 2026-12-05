@@ -677,6 +677,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
               <li>Nötr ifade, alın açık ve gözlüksüz çekim yapın.</li>
               <li>Yüz kadrajın büyük kısmını kaplasın.</li>
               <li>Baş ~45° çevrilsin (çapraz), 90° çevrilsin (profil).</li>
+              <li>"Sağ" fotoğrafta kişinin sağ yanağı kameraya dönüktür; burun fotoğrafta sağa bakar. Karışırsa sorun değil, sistem açıyı kendisi bulur.</li>
             </ul>
           </div>
         </details>
