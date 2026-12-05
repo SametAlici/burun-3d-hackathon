@@ -71,7 +71,8 @@ async def _save(upload: UploadFile | None, path: Path) -> Path | None:
 async def reconstruct(
     mode: str = Query("full", pattern="^(full|fast)$"),
     debug: int = Query(0),
-    photo: int = Query(-1),                       # fotometrik ince ayar: -1 = varsayılan ayar, 0 = kapalı, 1 = açık
+    photo: int = Query(-1),
+    cfg: str = Query(""),                         # deneme: "FACE_SIL:0,EAR_FIT:0" gibi açma/kapama (yalnız izinli anahtarlar)                       # fotometrik ince ayar: -1 = varsayılan ayar, 0 = kapalı, 1 = açık
     front: UploadFile | None = File(None),       # zorunluluk pipeline'da kontrol edilir (video/ek foto ön kareyi tamamlayabilir)
     right45: UploadFile | None = File(None),
     left45: UploadFile | None = File(None),
@@ -112,10 +113,18 @@ async def reconstruct(
                 inputs["extra"] = extra_paths
         if photo in (0, 1):
             ENGINE.photometric_override = photo
+        saved = {}
+        for item in filter(None, cfg.split(",")):
+            key, _, val = item.partition(":")
+            if key in ("FACE_SIL", "EAR_FIT", "HAIR", "UV_ALIGN", "PHOTOMETRIC") and val in ("0", "1"):
+                saved[key] = getattr(config, key)
+                setattr(config, key, int(val))
         try:
             meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode, bool(debug))
         finally:
             ENGINE.photometric_override = None
+            for key, val in saved.items():
+                setattr(config, key, val)
         if extra_overflow > 0:
             overflow_msg = f"En fazla {MAX_EXTRA_VIEWS} ek fotoğraf kullanılabilir; {extra_overflow} fotoğraf atlandı."
             meta.setdefault("warnings", []).append(overflow_msg)
