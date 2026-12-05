@@ -277,6 +277,9 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
       ctx.fillText(view.label, colX + TILE_SIZE / 2, 290);
 
       const pose = viewPose(view.id, input.rig.base, input.rig.anchors);
+      // Kare karede kafa kenardan kesilmesin: kamerayı hedeften %35 uzaklaştır; profil/çaprazda hedefi kafa merkezine kaydır
+      if (view.id !== "front" && view.id !== "bottom") pose.target.z -= 0.03;
+      pose.pos.sub(pose.target).multiplyScalar(view.id === "bottom" ? 1.15 : 1.35).add(pose.target);
       camera.position.copy(pose.pos);
       camera.lookAt(pose.target);
       camera.updateMatrixWorld();
