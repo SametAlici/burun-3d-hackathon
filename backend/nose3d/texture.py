@@ -594,8 +594,37 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         try:
             maxw = np.zeros((S, S), np.float32)
             maxw[vi_idx[:, 0], vi_idx[:, 1]] = Wt.max(0).values.cpu().numpy()
+            nape = None
+            ear_ids = [np.asarray(masks[k]) for k in ("left_ear", "right_ear") if k in masks and len(masks[k])]
+            if ear_ids:
+                # Ense: kulak memesi hizasının altı ve kulakların arkası gerçekte saç değil ten → fotoğrafların iyi
+                # görmediği yerde boyun tenine yumuşakça geç (saç dokusu boyna inip "kürk" gibi görünüyordu)
+                vv = np.asarray(verts)
+                eids = np.concatenate(ear_ids)
+                y_lobe = float(vv[eids, 1].min())
+                z_ear = float(vv[eids, 2].mean())
+                nv = np.clip((y_lobe + 0.004 - vv[:, 1]) / 0.02, 0, 1)
+                nv = nv * nv * (3 - 2 * nv) * np.clip((z_ear - vv[:, 2]) / 0.01, 0, 1)
+                tri_np, bar_np = tri.cpu().numpy(), bar.cpu().numpy()
+                nape = np.zeros((S, S), np.float32)
+                nape[vi_idx[:, 0], vi_idx[:, 1]] = (nv[tri_np] * bar_np).sum(1)
+                weak_n = np.clip(1.0 - maxw / 0.12, 0, 1)
+                a_n = cv2.GaussianBlur(nape * weak_n, (0, 0), 3)
+                neck_c = None
+                if "neck" in masks and len(masks["neck"]):
+                    nsel = np.zeros(len(vv), np.float32)
+                    nsel[masks["neck"]] = 1
+                    ng = np.zeros((S, S), np.float32)
+                    ng[vi_idx[:, 0], vi_idx[:, 1]] = (nsel[tri_np] * bar_np).sum(1)
+                    good = (ng > 0.9) & (maxw > 0.3)
+                    if good.sum() > 200:
+                        neck_c = np.median(tex[good], 0) * 0.92
+                if neck_c is not None and a_n.max() > 0:
+                    tex = tex * (1 - a_n[..., None]) + neck_c[None, None, :] * a_n[..., None]
+                else:
+                    nape = None
             tex = _add_hair_detail(tex, valid, maxw, raster, np.asarray(faces), np.asarray(verts), uv, masks["scalp"],
-                                   views, cameras)
+                                   views, cameras, nape=nape)
         except Exception as e:  # ayrıntı eklenemezse düz dolgu kalır
             print("SAÇ AYRINTISI HATASI:", repr(e))
     # Boyun/çene altı bölgesini yumuşat (kalan çizgi ve lekeler gitsin); yalnız bölge içinde normalize bulanıklık
@@ -706,7 +735,7 @@ def _hair_exemplar(views, cameras) -> tuple[np.ndarray, float] | None:
 
 
 def _add_hair_detail(tex, valid, maxw, raster, faces, verts, uv, scalp, views, cameras, weak_w: float = 0.12,
-                     gain: float = 1.0):
+                     gain: float = 0.6, nape: np.ndarray | None = None):
     ex = _hair_exemplar(views, cameras)
     if ex is None:
         return tex
@@ -721,6 +750,8 @@ def _add_hair_detail(tex, valid, maxw, raster, faces, verts, uv, scalp, views, c
     # Zayıf görülen (yatık/hiç görülmeyen) texel'lerde ayrıntı tam, iyi görülenlerde sıfır
     weak = np.clip(1.0 - maxw / weak_w, 0.0, 1.0) * hair_tex
     weak = cv2.GaussianBlur(weak.astype(np.float32), (0, 0), 4)
+    if nape is not None:
+        weak = weak * (1.0 - np.clip(nape, 0, 1))      # ensede saç teli yok
     if weak.max() <= 0:
         return tex
     # Texel boyu (m): saç yüzlerinde 3B alan / UV alanı
@@ -738,8 +769,8 @@ def _add_hair_detail(tex, valid, maxw, raster, faces, verts, uv, scalp, views, c
     rng = np.random.default_rng(7)
     # (genlik sınırlı: kaydırmanın eğimi tel sıklığını en fazla ~%20 değiştirsin, teller gerilip sıkışmasın)
     g = max(S // 400, 3)
-    warp_x = cv2.resize(rng.uniform(0, 0.35 * tw, (g, g)).astype(np.float32), (S, S), interpolation=cv2.INTER_CUBIC)
-    warp_y = cv2.resize(rng.uniform(0, 0.35 * th, (g, g)).astype(np.float32), (S, S), interpolation=cv2.INTER_CUBIC)
+    warp_x = cv2.resize(rng.uniform(0, 0.15 * tw, (g, g)).astype(np.float32), (S, S), interpolation=cv2.INTER_CUBIC)
+    warp_y = cv2.resize(rng.uniform(0, 0.15 * th, (g, g)).astype(np.float32), (S, S), interpolation=cv2.INTER_CUBIC)
     mx = np.mod(xx * step + warp_x, tw).astype(np.float32)
     my = np.mod(yy * step + warp_y, th).astype(np.float32)
     det = cv2.remap(tile, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
