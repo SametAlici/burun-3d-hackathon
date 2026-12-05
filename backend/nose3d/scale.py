@@ -8,6 +8,9 @@ from __future__ import annotations
 import numpy as np
 
 IRIS_MM = 11.7
+# MediaPipe iris kontur noktaları limbusu biraz dışarıdan işaretler: gerçek ~11,7 mm iris, bu ölçümde ~%5 büyük çıkar
+# (iki kişide 12,4 ve 13,5 mm ölçüldü). Düzeltme referansı buna göre; ölçüm gürültülü olduğu için ihtiyatlı kullanılır.
+IRIS_REF_MP = 12.3
 # MediaPipe iris noktaları: sağ iris 468 (merkez), 469–472; sol iris 473 (merkez), 474–477
 _R_H = (469, 471)
 _L_H = (474, 476)
@@ -36,7 +39,7 @@ def iris_scale(views, cameras: dict, verts: np.ndarray, masks: dict[str, np.ndar
     if not est:
         return {"iris_mm": None, "scale": 1.0, "n": 0}
     mm = float(np.median(est))
-    return {"iris_mm": round(mm, 2), "scale": IRIS_MM / mm, "n": len(est)}
+    return {"iris_mm": round(mm, 2), "scale": IRIS_REF_MP / mm, "n": len(est)}
 
 
 def apply_scale(verts: np.ndarray, cameras: dict, s: float) -> tuple[np.ndarray, dict]:

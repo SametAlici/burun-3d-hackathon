@@ -170,7 +170,7 @@ class Engine:
 
             scale_info.update(iris_scale(fit_views, fit.cameras, fit.verts, self.masks))
             s = scale_info["scale"]
-            if scale_info["n"] >= 2 and abs(s - 1.0) > 0.10:
+            if scale_info["n"] >= 3 and abs(s - 1.0) > 0.10:
                 s = float(np.clip(s, 0.8, 1.25))
                 fit.verts, fit.cameras = apply_scale(fit.verts, fit.cameras, s)
                 scale_info["applied"] = True
