@@ -338,8 +338,14 @@ def _add_hair_detail(tex, valid, maxw, raster, faces, verts, uv, scalp, views, c
     step = texel_m / px_m                      # örnek piksel / texel
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
     th, tw = tile.shape[:2]
-    mx = np.mod(xx * step, tw).astype(np.float32)
-    my = np.mod(yy * step, th).astype(np.float32)
+    # Döşeme tekrarını (aynalama simetrisini) gizle: yavaş değişen rastgele kaydırma alanı (domain warping)
+    rng = np.random.default_rng(7)
+    # (genlik sınırlı: kaydırmanın eğimi tel sıklığını en fazla ~%20 değiştirsin, teller gerilip sıkışmasın)
+    g = max(S // 400, 3)
+    warp_x = cv2.resize(rng.uniform(0, 0.35 * tw, (g, g)).astype(np.float32), (S, S), interpolation=cv2.INTER_CUBIC)
+    warp_y = cv2.resize(rng.uniform(0, 0.35 * th, (g, g)).astype(np.float32), (S, S), interpolation=cv2.INTER_CUBIC)
+    mx = np.mod(xx * step + warp_x, tw).astype(np.float32)
+    my = np.mod(yy * step + warp_y, th).astype(np.float32)
     det = cv2.remap(tile, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
     return np.clip(tex + gain * det * weak[..., None], 0, 1)
 
