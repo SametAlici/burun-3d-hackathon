@@ -28,6 +28,8 @@ Backend akışı (hedef toplam < 60 sn, RTX 5060):
 İki mod: `mode=fast` (yalnız landmark fitting, render yok, < 15 sn — YEDEK, asla sıfır çıktı verme)
 ve `mode=full`. full 10 dakikayı aşarsa veya hata verirse otomatik fast'e düşer.
 
+**Arayüz şartnamesi:** `docs/ARAYUZ.md` (organizasyonun örnek sunumundaki "Araçlar" ekranı birebir referans).
+
 ## API sözleşmesi (backend ↔ frontend) — değiştirmeden önce iki taraf anlaşmalı
 
 - `GET /health` → `{"ok": true, "gpu": "<ad>"}`
