@@ -33,6 +33,7 @@ from .fit_fast import project_points
 from .segment import BG, BODY_SKIN, FACE_SKIN, HAIR
 
 # Geometrik görünürlük ve ihtiyatlı filtre eşikleri
+_DIAG: list[str] = []   # görünüm bazında ret nedenleri (meta.json'a yazılır)
 COS_MIN: float = 0.50              # Kulak kameraya en az cos > 0.5 ile bakmalı (±90° en iyi, ±45° uygun)
 AREA_RATIO_MIN: float = 0.50       # Gerçek kulak alanı / izdüşen FLAME kulak alanı alt sınırı
 AREA_RATIO_MAX: float = 2.00       # Alan oranı üst sınırı (belirsiz eşleşmeleri ele)
@@ -761,6 +762,7 @@ def _fit_single_ear(
 
             seg, image = _get_view_seg_and_image(view)
             if seg is None:
+                _DIAG.append(f"{slot}:seg-yok")
                 continue
             H, W = seg.shape[:2]
             if H < 16 or W < 16:
@@ -775,6 +777,7 @@ def _fit_single_ear(
             n_ear_cam = n_ear @ R.T
             cos_val = float(np.dot(n_ear_cam, to_cam))
             if cos_val <= COS_MIN:
+                _DIAG.append(f"{slot}:cos={cos_val:.2f}")
                 continue
 
             px_per_m = f / z_c
@@ -783,6 +786,7 @@ def _fit_single_ear(
 
             proj = _rasterize_flame_ear(verts, faces, ear_idx, cam_dict, W, H, px_per_m)
             if proj is None:
+                _DIAG.append(f"{slot}:izdusum-yok")
                 continue
             flame_mask, win_box, cu_flame, cv_flame, A_flame = proj
 
@@ -791,6 +795,7 @@ def _fit_single_ear(
                 seg, image, flame_mask, win_box, cu_flame, cv_flame, A_flame, d_ant, d_up, px_per_m
             )
             if det is None:
+                _DIAG.append(f"{slot}:kulak-bulunamadi(A_flame={A_flame:.0f})")
                 continue
 
             cu_det, cv_det, A_det = det
@@ -808,7 +813,8 @@ def _fit_single_ear(
             scales.append(scale_i)
             weights.append(cos_val)
             used_views.append(str(slot))
-        except Exception:
+        except Exception as e_v:
+            _DIAG.append(f"{slot}:hata {e_v!r}"[:120])
             continue
 
     if not weights:
@@ -886,6 +892,7 @@ def fit_ears(
                 base_protect.update(p_idx.tolist())
 
         for side, mask_key in _EAR_SIDES:
+            _DIAG.clear()
             try:
                 ear_idx = _clean_index_array(masks.get(mask_key), n_verts)
                 if len(ear_idx) < 3:
@@ -895,6 +902,7 @@ def fit_ears(
                     verts_f64, faces_arr, vn_raw, ear_idx, list(views), cameras, masks
                 )
                 if not ok:
+                    info[side] = dict(_empty_ear_info(), reasons=list(_DIAG))
                     continue
 
                 # Kulak köşeleri (w=1) + 3 komşuluk adımlı smoothstep geçiş halkası (4. adımda 0)
@@ -921,6 +929,7 @@ def fit_ears(
                     "shift_norm_mm": round(shift_norm_mm, 2),
                     "scale": round(float(scale), 4),
                     "used_views": used_views,
+                    "reasons": list(_DIAG),
                 }
                 any_ok = True
             except Exception as e_side:
