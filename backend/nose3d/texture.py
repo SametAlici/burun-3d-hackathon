@@ -407,6 +407,27 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     unknown_valid = valid & ~known
     if unknown_valid.any():
         tex = _fill_unseen_on_mesh(tex, known, unknown_valid, raster, np.asarray(faces), len(verts))
+    # Göz küresinin kapak arkasında kalan kısmı: dolgu orayı ten rengine çekiyordu → yandan bakınca göz aralığında
+    # "deri renkli küre + ikinci kirpik çizgisi" görünüyordu. O gözün kendi göz akı rengiyle (hafif gölgeli) doldur.
+    if masks:
+        for k in ("left_eyeball", "right_eyeball"):
+            if k not in masks:
+                continue
+            esel = np.zeros(len(verts), bool)
+            esel[masks[k]] = True
+            ftex = esel[np.asarray(faces)].sum(1) >= 2
+            g = np.zeros((S, S), bool)
+            g[valid] = ftex[raster.face_id[valid]]
+            seen_e = g & known
+            if seen_e.sum() < 30:
+                continue
+            col = tex[seen_e]
+            lum = col.mean(1)
+            sclera = np.median(col[lum >= np.percentile(lum, 70)], 0) * 0.85
+            hid = (g & ~known).astype(np.float32)
+            a = np.clip(cv2.GaussianBlur(hid, (0, 0), 3) * 1.5, 0, 1)
+            a = np.maximum(a, hid)[..., None] * g[..., None]
+            tex = tex * (1 - a) + sclera[None, None, :] * a
     # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine
     # fotoğraflardaki net bir saç parçasından alınan tel dokusunu (yüksek frekans) işle. Ana renk dolgudan gelir.
     if masks and "scalp" in masks:
