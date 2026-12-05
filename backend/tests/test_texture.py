@@ -154,3 +154,17 @@ def test_vertex_ao_open_vs_enclosed():
     ao_in = vertex_ao(v, f[:, ::-1].copy(), sel)[sel]          # normaller içe → her ışın küreye çarpar
     assert ao_out.min() > 0.95
     assert ao_in.max() < 0.05
+
+
+def test_two_band_blend_low_weights_not_dropped():
+    """Yatık bölgede tüm ağırlıklar küçükken (Wt**8 float32 altı) texel'ler atılmamalı, renk korunmalı."""
+    import torch
+    from nose3d.texture import _two_band_blend
+    S = 256
+    vi_idx = np.argwhere(np.ones((S, S), bool))
+    T = len(vi_idx)
+    C = torch.full((2, T, 3), 0.55)
+    Wt = torch.stack([torch.full((T,), 0.02), torch.full((T,), 0.01)])
+    out, seen = _two_band_blend(C, Wt, vi_idx, S, torch.device("cpu"))
+    assert seen.all()
+    assert abs(float(out[128, 128].mean()) - 0.55) < 0.02

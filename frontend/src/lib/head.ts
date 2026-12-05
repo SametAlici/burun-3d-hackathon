@@ -59,6 +59,9 @@ export function photoMaterial(src: THREE.MeshStandardMaterial, depth = 1, gain =
           float side = 1.0 - smoothstep(0.20, 0.85, ndv);
           float edge = mix(1.0, 0.78, side * uPhotoDepth);
           outgoingLight = diffuseColor.rgb * uPhotoGain * key * edge;
+          // Yumuşak üst sınır: 0.8 üstü tonlar sıkıştırılır → açık ten / parlak alın beyaza patlamaz
+          vec3 hiPart = max(outgoingLight - 0.8, 0.0);
+          outgoingLight = min(outgoingLight, vec3(0.8)) + hiPart / (1.0 + hiPart / 0.2);
         }
         #include <opaque_fragment>`,
       );

@@ -55,7 +55,7 @@ W_FACE_SIL = _float("W_FACE_SIL", 1.0)
 W_FACE_LAP = _float("W_FACE_LAP", 5e5)
 W_FACE_OFF = _float("W_FACE_OFF", 4e3)
 FACE_MAX_OFFSET_MM = _float("FACE_MAX_OFFSET_MM", 6.0)
-FACE_SIL_TRUNC_PX = _float("FACE_SIL_TRUNC_PX", 15.0)
+FACE_SIL_TRUNC_PX = _float("FACE_SIL_TRUNC_PX", 20.0)
 
 
 def device() -> torch.device:

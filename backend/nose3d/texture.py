@@ -145,7 +145,10 @@ def _two_band_blend(C: torch.Tensor, Wt: torch.Tensor, vi_idx: np.ndarray, S: in
     # duvarına düşmüşse) o görünümün ağırlığı düşer; aynı bölgeyi doğru gören fotoğraf baskın kalır.
     ref = None
     if CONSIST_TOL > 0 and C.shape[0] > 1:
-        wsh = Wt ** (BLEND_POW * 2)
+        # Texel başına en iyi görünüme göre normalize et: ham Wt**8 yatık bölgelerde float32 altına düşüp
+        # referansı siyah yapıyor ve görünen pikselleri sessizce atıyordu
+        wn = Wt / Wt.max(0, keepdim=True).values.clamp(min=1e-8)
+        wsh = (wn ** (BLEND_POW * 2)) * (Wt > 0).float()
         ref_t = (C * wsh[..., None]).sum(0) / wsh.sum(0).clamp(min=1e-12)[..., None]      # (T,3)
         refg = torch.zeros(3, S, S, device=dev)
         refg[:, rows, cols] = ref_t.T
@@ -258,14 +261,15 @@ def _eye_opening_weight(view, u: torch.Tensor, v: torch.Tensor, H: int, W: int, 
     lmk = getattr(view, "lmk", None)
     if lmk is None or len(lmk) < 468:
         return torch.zeros_like(u)
-    m = np.zeros((H, W), np.uint8)
+    m = np.zeros((H, W), np.float32)
     for idx in EYE_CONTOURS:
+        # Kirpik ve kapak kenarı gölgesi konturun hemen içinde → her göz kendi yüksekliğinin %18'i kadar daralır
         pts = np.round(np.asarray(lmk)[idx]).astype(np.int32)
-        cv2.fillPoly(m, [pts], 255)
-    # Kirpik ve kapak kenarı gölgesi konturun hemen içinde → ~göz yüksekliğinin %18'si kadar daralt, sonra yumuşat
-    eh = max(2, int(round(0.18 * max(1.0, float(np.ptp(np.asarray(lmk)[EYE_CONTOURS[0], 1]))))))
-    m = cv2.erode(m, np.ones((2 * eh + 1, 2 * eh + 1), np.uint8))
-    m = cv2.GaussianBlur(m.astype(np.float32) / 255.0, (0, 0), max(1.0, eh / 2))
+        one = np.zeros((H, W), np.uint8)
+        cv2.fillPoly(one, [pts], 255)
+        eh = max(2, int(round(0.18 * max(1.0, float(np.ptp(pts[:, 1]))))))
+        one = cv2.erode(one, np.ones((2 * eh + 1, 2 * eh + 1), np.uint8))
+        m = np.maximum(m, cv2.GaussianBlur(one.astype(np.float32) / 255.0, (0, 0), max(1.0, eh / 2)))
     mt = torch.as_tensor(m, device=dev)
     return mt[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)]
 
