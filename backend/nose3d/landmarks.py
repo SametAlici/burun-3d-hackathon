@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import math
 import sys
+import threading
 import urllib.request
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import ExifTags, Image, ImageOps
 
 from . import config
 
@@ -54,6 +56,7 @@ class View:
     weight: float = 1.0               # dokudaki katkı çarpanı (video kareleri < 1)
     image_hi: np.ndarray | None = None  # doku için tam çözünürlük (≤ TEX_IMAGE_LONG_SIDE), aynı kadraj
     seg: np.ndarray | None = None       # segmentasyon sınıf maskesi (image çözünürlüğünde)
+    f_ratio: float | None = None        # EXIF 35mm odak oranı (f35 / 36, uzun kenara göre); yoksa None
 
     @property
     def size(self) -> tuple[int, int]:
@@ -61,16 +64,113 @@ class View:
         return w, h
 
 
+_EXIF_IFD_TAG = int(getattr(ExifTags.IFD, "Exif", 0x8769))
+_EXIF_FOCAL_35MM_TAG = int(getattr(ExifTags.Base, "FocalLengthIn35mmFilm", 41989))
+_EXIF_F35_MIN_MM = 5.0
+_EXIF_F35_MAX_MM = 500.0
+_EXIF_CACHE_LOCK = threading.Lock()
+# Son yüklenen fotoğrafların EXIF odak oranlarını (pipeline'da yeniden boyutlandırma sonrası da) View'e taşır
+_EXIF_CACHE: deque[tuple[int, tuple[int, int], float, np.ndarray, float | None]] = deque(maxlen=24)
+
+
+def _image_thumb(image: np.ndarray) -> np.ndarray:
+    return cv2.resize(image, (16, 16), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+
+def _record_exif_f_ratio(image: np.ndarray, f_ratio: float | None) -> None:
+    if image.ndim < 2 or image.size == 0:
+        return
+    h, w = image.shape[:2]
+    entry = (id(image), (h, w), w / max(h, 1), _image_thumb(image), f_ratio)
+    with _EXIF_CACHE_LOCK:
+        _EXIF_CACHE.append(entry)
+
+
+def _lookup_exif_f_ratio(image: np.ndarray) -> float | None:
+    if image.ndim < 2 or image.size == 0:
+        return None
+    with _EXIF_CACHE_LOCK:
+        entries = list(reversed(_EXIF_CACHE))
+    if not entries:
+        return None
+    h, w = image.shape[:2]
+    ar = w / max(h, 1)
+    thumb = _image_thumb(image)
+    img_id = id(image)
+    # Önce yeniden boyutlandırılmamış aynı dizi eşleşmesi
+    for eid, eshape, _, ethumb, fr in entries:
+        if eid == img_id and eshape == (h, w) and float(np.abs(ethumb - thumb).mean()) < 1e-3:
+            return fr
+    # Pipeline içindeki cv2.resize sonrası eşleşme (en-boy oranı ve 16x16 özet)
+    best_diff = 2.0
+    best_fr: float | None = None
+    for _, _, ear, ethumb, fr in entries:
+        if abs(ear - ar) > 0.02:
+            continue
+        diff = np.abs(ethumb - thumb)
+        mean_d = float(diff.mean())
+        if mean_d < best_diff and float(diff.max()) < 15.0:
+            best_diff = mean_d
+            best_fr = fr
+    return best_fr
+
+
+def _parse_focal_35mm(val: object) -> float | None:
+    """EXIF FocalLengthIn35mmFilm değerini geçerli pozitif mm sayısına çevirir."""
+    if val is None:
+        return None
+    if isinstance(val, tuple) and len(val) == 2:
+        num, den = val
+        if not den:
+            return None
+        val = num / den
+    try:
+        f35 = float(val)  # type: ignore[arg-type]
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    if not math.isfinite(f35) or f35 < _EXIF_F35_MIN_MM or f35 > _EXIF_F35_MAX_MM:
+        return None
+    return f35
+
+
+def read_exif_f_ratio(source: Image.Image | str | Path) -> float | None:
+    """EXIF FocalLengthIn35mmFilm etiketinden uzun kenara normalize odak oranı (f35 / 36) okur."""
+    try:
+        if isinstance(source, Image.Image):
+            exif = source.getexif()
+        else:
+            with Image.open(source) as img:
+                exif = img.getexif()
+    except Exception:
+        return None
+    if not exif:
+        return None
+    raw: object = None
+    try:
+        exif_ifd = exif.get_ifd(_EXIF_IFD_TAG)
+        if exif_ifd:
+            raw = exif_ifd.get(_EXIF_FOCAL_35MM_TAG)
+    except Exception:
+        raw = None
+    if raw is None:
+        raw = exif.get(_EXIF_FOCAL_35MM_TAG)
+    f35 = _parse_focal_35mm(raw)
+    return (f35 / 36.0) if f35 is not None else None
+
+
 def load_image(path: str | Path, long_side: int | None = None) -> np.ndarray:
-    """EXIF yönünü uygular (telefon fotoğrafları!), RGB'ye çevirir, küçültür."""
+    """EXIF yönünü uygular (telefon fotoğrafları!), EXIF odak oranını okur, RGB'ye çevirir, küçültür."""
     long_side = long_side or config.IMAGE_LONG_SIDE
-    img = Image.open(path)
-    img = ImageOps.exif_transpose(img).convert("RGB")
+    with Image.open(path) as raw_img:
+        f_ratio = read_exif_f_ratio(raw_img)
+        img = ImageOps.exif_transpose(raw_img).convert("RGB")
     w, h = img.size
     s = long_side / max(w, h)
     if s < 1.0:
         img = img.resize((round(w * s), round(h * s)), Image.LANCZOS)
-    return np.asarray(img)
+    arr = np.asarray(img)
+    _record_exif_f_ratio(arr, f_ratio)
+    return arr
 
 
 _LANDMARKER = None
@@ -133,8 +233,10 @@ def estimate_yaw_pitch(lmk: np.ndarray, mat: np.ndarray | None) -> tuple[float, 
     return yaw, pitch
 
 
-def analyze(slot: str, image: np.ndarray) -> View:
-    v = View(slot=slot, image=image)
+def analyze(slot: str, image: np.ndarray, f_ratio: float | None = None) -> View:
+    if f_ratio is None and not slot.startswith("video_"):
+        f_ratio = _lookup_exif_f_ratio(image)
+    v = View(slot=slot, image=image, f_ratio=f_ratio)
     name = SLOT_TR.get(slot, slot)
     lmk, mat = detect(image)
     if lmk is None:
@@ -165,9 +267,15 @@ def analyze(slot: str, image: np.ndarray) -> View:
     return v
 
 
-def analyze_set(images: dict[str, np.ndarray]) -> tuple[dict[str, View], list[str]]:
+def analyze_set(
+    images: dict[str, np.ndarray],
+    f_ratios: dict[str, float | None] | None = None,
+) -> tuple[dict[str, View], list[str]]:
     """Tüm görünümleri analiz eder; sağ/sol yer değiştirmişse düzeltir. → (views, genel uyarılar)"""
-    views = {s: analyze(s, img) for s, img in images.items()}
+    views = {
+        s: analyze(s, img, f_ratio=None if f_ratios is None else f_ratios.get(s))
+        for s, img in images.items()
+    }
     notes: list[str] = []
     # İki çapraz da aynı yöne dönükse (kullanıcı aynı tarafı iki kez çekmiş) yüzün bir yanı hiç görülmez → uyar.
     for a, b in (("right45", "left45"), ("right90", "left90")):

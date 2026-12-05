@@ -2,7 +2,9 @@
 
 Kamera: iğne deliği. FLAME (y yukarı, z ileri) → kamera (OpenCV: x sağ, y aşağı, z ileri) için C = diag(1,-1,-1):
     X_cam = R_i · C · X + t_i ,   u = f·x/z + cx ,  v = f·y/z + cy
-Tüm görünümler aynı kafayı (ortak β, ifade, çene) paylaşır; her görünümün kendi R_i, t_i'si vardır; f oranı ortaktır.
+Tüm görünümler aynı kafayı (ortak β, ifade, çene) paylaşır; her görünümün kendi R_i, t_i'si vardır.
+EXIF odak bilgisi yoksa tek ortak f oranı kullanılır; EXIF varsa her görünüm kendi odak oranından başlar
+ve ortak log_f yanında güçlü L2 düzenli küçük bir görünüm-bazlı delta_log_f eklenir.
 """
 from __future__ import annotations
 
@@ -19,7 +21,20 @@ from .flame import FLAME, LandmarkEmbedding, batch_rodrigues, landmarks_3d
 from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, View
 
 C_FLIP = np.diag([1.0, -1.0, -1.0])
-F_INIT = 0.75  # telefon ana kamerası ≈ 26 mm eşdeğer → f ≈ 0.75 × uzun kenar
+F_INIT = 0.75          # telefon ana kamerası ≈ 26 mm eşdeğer → f ≈ 0.75 × uzun kenar
+W_DELTA_LOG_F = 100.0  # görünüm başına küçük odak sapması için güçlü L2 düzenlileştirme
+
+
+def _valid_f_ratio(val: float | None) -> float | None:
+    if val is None:
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f) or f <= 0.0:
+        return None
+    return f
 
 
 @dataclass
@@ -80,19 +95,34 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
     longs = torch.tensor([max(w, h) for w, h in sizes], device=dev, dtype=torch.float32)
     cxy = torch.tensor([[w / 2.0, h / 2.0] for w, h in sizes], device=dev, dtype=torch.float32)
 
+    # EXIF odak oranları (yoksa tüm davranış öncekiyle birebir aynı kalır)
+    exif_ratios = [_valid_f_ratio(getattr(v, "f_ratio", None)) for v in views]
+    has_exif = any(r is not None for r in exif_ratios)
+    f_inits = [r if r is not None else F_INIT for r in exif_ratios]
+    f_base = float(np.median(f_inits)) if has_exif else F_INIT
+    log_f_init = math.log(f_base)
+
     # PnP ile poz başlangıcı (şablon kafa)
     with torch.no_grad():
         v0 = flame(batch=1)
         lm0 = landmarks_3d(v0, faces, face_idx, bary)[0].cpu().numpy()
     rvecs, tvecs = [], []
-    for v, (w, h) in zip(views, sizes):
-        r, t = _pnp_init(lm0, v.lmk[mp_idx], F_INIT * max(w, h), w / 2, h / 2, v.yaw)
+    for v, (w, h), fi in zip(views, sizes, f_inits):
+        r, t = _pnp_init(lm0, v.lmk[mp_idx], fi * max(w, h), w / 2, h / 2, v.yaw)
         rvecs.append(r)
         tvecs.append(t)
 
     rvec = torch.tensor(np.array(rvecs), device=dev, dtype=torch.float32, requires_grad=True)
     tvec = torch.tensor(np.array(tvecs), device=dev, dtype=torch.float32, requires_grad=True)
-    log_f = torch.tensor([math.log(F_INIT)], device=dev, requires_grad=True)
+    log_f = torch.tensor([log_f_init], device=dev, dtype=torch.float32, requires_grad=True)
+    if has_exif:
+        delta_prior: torch.Tensor | None = torch.tensor(
+            [math.log(fi) - log_f_init for fi in f_inits], device=dev, dtype=torch.float32
+        )
+        delta_log_f: torch.Tensor | None = delta_prior.clone().detach().requires_grad_(True)
+    else:
+        delta_prior = None
+        delta_log_f = None
     n_shape = min(config.FAST_N_SHAPE, flame.n_shape)
     n_expr = min(config.FAST_N_EXPR, flame.n_expr)
     shape = torch.zeros(1, n_shape, device=dev, requires_grad=True)
@@ -104,10 +134,15 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
         z = torch.zeros(1, 3, device=dev)
         return torch.cat([z, z, jaw, z, z], dim=1)
 
+    def focal_px() -> torch.Tensor:
+        if delta_log_f is not None:
+            return torch.exp(log_f + delta_log_f) * longs
+        return torch.exp(log_f) * longs
+
     def project(lm3d):
         R = batch_rodrigues(rvec)                                     # (N,3,3)
         Xc = torch.einsum("nij,lj->nli", R @ C, lm3d) + tvec[:, None]  # (N,L,3)
-        f = torch.exp(log_f) * longs                                   # (N,)
+        f = focal_px()                                                 # (N,)
         z = Xc[..., 2].clamp(min=1e-3)
         uv = Xc[..., :2] / z[..., None] * f[:, None, None] + cxy[:, None]
         return uv, R
@@ -135,7 +170,9 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
             res = (uv - tgt).norm(dim=-1)                                   # (N,L) px
             hub = torch.where(res < 4.0, 0.5 * res**2, 4.0 * (res - 2.0))
             loss = (w * hub).sum() / w.sum().clamp(min=1.0)
-            loss = loss + 10.0 * (log_f - math.log(F_INIT)).pow(2).sum()
+            loss = loss + 10.0 * (log_f - log_f_init).pow(2).sum()
+            if delta_log_f is not None and delta_prior is not None:
+                loss = loss + W_DELTA_LOG_F * (delta_log_f - delta_prior).pow(2).sum()
             if use_shape:
                 loss = loss + config.W_SHAPE * shape.pow(2).sum() + config.W_EXPR * expr.pow(2).sum() \
                     + config.W_JAW * jaw.pow(2).sum()
@@ -144,11 +181,17 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
             if it % 50 == 0 or it == iters - 1:
                 losses.append(loss.item())
 
-    run([{"params": [rvec], "lr": 1e-2}, {"params": [tvec], "lr": 5e-3}, {"params": [log_f], "lr": 1e-2}],
-        config.FAST_POSE_ITERS, use_shape=False)
-    run([{"params": [rvec], "lr": 5e-3}, {"params": [tvec], "lr": 2e-3}, {"params": [log_f], "lr": 5e-3},
-         {"params": [shape], "lr": 3e-2}, {"params": [expr], "lr": 1e-2}, {"params": [jaw], "lr": 5e-3}],
-        config.FAST_FULL_ITERS, use_shape=True)
+    pose_params = [{"params": [rvec], "lr": 1e-2}, {"params": [tvec], "lr": 5e-3}, {"params": [log_f], "lr": 1e-2}]
+    full_params = [
+        {"params": [rvec], "lr": 5e-3}, {"params": [tvec], "lr": 2e-3}, {"params": [log_f], "lr": 5e-3},
+        {"params": [shape], "lr": 3e-2}, {"params": [expr], "lr": 1e-2}, {"params": [jaw], "lr": 5e-3},
+    ]
+    if delta_log_f is not None:
+        pose_params.append({"params": [delta_log_f], "lr": 2e-3})
+        full_params.append({"params": [delta_log_f], "lr": 1e-3})
+
+    run(pose_params, config.FAST_POSE_ITERS, use_shape=False)
+    run(full_params, config.FAST_FULL_ITERS, use_shape=True)
 
     with torch.no_grad():
         verts = flame(shape=shape, expr=expr, pose=pose_vec())
@@ -156,7 +199,7 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
         uv, R = project(lm3d)
         vis = visibility(verts, R)
         err = ((uv - tgt).norm(dim=-1) * vis).sum(1) / vis.sum(1).clamp(min=1)
-        f = torch.exp(log_f) * longs
+        f = focal_px()
     cams, errs = {}, {}
     for i, v in enumerate(views):
         cams[v.slot] = {"R": (R[i] @ C).cpu().numpy().tolist(), "t": tvec[i].detach().cpu().numpy().tolist(),
