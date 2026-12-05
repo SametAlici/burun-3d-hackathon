@@ -42,7 +42,8 @@ def main():
             print("KULLANICI HATASI:", e.messages)
             sys.exit(2)
         print(f"çalıştırma {i + 1}: toplam {meta['timings']['total']:.2f} sn")
-    summary = {k: meta[k] for k in ("mode_used", "timings", "warnings", "errors_px", "yaw", "n_verts_glb")}
+    summary = {k: meta.get(k) for k in ("mode_used", "timings", "warnings", "errors_px", "yaw", "n_verts_glb",
+                                        "textured", "texture_coverage")}
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     print(f"Çıktılar: {out}  (overlays/ klasöründeki görüntülere bakın)")
 

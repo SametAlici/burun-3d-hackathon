@@ -35,6 +35,13 @@ class Engine:
         self.uv = uv if uv is not None else load_uv()
         self.masks = masks if masks is not None else load_masks()
         self.lock = threading.Lock()
+        self.raster = None
+        if self.uv is not None and len(self.uv.ft) == len(self.flame.faces):
+            from .texture import rasterize_uv
+
+            t_r = time.time()
+            self.raster = rasterize_uv(self.uv)
+            print(f"UV rasterizasyonu hazır ({time.time() - t_r:.1f} sn, {self.raster.size}px)")
         gpu = torch.cuda.get_device_name(0) if self.device.type == "cuda" else "cpu"
         self.info = {"device": str(self.device), "gpu": gpu, "uv": self.uv is not None,
                      "masks": sorted(self.masks.keys()), "landmarks": int(len(self.emb.mp_idx))}
@@ -81,9 +88,33 @@ class Engine:
             # Görev 6–7 (doku, siluet, burun kontürü) eklenince burada çalışacak; hata olursa hızlı mod sonucu kalır.
             pass
 
+        texture = None
+        coverage: dict[str, float] = {}
+        if self.raster is not None:
+            t = time.time()
+            try:
+                from PIL import Image
+
+                from .texture import bake_texture
+
+                tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv,
+                                   [v for v in views.values() if v.lmk is not None], fit.cameras,
+                                   raster=self.raster, device=self.device)
+                texture = Image.fromarray(tex.image)
+                coverage = tex.coverage
+            except Exception as e:  # doku başarısız olsa da gri model teslim edilir
+                warnings.append("Doku oluşturulamadı; model dokusuz gösteriliyor.")
+                print("DOKU HATASI:", repr(e))
+            timings["texture"] = time.time() - t
+        else:
+            warnings.append("UV haritası bulunamadı; model dokusuz.")
+
         t = time.time()
         job_dir.mkdir(parents=True, exist_ok=True)
-        vmap = export_glb(job_dir / "head.glb", fit.verts, self.flame.faces.cpu().numpy(), uv=self.uv)
+        if texture is not None and save_overlays:
+            texture.save(job_dir / "texture.png")
+        vmap = export_glb(job_dir / "head.glb", fit.verts, self.flame.faces.cpu().numpy(), uv=self.uv,
+                          texture=texture)
         (job_dir / "vmap.json").write_text(json.dumps(vmap.tolist()))
         if config.REGIONS_FILE.exists():
             shutil.copy(config.REGIONS_FILE, job_dir / "regions.json")
@@ -100,6 +131,8 @@ class Engine:
             "timings": {k: round(v, 3) for k, v in timings.items()},
             "warnings": warnings,
             "errors_px": {k: round(v, 2) for k, v in fit.errors_px.items()},
+            "texture_coverage": {k: round(v, 3) for k, v in coverage.items()},
+            "textured": texture is not None,
             "yaw": {s: round(v.yaw, 1) for s, v in views.items() if v.lmk is not None},
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),

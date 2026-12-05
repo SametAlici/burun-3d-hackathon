@@ -1,6 +1,9 @@
 """Görüntü yükleme, MediaPipe yüz noktaları ve kalite kontrolü.
 
-yaw işareti: + = kişi başını KENDİ sağına çevirmiş (kameraya sol yanağı daha çok görünür; burun görüntüde sola bakar).
+Adlandırma (tıbbi fotoğraf standardı, şartnamedeki simgelerle aynı): "sağ çapraz/profil" = kişinin SAĞ yanı kameraya
+dönük, burun görüntüde SAĞA bakar. Fitting yön işaretine bağlı değildir (kamera pozu PnP ile bulunur); bu yüzden
+sağ/sol karışsa bile model doğru çıkar ve kullanıcıyı yersiz uyarılarla durdurmayız. Uyarılar yalnız açı büyüklüğüne bakar.
+yaw işareti (bilgi amaçlı): + = burun görüntüde sola bakıyor.
 """
 from __future__ import annotations
 
@@ -158,20 +161,12 @@ def analyze_set(images: dict[str, np.ndarray]) -> tuple[dict[str, View], list[st
     """Tüm görünümleri analiz eder; sağ/sol yer değiştirmişse düzeltir. → (views, genel uyarılar)"""
     views = {s: analyze(s, img) for s, img in images.items()}
     notes: list[str] = []
+    # İki çapraz da aynı yöne dönükse (kullanıcı aynı tarafı iki kez çekmiş) yüzün bir yanı hiç görülmez → uyar.
     for a, b in (("right45", "left45"), ("right90", "left90")):
         va, vb = views.get(a), views.get(b)
         if va is not None and vb is not None and va.lmk is not None and vb.lmk is not None:
-            if va.yaw < 0 < vb.yaw:
-                views[a], views[b] = vb, va
-                views[a].slot, views[b].slot = a, b
-                for vv in (views[a], views[b]):
-                    vv.warnings = [w for w in vv.warnings if "Baş açısı" not in w]
-                notes.append(f"{SLOT_TR[a]} ve {SLOT_TR[b]} fotoğrafları yer değiştirmiş; otomatik düzeltildi.")
-    for slot, v in views.items():
-        if v.lmk is None or slot == "front":
-            continue
-        if (slot.startswith("right") and v.yaw < 5) or (slot.startswith("left") and v.yaw > -5):
-            v.warnings.append(f"{SLOT_TR[slot]}: Baş beklenen yöne dönük değil; sağ ve sol çapraz aynı yöne bakıyor olabilir.")
+            if abs(va.yaw) > 15 and abs(vb.yaw) > 15 and (va.yaw > 0) == (vb.yaw > 0):
+                notes.append(f"{SLOT_TR[a]} ve {SLOT_TR[b]} aynı yöne dönük görünüyor; yüzün bir yanı eksik kalabilir.")
     return views, notes
 
 

@@ -1,0 +1,232 @@
+"""Doku pişirme: fotoğrafları FLAME UV haritasına izdüşürüp harmanlar (GPU şart değil; torch CPU/CUDA).
+
+Akış:
+ 1. UV rasterizasyonu (topolojiye bağlı, bir kez hesaplanıp önbelleğe alınır): her texel → (üçgen, barisentrik)
+ 2. İş başına: texel 3D konumu + normali (fit edilmiş mesh'ten), her görünüme izdüşüm
+ 3. Görünürlük: texel'lerin kendisinden kurulan nokta z-buffer'ı (tolerans 2,5 mm)
+ 4. Ağırlık = max(0, n·v)^3 × görüntü kenarına yakınlık × (yüz maskesi varsa)
+ 5. Görünümler arası pozlama eşleme (ön fotoğrafa göre renk kazancı) → ağırlıklı harmanlama
+ 6. Hiç görülmeyen texel'ler: saç/ten rengiyle doldurma + inpaint; UV adaları arası boşluklar genişletilir
+"""
+from __future__ import annotations
+
+import hashlib
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+from . import config
+from .flame import UVLayout
+
+TEX_SIZE = int(__import__("os").environ.get("NOSE_TEX_SIZE", 1024))
+
+
+@dataclass
+class UVRaster:
+    size: int
+    face_id: np.ndarray   # (S,S) int32, -1 = boş
+    bary: np.ndarray      # (S,S,3) float32
+
+
+def _raster_key(uv: UVLayout, faces: np.ndarray, size: int) -> str:
+    h = hashlib.sha1()
+    h.update(np.ascontiguousarray(uv.vt, np.float32).tobytes())
+    h.update(np.ascontiguousarray(uv.ft, np.int64).tobytes())
+    h.update(str(size).encode())
+    return h.hexdigest()[:16]
+
+
+def rasterize_uv(uv: UVLayout, size: int = TEX_SIZE, cache_dir: Path | None = None) -> UVRaster:
+    """UV uzayında üçgenleri rasterize eder. Görüntü kuralı: v yukarı → satır = (1 - v)·S."""
+    cache_dir = cache_dir or config.FLAME_DIR
+    key = _raster_key(uv, uv.ft, size)
+    cache = Path(cache_dir) / f"uv_raster_{key}.npz"
+    if cache.exists():
+        d = np.load(cache)
+        return UVRaster(size, d["face_id"], d["bary"])
+    face_id = np.full((size, size), -1, np.int32)
+    bary = np.zeros((size, size, 3), np.float32)
+    pts = np.stack([uv.vt[:, 0] * size - 0.5, (1.0 - uv.vt[:, 1]) * size - 0.5], 1)  # piksel merkezleri
+    tri = pts[uv.ft]  # (F,3,2)
+    for f in range(len(tri)):
+        a, b, c = tri[f]
+        x0 = max(int(np.floor(min(a[0], b[0], c[0]))), 0)
+        x1 = min(int(np.ceil(max(a[0], b[0], c[0]))), size - 1)
+        y0 = max(int(np.floor(min(a[1], b[1], c[1]))), 0)
+        y1 = min(int(np.ceil(max(a[1], b[1], c[1]))), size - 1)
+        if x1 < x0 or y1 < y0:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-12:
+            continue
+        w0 = ((b[1] - c[1]) * (xs - c[0]) + (c[0] - b[0]) * (ys - c[1])) / den
+        w1 = ((c[1] - a[1]) * (xs - c[0]) + (a[0] - c[0]) * (ys - c[1])) / den
+        w2 = 1 - w0 - w1
+        inside = (w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)
+        if not inside.any():
+            continue
+        yy, xx = ys[inside], xs[inside]
+        face_id[yy, xx] = f
+        bary[yy, xx] = np.stack([w0[inside], w1[inside], w2[inside]], 1)
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(cache, face_id=face_id, bary=bary)
+    except OSError:
+        pass
+    return UVRaster(size, face_id, bary)
+
+
+def _vertex_normals(v: torch.Tensor, f: torch.Tensor) -> torch.Tensor:
+    fn = torch.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]], dim=-1)
+    vn = torch.zeros_like(v)
+    for k in range(3):
+        vn.index_add_(0, f[:, k], fn)
+    return torch.nn.functional.normalize(vn, dim=-1)
+
+
+def _sample(img: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
+    """img (3,H,W) float, uv (N,2) piksel → (N,3) çift doğrusal örnekleme."""
+    H, W = img.shape[1:]
+    grid = torch.stack([uv[:, 0] / (W - 1) * 2 - 1, uv[:, 1] / (H - 1) * 2 - 1], -1)[None, None]
+    out = torch.nn.functional.grid_sample(img[None], grid, mode="bilinear", align_corners=True)
+    return out[0, :, 0].T
+
+
+@dataclass
+class TextureResult:
+    image: np.ndarray            # (S,S,3) uint8 RGB
+    coverage: dict[str, float]   # görünüm → katkı oranı
+    seconds: float
+
+
+def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list, cameras: dict[str, dict],
+                 raster: UVRaster | None = None, masks: dict[str, np.ndarray] | None = None,
+                 device: torch.device | None = None) -> TextureResult:
+    """verts (V,3) kanonik; views: landmarks.View listesi (image RGB); cameras: fit_fast kameraları."""
+    t0 = time.time()
+    dev = device or torch.device("cpu")
+    raster = raster or rasterize_uv(uv)
+    S = raster.size
+    valid = raster.face_id >= 0
+    fid = torch.as_tensor(raster.face_id[valid], dtype=torch.long, device=dev)
+    bar = torch.as_tensor(raster.bary[valid], dtype=torch.float32, device=dev)
+    V = torch.as_tensor(verts, dtype=torch.float32, device=dev)
+    Fm = torch.as_tensor(faces, dtype=torch.long, device=dev)
+    VN = _vertex_normals(V, Fm)
+    tri = Fm[fid]                                                   # (T,3)
+    P = (V[tri] * bar[..., None]).sum(1)                            # (T,3) texel konumu
+    N = torch.nn.functional.normalize((VN[tri] * bar[..., None]).sum(1), dim=-1)
+    T = P.shape[0]
+
+    colors, weights, slots = [], [], []
+    for view in views:
+        cam = cameras.get(view.slot)
+        if cam is None:
+            continue
+        img = torch.as_tensor(view.image, dtype=torch.float32, device=dev).permute(2, 0, 1) / 255.0
+        H, W = view.image.shape[:2]
+        R = torch.as_tensor(cam["R"], dtype=torch.float32, device=dev)
+        t = torch.as_tensor(cam["t"], dtype=torch.float32, device=dev)
+        Xc = P @ R.T + t
+        z = Xc[:, 2].clamp(min=1e-3)
+        u = cam["f"] * Xc[:, 0] / z + cam["cx"]
+        v = cam["f"] * Xc[:, 1] / z + cam["cy"]
+        n_cam = N @ R.T
+        to_cam = -Xc / Xc.norm(dim=-1, keepdim=True)
+        cos = (n_cam * to_cam).sum(-1)                              # n · (texel'den kameraya yön)
+        inside = (u >= 1) & (u <= W - 2) & (v >= 1) & (v <= H - 2) & (cos > 0.05)
+        # Nokta z-buffer (yarı çözünürlük): en öndeki texel derinliği
+        sc = 0.5
+        ui = (u * sc).long().clamp(0, int(W * sc) - 1)
+        vi = (v * sc).long().clamp(0, int(H * sc) - 1)
+        pix = vi * int(W * sc) + ui
+        zbuf = torch.full((int(W * sc) * int(H * sc),), 1e9, device=dev)
+        zbuf.scatter_reduce_(0, pix[inside], z[inside], reduce="amin")
+        # 3x3 en küçük ile delikleri kapat
+        zb = zbuf.view(1, 1, int(H * sc), int(W * sc))
+        zb = -torch.nn.functional.max_pool2d(-zb, 3, stride=1, padding=1)
+        vis = inside & (z <= zb.view(-1)[pix] + 0.0025)
+        # Görüntü kenarına yaklaşınca ağırlık azalsın
+        edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
+        w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float()
+        col = _sample(img, torch.stack([u, v], -1))
+        colors.append(col)
+        weights.append(w)
+        slots.append(view.slot)
+
+    if not colors:
+        raise ValueError("Doku için kamera/görünüm yok")
+    C = torch.stack(colors)                                         # (K,T,3)
+    Wt = torch.stack(weights)                                       # (K,T)
+
+    # Pozlama eşleme: her görünümü ön (yoksa ilk) görünüme göre ölçekle, ikisinin de iyi gördüğü texel'lerde
+    ref = slots.index("front") if "front" in slots else 0
+    for k in range(len(slots)):
+        if k == ref:
+            continue
+        both = (Wt[k] > 0.15) & (Wt[ref] > 0.15)
+        if both.sum() > 200:
+            gain = (C[ref][both].mean(0) + 1e-3) / (C[k][both].mean(0) + 1e-3)
+            C[k] = (C[k] * gain.clamp(0.7, 1.4)).clamp(0, 1)
+
+    # Harmanlama: keskin seçim için ağırlıkların karesi (hayalet/çift görüntüyü azaltır)
+    W2 = Wt ** 2
+    wsum = W2.sum(0)
+    blended = (C * W2[..., None]).sum(0) / wsum.clamp(min=1e-8)[..., None]
+    seen = wsum > 1e-6
+    coverage = {s: float((Wt[k] > 0).float().mean()) for k, s in enumerate(slots)}
+
+    tex = np.zeros((S, S, 3), np.float32)
+    known = np.zeros((S, S), bool)
+    vi_idx = np.argwhere(valid)
+    bl = blended.cpu().numpy()
+    sn = seen.cpu().numpy()
+    tex[vi_idx[sn, 0], vi_idx[sn, 1]] = bl[sn]
+    known[vi_idx[sn, 0], vi_idx[sn, 1]] = True
+
+    # Görülmeyen bölgeler: önce makul bir taban renk (görülen ten ortancası), sonra kenarlardan yumuşak geçiş
+    if known.any():
+        base_col = np.median(tex[known], axis=0)
+    else:
+        base_col = np.array([0.8, 0.65, 0.55], np.float32)
+    unknown_valid = valid & ~known
+    tex[unknown_valid] = base_col
+    small = 256
+    t8 = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
+    hole = (unknown_valid).astype(np.uint8) * 255
+    t_small = cv2.resize(t8, (small, small), interpolation=cv2.INTER_AREA)
+    h_small = cv2.resize(hole, (small, small), interpolation=cv2.INTER_NEAREST)
+    filled_small = cv2.inpaint(t_small, h_small, 6, cv2.INPAINT_TELEA)
+    filled = cv2.resize(filled_small, (S, S), interpolation=cv2.INTER_LINEAR)
+    out = t8.copy()
+    out[unknown_valid] = filled[unknown_valid]
+    # Görülen–görülmeyen sınırını yumuşat
+    k = cv2.GaussianBlur(known.astype(np.float32), (0, 0), 3)
+    mix = np.clip(k, 0, 1)[..., None]
+    out = (out.astype(np.float32) * np.where(known[..., None], 1.0, 1 - mix) +
+           t8.astype(np.float32) * np.where(known[..., None], 0.0, mix)).astype(np.uint8)
+    out[known] = t8[known]
+    # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
+    out = _dilate(out, valid, iters=8)
+    return TextureResult(image=out, coverage=coverage, seconds=time.time() - t0)
+
+
+def _dilate(img: np.ndarray, valid: np.ndarray, iters: int = 8) -> np.ndarray:
+    img = img.copy()
+    mask = valid.copy()
+    kernel = np.ones((3, 3), np.uint8)
+    for _ in range(iters):
+        grown = cv2.dilate(mask.astype(np.uint8), kernel).astype(bool)
+        ring = grown & ~mask
+        if not ring.any():
+            break
+        blur = cv2.blur(img * mask[..., None], (3, 3)).astype(np.float32)
+        cnt = cv2.blur(mask.astype(np.float32), (3, 3))[..., None]
+        img[ring] = (blur[ring] / np.maximum(cnt[ring], 1e-6)).astype(np.uint8)
+        mask = grown
+    return img
