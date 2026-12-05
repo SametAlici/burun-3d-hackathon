@@ -49,6 +49,8 @@ W_JAW = _float("W_JAW", 20.0)
 W_NOSE = _float("W_NOSE", 3.0)
 W_EYE = _float("W_EYE", 4.0)
 
+PHOTOMETRIC = _int("PHOTOMETRIC", 0)    # fotometrik ince ayar (deneme: önce/sonra ölçülünce açılacak)
+PHOTOMETRIC_ITERS = _int("PHOTOMETRIC_ITERS", 200)
 EAR_FIT = _int("EAR_FIT", 1)        # kulak hizalama (tam mod)
 UV_ALIGN = _int("UV_ALIGN", 1)      # dokuda görünüm hizalama (çift kaş/kirpik)
 

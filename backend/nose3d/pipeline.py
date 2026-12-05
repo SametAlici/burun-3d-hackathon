@@ -217,6 +217,25 @@ class Engine:
             print("SEGMENTASYON HATASI:", repr(e))
         timings["segment_all"] = time.time() - t
 
+        # Fotometrik ince ayar: kafayı her fotoğrafın açısından gölgeli render edip fotoğrafla karşılaştırarak yüz
+        # şeklini (burun sırtı, uç/kanat, yanak, göz çukuru) düzelt. Başarısız/kötüleşirse girdi aynen korunur.
+        photo_info = {"ok": False, "reason": "kapalı"}
+        use_photo = config.PHOTOMETRIC if getattr(self, "photometric_override", None) is None \
+            else self.photometric_override
+        if use_photo and mode == "full" and self.uv is not None:
+            t = time.time()
+            try:
+                from .photometric import refine_photometric
+
+                new_v, photo_info = refine_photometric(
+                    fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views, fit.cameras,
+                    self.masks, self.emb, self.device, iters=config.PHOTOMETRIC_ITERS, log=print)
+                if photo_info.get("ok"):
+                    fit.verts = np.asarray(new_v, np.float32)
+            except Exception as e:
+                photo_info = {"ok": False, "reason": repr(e)[:200]}
+            timings["photometric"] = time.time() - t
+
         # Kulaklar: FLAME kulağını fotoğraftaki gerçek kulağın yerine/boyutuna taşı (çift kulak hayaletini önler)
         ear_info = {"applied": False}
         if config.EAR_FIT and mode == "full":
@@ -344,6 +363,7 @@ class Engine:
             "scale_check": scale_info,
             "hair": hair_info,
             "ears": ear_info,
+            "photometric": photo_info,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
             "jaw": fit.jaw.tolist(),

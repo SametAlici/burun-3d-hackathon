@@ -70,6 +70,7 @@ async def _save(upload: UploadFile | None, path: Path) -> Path | None:
 async def reconstruct(
     mode: str = Query("full", pattern="^(full|fast)$"),
     debug: int = Query(0),
+    photo: int = Query(-1),                       # fotometrik ince ayar: -1 = varsayılan ayar, 0 = kapalı, 1 = açık
     front: UploadFile | None = File(None),       # zorunluluk pipeline'da kontrol edilir (video ön kareyi tamamlayabilir)
     right45: UploadFile | None = File(None),
     left45: UploadFile | None = File(None),
@@ -94,7 +95,12 @@ async def reconstruct(
         vp = await _save(video, in_dir / "video")
         if vp is not None:
             inputs["video"] = vp
-        meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode, bool(debug))
+        if photo in (0, 1):
+            ENGINE.photometric_override = photo
+        try:
+            meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode, bool(debug))
+        finally:
+            ENGINE.photometric_override = None
     except UserError as e:
         shutil.rmtree(job_dir, ignore_errors=True)
         return JSONResponse(status_code=422, content={"error": e.messages[0], "warnings": e.messages})
