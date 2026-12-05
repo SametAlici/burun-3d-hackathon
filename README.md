@@ -18,7 +18,8 @@ Marmara Bölgesi Yapay Zekâ Hackathonu, 5–6 Aralık 2026.
 Donanım: NVIDIA GPU (geliştirme: RTX 5060 Laptop 8 GB, Windows 11 + WSL2 Ubuntu 22.04).
 
 ```bash
-bash setup/wsl_setup.sh          # CUDA 12.8, PyTorch cu128, nvdiffrast, bağımlılıklar
+sudo bash setup/wsl_system.sh    # sistem paketleri + CUDA 12.8 (root)
+bash setup/wsl_setup.sh          # conda, PyTorch cu128, nvdiffrast, bağımlılıklar (kullanıcı)
 python setup/check_gpu.py        # ortam doğrulaması
 ```
 

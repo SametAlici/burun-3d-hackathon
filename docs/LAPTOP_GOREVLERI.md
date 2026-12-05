@@ -18,36 +18,33 @@ Kapı 2 (6 Ara 00:30) = dokulu, kişiye özgü kafa (Görev 6–7). Kod dondurma
 
 ---
 
-## Bölüm 0 — İnsanın yapacakları (ajan başlamadan önce)
+## Bölüm 0 — Ortam kurulumu (Windows tarafındaki ajan yapar)
 
-1. Windows 11 olduğunu doğrula (`winver`). En güncel NVIDIA sürücüsünü Windows'a kur.
-2. PowerShell (yönetici): `wsl --install -d Ubuntu-22.04` → bilgisayarı yeniden başlat → `wsl --update`.
-3. `%UserProfile%\.wslconfig` dosyası:
-   ```
-   [wsl2]
-   memory=24GB
-   processors=12
-   swap=8GB
-   networkingMode=mirrored
-   ```
-   Sonra PowerShell'de `wsl --shutdown` ve Ubuntu'yu yeniden aç.
-4. Ubuntu'da: `sudo apt update && sudo apt install -y git gh` → `gh auth login` → repoyu `~/nose` klasörüne klonla.
-5. Ubuntu'da Claude Code'u kur ve `~/nose` içinde başlat.
-6. [FLAME sitesine](https://flame.is.tue.mpg.de/) kayıt ol, şunları indirip `~/nose/backend/assets/flame/` içine koy
+Sıfırdan kurulum `docs/WINDOWS_KURULUM.md` talimatıyla Windows'taki ajan tarafından yapılır: WSL2 + Ubuntu 22.04,
+`.wslconfig`, `setup/wsl_system.sh` (root), `setup/wsl_setup.sh` (kullanıcı), repo `~/nose`, Claude Code (WSL içinde).
+Bu görev listesine başlarken ortam hazır olmalı; değilse eksik adımı DURUM'a yaz ve kullanıcıya söyle.
+
+İnsanın yapması gerekenler (ajan yapamaz):
+
+1. Yönetici izni / yeniden başlatma / Ubuntu kullanıcı şifresi / `gh auth login`.
+2. [FLAME sitesine](https://flame.is.tue.mpg.de/) kayıt olup dosyaları indirmek. Ajan bunları
+   `/mnt/c/Users/<kullanıcı>/Downloads` üzerinden `~/nose/backend/assets/flame/` içine kopyalar
    (sitedeki dosya adları biraz farklı olabilir):
    - FLAME 2023 Open model (`flame2023_Open.pkl`)
    - FLAME Vertex Masks (`FLAME_masks.pkl`)
    - Mediapipe Landmark Embedding (`mediapipe_landmark_embedding.npz`)
    - FLAME texture / UV şablonu (UV koordinatlı `head_template.obj` veya `FLAME_texture.npz`)
    - (Görev 8 için) FLAME 2020 (`generic_model.pkl`) — MICA bunu kullanır
-7. Ekipteki 4 kişinin fotoğrafları: `~/nose/samples/kisiN/` içine `front.jpg`, `right45.jpg`, `left45.jpg`,
+3. Ekipteki 4 kişinin fotoğrafları (Windows'ta `C:\nose_foto\kisiN\` → ajan kopyalar): `~/nose/samples/kisiN/` içine `front.jpg`, `right45.jpg`, `left45.jpg`,
    (varsa) `right90.jpg`, `left90.jpg`, `video.mp4`. Bu klasör git'e girmez.
 
 ---
 
-## Görev 1 — Ortam kurulumu
+## Görev 1 — Ortam doğrulaması
 
-- `bash setup/wsl_setup.sh` çalıştır, hataları düzelt (betiği gerekirse güncelle ve commit'le).
+- `conda activate nose && python setup/check_gpu.py`. Başarısızsa `bash setup/wsl_setup.sh` (sudo istemez) ile onar;
+  CUDA 12.8 eksikse kullanıcıdan Windows'ta `wsl -d Ubuntu-22.04 -u root -- bash /home/<kullanıcı>/nose/setup/wsl_system.sh`
+  çalıştırmasını iste. Betiği değiştirirsen commit'le.
 - RTX 50 serisi: PyTorch **cu128** zorunlu, `TORCH_CUDA_ARCH_LIST="12.0"`.
 - **Bitti sayılır:** `python setup/check_gpu.py` "Her şey hazır" diyor; PyTorch/CUDA/GPU sürümleri ve
   nvdiffrast ms/kare değeri DURUM'da.
