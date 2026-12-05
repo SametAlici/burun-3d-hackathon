@@ -22,7 +22,8 @@ import torch
 from . import config
 from .flame import UVLayout
 
-TEX_SIZE = int(__import__("os").environ.get("NOSE_TEX_SIZE", 1024))
+TEX_SIZE = int(__import__("os").environ.get("NOSE_TEX_SIZE", 2048))
+BLEND_POW = float(__import__("os").environ.get("NOSE_BLEND_POW", 4.0))
 
 
 @dataclass
@@ -128,8 +129,12 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         cam = cameras.get(view.slot)
         if cam is None:
             continue
-        img = torch.as_tensor(view.image, dtype=torch.float32, device=dev).permute(2, 0, 1) / 255.0
         H, W = view.image.shape[:2]
+        src = getattr(view, "image_hi", None)
+        if src is None:
+            src = view.image
+        sc = src.shape[1] / W                                           # örnekleme görüntüsü / fitting görüntüsü
+        img = torch.as_tensor(src, dtype=torch.float32, device=dev).permute(2, 0, 1) / 255.0
         R = torch.as_tensor(cam["R"], dtype=torch.float32, device=dev)
         t = torch.as_tensor(cam["t"], dtype=torch.float32, device=dev)
         Xc = P @ R.T + t
@@ -154,7 +159,13 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         # Görüntü kenarına yaklaşınca ağırlık azalsın
         edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
         w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
-        col = _sample(img, torch.stack([u, v], -1))
+        seg = getattr(view, "seg", None)
+        if seg is not None:
+            # Arka planı (duvar) dokuya sızdırma: kişi maskesini 3 px daralt, dışında kalan örnekleri at
+            person = cv2.erode((seg != 0).astype(np.uint8), np.ones((7, 7), np.uint8))
+            pm = torch.as_tensor(person, device=dev)
+            w = w * pm[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)].float()
+        col = _sample(img, torch.stack([(u + 0.5) * sc - 0.5, (v + 0.5) * sc - 0.5], -1))
         colors.append(col)
         weights.append(w)
         slots.append(view.slot)
@@ -174,8 +185,8 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             gain = (C[ref][both].mean(0) + 1e-3) / (C[k][both].mean(0) + 1e-3)
             C[k] = (C[k] * gain.clamp(0.7, 1.4)).clamp(0, 1)
 
-    # Harmanlama: keskin seçim için ağırlıkların karesi (hayalet/çift görüntüyü azaltır)
-    W2 = Wt ** 2
+    # Harmanlama: ağırlıkların yüksek kuvveti → her noktada en iyi gören fotoğraf baskın (bulanıklık/hayalet azalır)
+    W2 = Wt ** BLEND_POW
     wsum = W2.sum(0)
     blended = (C * W2[..., None]).sum(0) / wsum.clamp(min=1e-8)[..., None]
     seen = wsum > 1e-6

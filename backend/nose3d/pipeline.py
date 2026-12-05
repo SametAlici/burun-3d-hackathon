@@ -74,11 +74,19 @@ class Engine:
         if missing and not (video_path and missing == [SLOT_TR["front"]]):
             raise UserError([f"Eksik fotoğraf: {', '.join(missing)}."])
 
-        images = {slot: load_image(p) for slot, p in inputs.items() if slot in SLOT_TR}
+        images_hi = {slot: load_image(p, long_side=config.TEX_IMAGE_LONG_SIDE) for slot, p in inputs.items()
+                     if slot in SLOT_TR}
+        images = {}
+        for slot, im in images_hi.items():
+            h, w = im.shape[:2]
+            s_ = config.IMAGE_LONG_SIDE / max(h, w)
+            images[slot] = cv2.resize(im, (round(w * s_), round(h * s_)), interpolation=cv2.INTER_AREA) if s_ < 1 else im
         timings["load"] = time.time() - t0
 
         t = time.time()
         views, notes = analyze_set(images)
+        for slot, v in views.items():
+            v.image_hi = images_hi.get(slot)
         timings["landmarks"] = time.time() - t
         warnings += notes
         for v in views.values():
@@ -137,7 +145,9 @@ class Engine:
                     if edge is None:
                         warnings.append(f"{SLOT_TR[slot]}: Profil çizgisi çıkarılamadı; bu fotoğraf kullanılmadı.")
                         continue
-                    profile_views.append(ProfileView(slot=slot, image=v.image, edge=edge))
+                    pv = ProfileView(slot=slot, image=v.image, edge=edge)
+                    pv.image_hi = v.image_hi
+                    profile_views.append(pv)
                 timings["segment"] = time.time() - t
                 if profile_views:
                     t = time.time()
@@ -177,6 +187,13 @@ class Engine:
 
                 from .texture import bake_texture
 
+                from .segment import segment
+
+                for v in fit_views:
+                    if getattr(v, "seg", None) is None:
+                        v.seg = segment(v.image)
+                for pv in profile_views:
+                    pv.seg = pv.edge.mask
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
                                    fit.cameras,
                                    raster=self.raster, device=self.device)

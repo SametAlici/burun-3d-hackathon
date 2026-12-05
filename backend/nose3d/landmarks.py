@@ -47,6 +47,8 @@ class View:
     sharpness: float = 0.0
     warnings: list[str] = field(default_factory=list)
     weight: float = 1.0               # dokudaki katkı çarpanı (video kareleri < 1)
+    image_hi: np.ndarray | None = None  # doku için tam çözünürlük (≤ TEX_IMAGE_LONG_SIDE), aynı kadraj
+    seg: np.ndarray | None = None       # segmentasyon sınıf maskesi (image çözünürlüğünde)
 
     @property
     def size(self) -> tuple[int, int]:

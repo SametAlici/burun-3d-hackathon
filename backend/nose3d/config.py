@@ -30,6 +30,8 @@ def _float(name: str, default: float) -> float:
 
 # Görüntüler bu uzun kenara küçültülür (landmark ve fitting için)
 IMAGE_LONG_SIDE = _int("IMAGE_LONG_SIDE", 1024)
+# Doku örneklemesi için kullanılan en yüksek çözünürlük (telefon fotoğrafları bu boyuta indirilir)
+TEX_IMAGE_LONG_SIDE = _int("TEX_IMAGE_LONG_SIDE", 2048)
 
 # Hızlı mod fitting ayarları
 FAST_POSE_ITERS = _int("FAST_POSE_ITERS", 150)
