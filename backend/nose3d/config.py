@@ -49,6 +49,9 @@ W_JAW = _float("W_JAW", 20.0)
 W_NOSE = _float("W_NOSE", 3.0)
 W_EYE = _float("W_EYE", 4.0)
 
+EAR_FIT = _int("EAR_FIT", 1)        # kulak hizalama (tam mod)
+UV_ALIGN = _int("UV_ALIGN", 1)      # dokuda görünüm hizalama (çift kaş/kirpik)
+
 # Tüm yüz siluet iyileştirmesi (tam modda): 1 = açık
 FACE_SIL = _int("FACE_SIL", 1)
 W_FACE_SIL = _float("W_FACE_SIL", 1.0)

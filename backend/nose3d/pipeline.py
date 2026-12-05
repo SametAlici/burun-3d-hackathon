@@ -195,6 +195,20 @@ class Engine:
             print("SEGMENTASYON HATASI:", repr(e))
         timings["segment_all"] = time.time() - t
 
+        # Kulaklar: FLAME kulağını fotoğraftaki gerçek kulağın yerine/boyutuna taşı (çift kulak hayaletini önler)
+        ear_info = {"applied": False}
+        if config.EAR_FIT and mode == "full":
+            t = time.time()
+            try:
+                from .ear_fit import fit_ears
+
+                new_v, ear_info = fit_ears(fit.verts, self.flame.faces.cpu().numpy(), fit_views + profile_views,
+                                           fit.cameras, self.masks, log=print)
+                fit.verts = np.asarray(new_v, np.float32)
+            except Exception as e:
+                ear_info = {"applied": False, "error": repr(e)}
+            timings["ears"] = time.time() - t
+
         # Saç hacmi: kafa derisini fotoğraflardaki saç siluetine kadar dışarı it (yüz bölgesi sabit)
         if config.HAIR and mode == "full":
             t = time.time()
@@ -301,6 +315,7 @@ class Engine:
             "video_views": len(video_views),
             "scale_check": scale_info,
             "hair": hair_info,
+            "ears": ear_info,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
             "jaw": fit.jaw.tolist(),

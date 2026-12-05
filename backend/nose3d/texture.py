@@ -490,6 +490,27 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
 
     coverage = {s: float((Wt[k] > 0).float().mean()) for k, s in enumerate(slots)}
     vi_idx = np.argwhere(valid)
+    if config.UV_ALIGN and len(slots) > 1:
+        # Görünümleri UV'de optik akışla birbirine hizala: landmark hatası (2–5 px) yüzünden kaş/kirpik/sakal kenarı
+        # farklı fotoğraflardan farklı yere düşüp "çift kaş" hayaleti yapıyordu
+        try:
+            from .uv_align import align_views_uv
+            r_, c_ = vi_idx[:, 0], vi_idx[:, 1]
+            Cn, Wn = C.cpu().numpy(), Wt.cpu().numpy()
+            Ck, Wk = [], []
+            for k in range(len(slots)):
+                g = np.zeros((S, S, 3), np.float32)
+                g[r_, c_] = Cn[k]
+                wg = np.zeros((S, S), np.float32)
+                wg[r_, c_] = Wn[k]
+                Ck.append(g)
+                Wk.append(wg)
+            out_c = align_views_uv(Ck, Wk, ref=ref, valid=valid, log=print)
+            C = torch.as_tensor(np.stack([o[r_, c_] for o in out_c]), dtype=torch.float32, device=dev)
+            Wt = torch.as_tensor(np.stack([w[r_, c_] for w in Wk]), dtype=torch.float32, device=dev)
+            del Ck, Wk, out_c
+        except Exception as e:  # hizalama başarısızsa hizalamasız devam
+            print("UV HİZALAMA HATASI:", repr(e))
     if MULTIBAND:
         # İki bantlı harmanlama (Brown & Lowe): düşük frekans (renk/ışık tonu) geniş yumuşak ağırlıklarla → dikiş ve
         # fotoğraflar arası renk sıçraması kaybolur; yüksek frekans (gözenek, kıl) en iyi gören fotoğraftan → netlik.
