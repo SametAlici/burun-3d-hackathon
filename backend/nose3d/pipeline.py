@@ -249,19 +249,31 @@ class Engine:
         if texture is not None and save_overlays:
             texture.save(job_dir / "texture.png")
         faces_np = self.flame.faces.cpu().numpy()
+        uv_exp = self.uv
+        try:  # dudak arasındaki deliği kapat (zemin beyaz çizgi olarak görünmesin)
+            from .flame import UVLayout as _UVL
+            from .mouth import close_mouth
+
+            f2, ft2 = close_mouth(fit.verts, faces_np, None if self.uv is None else self.uv.ft, self.masks.get("lips"))
+            if len(f2) > len(faces_np):
+                faces_np = f2
+                if self.uv is not None:
+                    uv_exp = _UVL(self.uv.vt, ft2)
+        except Exception as e:
+            print("AĞIZ KAPATMA HATASI:", repr(e))
         subdiv_file = job_dir / "subdiv.json"
-        if config.SUBDIV and self.uv is not None and len(self.uv.ft) == len(faces_np):
+        if config.SUBDIV and uv_exp is not None and len(uv_exp.ft) == len(faces_np):
             # Pürüzsüz yüzey/siluet: 1 seviye Loop alt bölümleme (~4x üçgen). Arayüz burun araçlarını FLAME noktalarında
             # hesaplar; yeni (kenar) noktalara iki ebeveynin ortalamasıyla taşır → subdiv.json
             from .flame import UVLayout
             from .subdivide import loop_subdivide
 
-            sd = loop_subdivide(fit.verts, faces_np, self.uv.vt, self.uv.ft)
+            sd = loop_subdivide(fit.verts, faces_np, uv_exp.vt, uv_exp.ft)
             vmap = export_glb(job_dir / "head.glb", sd.verts, sd.faces, uv=UVLayout(sd.vt, sd.ft), texture=texture)
             subdiv_file.write_text(json.dumps({"n_base": int(len(fit.verts)),
                                                "parents": sd.parents.reshape(-1).astype(int).tolist()}))
         else:
-            vmap = export_glb(job_dir / "head.glb", fit.verts, faces_np, uv=self.uv, texture=texture)
+            vmap = export_glb(job_dir / "head.glb", fit.verts, faces_np, uv=uv_exp, texture=texture)
             subdiv_file.unlink(missing_ok=True)
         (job_dir / "vmap.json").write_text(json.dumps(vmap.tolist()))
         # Burun bölgesi: elle hazırlanmış dosya varsa o, yoksa FLAME'in "nose" maskesi (arayüz araçları bunu kullanır)
