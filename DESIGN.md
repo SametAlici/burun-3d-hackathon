@@ -1,22 +1,34 @@
 ---
 name: Burun 3D — Anasayfa ve Stüdyo
-description: Açık, serin ve buzlu cam yüzeylerle etkileşimli bir 3D perspektif.
+description: Ferah mint zemin, bölünmüş heykel sahnesi ve okunabilir cam stüdyo.
 colors:
   page: "#f6f8f8"
   ink: "#243b3b"
-  muted: "#657674"
+  muted: "#5b7068"
   accent: "#305e54"
   accent-hover: "#244c43"
-  glass: "rgba(255, 255, 255, .7)"
   white: "#fff"
   heading-soft: "#789087"
-  control-track: "#e9eeeb"
-  control-text: "#4c6557"
+  control-track: "#ffffffa3"
+  control-text: "#546d60"
   caption: "#53695b"
   focus: "#527f70"
-  mesh-surface: "#e7efec"
-  mesh-wire: "#658f88"
-  footer: "#edf1ee"
+  mesh-surface: "#e4e6dc"
+  mesh-wire: "#538b69"
+  footer: "#edf2ee"
+  navigation-surface: "#e9efecb3"
+  navigation-text: "#536a60"
+  header-action: "#ffffffc9"
+  header-action-hover: "#e0ebe4"
+  demo-link: "#527362"
+  tools-surface: "#ffffffbc"
+  category-track: "#eaf0eb"
+  category-text: "#4b6c59"
+  process-surface: "#e4eee7"
+  view-surface: "#e8f0ea"
+  orbit: "#a4cfc0"
+  orbit-marker: "#3c956c"
+  hotspot: "#4b9770"
   studio-muted: "#586e63"
   studio-glass: "rgba(255,255,255,.78)"
   slider-fill: "#658d76"
@@ -29,41 +41,47 @@ colors:
 typography:
   display:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "clamp(48px, 5.1vw, 72px)"
-    fontWeight: 580
-    lineHeight: 1.07
+    fontSize: "clamp(48px,5.15vw,82px)"
+    fontWeight: 570
+    lineHeight: 1.1
     letterSpacing: "-.04em"
   headline:
-    fontSize: "clamp(32px, 3.3vw, 46px)"
+    fontSize: "clamp(32px,3.15vw,46px)"
     fontWeight: 550
-    lineHeight: 1.12
-    letterSpacing: "-.04em"
-  title:
-    fontSize: "24px"
-    fontWeight: 550
-    lineHeight: 1.23
+    lineHeight: 1.15
     letterSpacing: "-.035em"
+  title:
+    fontSize: "18px"
+    fontWeight: 550
+    letterSpacing: "-.02em"
   body:
-    fontSize: "16px"
-    lineHeight: 1.65
-    letterSpacing: "-.01em"
+    fontSize: "20px"
+    lineHeight: 1.8
+    letterSpacing: "-.012em"
   label:
     fontSize: "13px"
     fontWeight: 550
 rounded:
   card: "22px"
   card-mobile: "18px"
-  pill: "28px"
-  navigation-item: "24px"
-  angle-item: "15px"
+  pill: "30px"
+  navigation-item: "25px"
+  angle-item: "24px"
+  tools-preview: "28px"
+  tools-preview-mobile: "24px"
+  header-action: "27px"
+  process: "35px"
+  closing: "35px"
   studio-header: "34px"
   workbench-drawer: "30px"
   workbench-drawer-mobile: "24px"
 spacing:
-  card: "23px"
-  card-mobile: "17px"
-  header-inline: "44px"
-  mobile-grid-gap: "13px"
+  tools-preview: "28px"
+  tools-preview-mobile: "21px"
+  header-inline: "60px"
+  mobile-section-gap: "32px"
+  section: "100px 60px"
+  section-mobile: "62px 24px"
   workbench-drawer: "24px 26px 13px"
   workbench-drawer-mobile: "20px 13px 12px"
 components:
@@ -71,25 +89,27 @@ components:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.white}"
     rounded: "{rounded.pill}"
-    padding: "0 24px"
+    padding: "0 27px"
+    height: "54px"
   button-primary-hover:
     backgroundColor: "{colors.accent-hover}"
   button-secondary:
-    backgroundColor: "{colors.white}"
+    backgroundColor: "{colors.header-action}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.navigation-item}"
-    padding: "13px 19px"
-  glass-card:
-    backgroundColor: "{colors.glass}"
+    rounded: "{rounded.header-action}"
+    padding: "13px 22px"
+    height: "46px"
+  tools-preview:
+    backgroundColor: "{colors.tools-surface}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.card}"
-    padding: "{spacing.card}"
+    rounded: "{rounded.tools-preview}"
+    padding: "{spacing.tools-preview}"
   angle-control:
     textColor: "{colors.control-text}"
     rounded: "{rounded.angle-item}"
   angle-control-selected:
     backgroundColor: "{colors.white}"
-    textColor: "{colors.ink}"
+    textColor: "{colors.accent}"
   studio-panel:
     backgroundColor: "{colors.studio-glass}"
     textColor: "{colors.ink}"
@@ -112,35 +132,35 @@ components:
 
 **Creative North Star: "Yeni bir perspektif"**
 
-Kullanıcının seçtiği dünya; serin açık zemin, beyaz hafif buzlu cam kutular ve yeşil-gri tel kafes insan kafasıdır. Apple'ın yeni materyal dilinden ilham alan hafiflik, sakin sistem yazısı ve bol boşlukla kurulur. Bu belge tamamlanmış anasayfanın ve aynı görsel dünyaya uyarlanan stüdyonun mevcut değerlerini kaydeder; yeni bir görsel yön önermez.
+Kullanıcının onayladığı A yönü; serin açık mint zemin, bol boşluk, sakin sistem yazısı ve solda mesaj / sağda gerçek heykel sahnesidir. Ana başlık “Yüzünüzü yeniden keşfedin.”, açıklama “Fotoğraflarınızdan size özel bir 3D model. Her açıdan, tüm detaylarıyla.” metnini taşır. Dolu yeşil stüdyo eylemine altı çizili demo bağlantısı eşlik eder.
 
-Kafa gerçek bir 3D tarama geometrisidir ve etkileşimlidir. Bilgi kartları modelin çevresinde hafifçe eğilir; dar ekranda kafa ve kontrol alanının altına geçer. Malzeme derinliği içeriğin okunmasını destekler.
+Sağdaki fildişi David başının ekranın sağ yarısına kırpılmış yeşil tel kafesi, ince elips yörüngesi, üç açı noktası ve burun ucu işareti keşif hissini kurar. Gerçek SMK dökümünün dar kaidesi korunur; seçilen AI yön görselindeki omuz siluetiyle piksel eşitliği iddia edilmez. Alt bölümler üç fotoğraf rehberi, gerçek 12 araç aralıkları, altı görünüm bilgisi, SSS ve yeşil kapanış davetidir.
 
-Kapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/studio` ve eski `?job` girişleri korunur. Stüdyo aynı açık zemin, yeşil vurgu ve cam yüzeyleri çalışma ekranlarına taşır; mevcut hesaplama ve dışa aktarma akışları korunur.
+Kapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/?demo=1#/studio` doğrudan demo düzenleyicisini açar. `/studio` ve eski `?job` girişleri korunur. Stüdyonun mevcut açık zemin, yeşil vurgu, cam yüzey, hesaplama ve dışa aktarma akışları korunur.
 
 **Key Characteristics:**
-- Serin açık zemin üzerinde hafif buzlu beyaz cam.
-- Yeşil-gri gerçek tel kafes taraması ve sakin etkileşim.
-- Koyu yeşil tek ana eylem; yumuşak ikincil başlıklar.
-- Mobilde modelin altında okunabilir kart ızgarası.
-- Stüdyoda sakin atmosfer, okunabilir cam paneller ve yeşil düzenleme kontrolleri.
+- Serin mint zemin ve ferah, soldan hizalı tipografi.
+- Gerçek fildişi heykel üzerinde yarım yeşil tel kafes.
+- Stüdyo ve demo için iki ayrı, belirgin giriş.
+- Mobilde mesajın ardından gelen model ve bağımsız kontroller.
+- Stüdyoda okunabilir cam paneller ve yeşil düzenleme kontrolleri.
 
 ## Colors
 
 Renkler beyaz ve serin nötrlerin çevresinde, düşük doygunluklu yeşil-gri vurgularla çalışır. Ön bilgilerdeki değerler normatiftir.
 
 ### Primary
-- **Derin yeşil (`accent`)**: Simülasyonu keşfet eylemi; hover durumunda `accent-hover` kullanılır.
-- **Tarama yeşili (`mesh-wire`)**: Gerçek geometri üzerindeki çizgiler; çizgi malzemesinin opaklığı (0.46) katmanı hafif tutar.
+- **Derin yeşil (`accent`)**: Simülasyonu keşfet eylemi ve kapanış alanı; ana eylemin hover durumunda `accent-hover` kullanılır.
+- **Tarama yeşili (`mesh-wire`)**: Gerçek David geometrisinin ekranın sağ yarısındaki çizgileri; malzeme opaklığı (0.48) katmanı hafif tutar.
 
 ### Neutral
 - **Serin açık zemin (`page`)**: Sayfanın kesintisiz tabanı.
 - **Yeşil-koyu mürekkep (`ink`)**: Başlık, marka ve seçili kontrol metni.
-- **Sakin açıklama (`muted`)**: Gövde açıklamaları; `caption` model yönergeleri ve alt bilgi için kullanılır.
-- **Buzlu beyaz (`glass`)**: Bilgi kartlarının yarı saydam yüzeyi; `white` eylem ve seçili navigasyon yüzeyidir.
+- **Sakin açıklama (`muted`)**: Gövde açıklamaları; `caption` yükleme / hata durum metninde kullanılır.
+- **Hafif beyaz (`tools-surface`)**: Gerçek araç aralıklarının yüzeyi; `white` seçili açı, gezinme ve kapanış eylemi içindir. `header-action` üst stüdyo bağlantısının yüzeyidir.
 - **Yumuşak başlık (`heading-soft`)**: Ana başlığın ikinci satırı.
-- **Kontrol yatağı (`control-track`)**: Açı seçicinin ortak zemini; `control-text` seçilmemiş etiketler içindir.
-- **Tarama yüzeyi (`mesh-surface`)**: Tel kafesin arkasında geometriyi okunur tutar.
+- **Kontrol yatağı (`control-track`)**: Saydam beyaz açı seçici zemini; `control-text` seçilmemiş etiketler içindir. Gezinme `navigation-surface`, araç grupları `category-track` kullanır.
+- **Fildişi heykel (`mesh-surface`)**: David dökümünün yeşil çizgilerin altında da görünür kalan yüzeyi. `process-surface` fotoğraf rehberini, `view-surface` altı görünüm dizinini gruplar.
 - **Alt bilgi zemini (`footer`)**: Sayfanın kapanışını hafif ton farkıyla belirtir.
 - **Odak yeşili (`focus`)**: Klavye odağını açık yüzeyler üzerinde görünür kılar.
 
@@ -152,21 +172,21 @@ Stüdyoda `studio-muted` açıklama ve etiketleri daha koyu tutar; `studio-glass
 
 Sıkı harf aralıklı, orta ağırlıklı başlıklar temiz ve sakin bir ton verir. Hiyerarşi boyut ve boşlukla kurulur; etiketler okunabilir küçük yazı olarak kalır.
 
-- **Display:** Ana mesaj; mobilde (`clamp(39px, 8.9vw, 56px)`, satır yüksekliği `1.1`).
-- **Headline:** Süreç bölümünün başlığı; mobilde (34px).
-- **Title:** Kart başlığı; mobilde (18px). Hassas araç ve karşılaştırma kartlarının daha küçük yerel başlıkları korunur.
-- **Body:** Ana açıklama; mobilde (14px, satır yüksekliği `1.7`). Kart açıklamaları (13px, masaüstünde `1.65`, mobilde `1.6`). Süreç açıklamalarında azami satır uzunluğu (60ch).
-- **Label:** Navigasyon ve kısa açıklamalar. Model yönergesi, alt bilgi ve kart etiketleri (13px).
+- **Display:** Soldan hizalı ana mesaj; orta ekranda (55px), mobilde (`clamp(39px,7.8vw,57px)`).
+- **Headline:** Bölüm başlıkları; mobilde (31px). SSS başlığı masaüstünde (34px), kapanış (40px), mobilde (32px).
+- **Title:** Süreç adımı başlığı; mobilde (17px).
+- **Body:** Hero açıklaması; orta ekranda (15px), mobilde (14px). Alt bölüm açıklamaları (14–16px), satır yüksekliği (1.8–1.9); araç / karşılaştırma açıklamaları en çok (39ch).
+- **Label:** Gezinme ve kısa açıklamalar (13px); ana eylem ve demo (15px), mobilde (13px). Araç aralıkları tabular rakamlar kullanır.
 
 Stüdyo da aynı sistem ailesini kullanır; çalışma ekranındaki mono sınıflar aileyi miras alır. Yükleme başlığı (`clamp(32px,3.4vw,46px)`, ağırlık `550`, satır yüksekliği `1.13`), mobilde (31px) olur. Güncel düzenleyicinin başlığı ekran okuyucular için bulunur; görünür hiyerarşiyi kamera ve kategori kontrolleri kurar. Düzenleyici etiketleri (13px), mobilde (10px); değerler (17px), mobilde (13px) ve tabular rakamlarla okunur.
 
 ## Layout
 
-Başlık en çok (1320px), ana deneyim (1440px), kafa ve kart sahnesi (1190px), süreç bölümü (1150px) genişliğindedir. Masaüstünde ortalanmış başlık ve ana eylemin altında kafa bulunur; dört kart iki yana serbest yerleşir. Alt süreç üç sütunlu, aralıklı bir düzendir.
+Anasayfa başlığı ve hero en çok (1500px), yan dolguları (60px) genişliğindedir. Hero iki sütundur (%45 / %55); yükseklik `clamp(590px,calc(100svh - 190px),760px)` olur. Metin dikey ortalanır ve altta (100px) boşluk bırakır. Sağ model alanı kendi kontrol satırını ayırır. Alt bölümler en çok (1320px), dolguları (100px 60px); süreç (1.1fr / 1fr), araç ve sonraki bilgi alanları (1fr / 1.15fr), aralıkları (90px) kullanır. Yeşil kapanış en çok (1200px) genişliğindedir.
 
-(1050px) ve altında sahne ve kartlar daralır. (760px) ve altında gezinme sadeleşir, üst sağ eylem gizlenir; hero eylemi korunur. Kafa alanının ardından iki sütunlu kart ızgarası gelir. Izgaranın üst dolgusu (482px), açıklama satırı (405px) ve döndürme kontrolleri (432px) için ayrı alan ayırır. Kartlar (13px) aralıkla yerleşir; süreç tek sütuna geçer. Model açıklaması, kontroller ve ilk kart satırı birbiriyle çakışmamalıdır.
+(1100px) ve altında başlık / hero yan dolguları (35px), hero sütunları (%46 / %54), yüksekliği (640px); bölüm yan dolguları (40px), sütun aralıkları (45px) olur. (760px) ve altında kapsül gezinme gizlenir; üst sağ stüdyo bağlantısı görünür kalır. Hero soldan hizalı mesajın altına (490px) model alanını yerleştirir. Tuval (435px), kontrol grubu (270px) genişlik ve alttan (5px) konum kullanır. Alt bölümler tek sütuna, (32px) aralığa ve (62px 24px) dolguya geçer. Altı görünüm üç sütunlu bilgi dizini olarak kalır. (1700px) ve üzerinde hero yüksekliği (760px) olur. Sürükleme dikey sayfa kaydırmasını engellemez (`touch-action: pan-y`).
 
-(1550px) ve üzerinde başlık ve model sahnesi büyür. Dar ekranda sürükleme dikey sayfa kaydırmasını engellemez (`touch-action: pan-y`).
+Görsel kayıtlar `.impeccable/review/` altında `home-a-comp.png` ve 1440 / 768 / 390 genişliklerindeki anasayfa görüntüleridir. Yön kompozisyonunu ve gerçek modelin farklı siluetini birlikte değerlendirin.
 
 Stüdyo gezinmesi kenarlardan ayrılan yüzer bir cam çubuktur: masaüstünde (70px) yükseklik, (12px 16px 0) dış boşluk ve (34px) köşe; mobilde (64px) yükseklik ve (10px) yan boşluk. Yükleme alanı en çok (1200px) genişliğindedir; (640px) ve altında fotoğraf alanları iki sütuna geçer, aralık (12px) olur.
 
@@ -174,13 +194,13 @@ Düzenleyici yatay, eşit iki öncesi / sonrası görüntüleme alanını ekran 
 
 ## Elevation & Depth
 
-Derinlik hafif cam katmanları, bulanık yeşil hale ve zemin gölgesiyle kurulur. Kartlar arka plan bulanıklığı (`blur(24px) saturate(135%)`) ve beyaz iç ışık kullanır. Bu materyal kullanıcının açık tercihidir. Kartların ortak gölgesi (`0 15px 45px -15px rgba(47, 76, 69, .14), inset 0 1px 0 rgba(255,255,255,.95)`) yüzerlik sağlar. Ana eylemin gölgesi (`0 8px 20px -8px #254e4c55`) daha küçüktür. Seçili gezinme ve açı kontrollerinde küçük yerel gölgeler vardır.
+Anasayfa derinliği gerçek 3D yüzey, arkada yeşil ışık (`blur(55px)`, mobilde `35px`) ve yumuşak zemin gölgesi (`blur(22px)`) ile kurulur. Araç aralıkları paneli (`0 15px 45px -25px #305e5425`), ana eylem (`0 9px 25px -13px #254e4c66`), aktif gezinme (`0 3px 12px #305e5409`) ve açı seçici (`0 5px 25px -14px #305e542b`) küçük yerel gölgeler taşır. Yalnız açı seçicinin anasayfada (`blur(18px)`) cam bulanıklığı vardır; yüzer bilgi kartları bu düzenin parçası değildir.
 
 Yükleme ekranının stüdyo panelleri (`blur(18px)`) arka plan bulanıklığı, açık kenarlık ve (`0 12px 38px -24px #36594438`) gölge kullanır. Yapışkan başlık (`blur(22px)`) ile arkadaki içeriği yumuşatır. Üç geniş atmosfer lekesi `studio-orb-green`, `studio-orb-blue` ve `studio-orb-sage` renklerinde (48px) bulanıklık ve (`.6`) opaklıkla arka planda kalır; mobilde bulanıklık (32px), opaklık (`.5`) olur.
 
 ## Shapes
 
-Cam kartlar yumuşak köşeli; eylem ve gezinme kapsül biçimindedir. Kart köşeleri mobilde küçülür. Döndürme düğmesi dairedir. Üç fotoğraf minyatürü ve karşılaştırma çizimi daha küçük yuvarlatılmış yuvalarda bulunur. Masaüstündeki hafif kart eğimleri mobilde küçülür; okunabilir içerik yerleşimi önceliklidir.
+Anasayfanın eylem ve kontrol grupları kapsül biçimindedir. Süreç fotoğraf kompozisyonu ve yeşil kapanış geniş, yumuşak köşeler kullanır; araç paneli daha küçük köşelidir. Üç fotoğraf yuvası hafif eğilir, düz bilgi bölgeleri modelin çevresinde yüzer kartlara dönüşmez. Döndürme düğmesi, yörünge noktaları ve burun işareti daireseldir.
 
 Yükleme panelleri ortak kart köşesini sürdürür; mobil yükleme kutuları (18px) köşelidir. Güncel düzenleyicide alt çekmece (30px), mobilde (24px) köşe kullanır; kamera ve karşılaştırma kapsülleri ortak yuvarlak dili korur.
 
@@ -188,21 +208,23 @@ Yükleme panelleri ortak kart köşesini sürdürür; mobil yükleme kutuları (
 
 ### Buttons
 
-Ana eylem dolu yeşil, beyaz yazılı kapsüldür; en az (48px), mobilde (46px) yüksekliğindedir. Hover'da koyulaşır ve (2px) yükselir; active durumunda geri iner. İkincil üst eylem beyaz yüzeylidir. Bağlantılar ve düğmeler klavye odağında (3px) yeşil çerçeve ve (5px) dış aralık gösterir.
+Ana eylem dolu yeşil, beyaz yazılı kapsüldür; masaüstünde (54px), orta ekranda (48px), mobilde (46px) minimum yüksekliğindedir. Hover'da koyulaşır ve (2px) yükselir; active durumunda geri iner. İkincil üst eylem saydam beyazdır; demo girişi altı çizili metindir. Bağlantı, düğme ve açılır soru klavye odağında (2px) yeşil çerçeve ve (5px) dış aralık gösterir. Demo bağlantıları `/?demo=1#/studio` kullanır.
 
 ### Cards / Containers
 
-Dört buzlu bilgi kartı fotoğraf başlangıcını, 12 aracı, açı seçimini ve karşılaştırmayı anlatır. Araç kartındaki minyatür ayar çizgileri tanıtım çizimidir. Gerçek açı düğmeleri dışında bu çizimleri etkileşimli kontrol gibi sunmayın. Kartların ortak malzemesi ve boşluk tokenları korunur.
+Üç fotoğraf yuvası çizilmiş yüz işaretleriyle gerekli Ön / Sol çapraz / Sağ çapraz açılarını anlatır; hasta fotoğrafı değildir. Araç önizlemesinde Burun sırtı / Burun ucu / Kanatlar seçimi gerçek `TOOLS` tanımlarından gelen 6 / 3 / 3 araç adını ve min–max aralıklarını gösterir. Tanıtımda ayar sürgüsü yoktur; demo bağlantısı gerçek düzenleyiciyi açar. Altı görünüm dizini bilgilendiricidir; kamera düğmesi değildir. Üç SSS yerel `details/summary` ile açılır. Yeşil kapanışta beyaz stüdyo eylemi vardır.
 
 ### Navigation
 
-Ortadaki kapsül gezinmede aktif sayfa beyaz yüzeyle ayrılır. Mobilde mevcut anasayfa maddesi gizlenir, stüdyo bağlantısı görünür kalır. Marka anasayfaya döner; stüdyo içinde ayrı geri bağlantısı vardır.
+Ortadaki kapsül Anasayfa / Nasıl çalışır bağlantılarını taşır; aktif sayfa beyaz yüzeyle ayrılır. Mobilde kapsül gizlenir, marka ve stüdyo eylemi görünür kalır. Marka anasayfaya döner; ilk klavye bağlantısı ana içeriğe atlar.
 
-### Interactive wireframe scan
+### Interactive sculpture
 
-Lee Perry-Smith taraması açık yüzey ve yarı saydam tel kafesle işlenir; fotoğraf veya önceden döndürülmüş video değildir. Sürükleme modeli çevirir; yakınlaştırma ve pan kapalıdır. Ön / 45° / Profil düğmeleri görünümü seçer ve otomatik dönüşü durdurur. Oynat/duraklat düğmesi dönüşü yönetir. Kullanıcının azaltılmış hareket tercihi başlangıç dönüşünü kapatır; CSS animasyon ve geçişleri de kaldırılır. Kart girişleri normal koşullarda (1.1s) sürer ve kademeli gelir. Yükleme ve hata durumları okunabilir metinle açıklanır.
+SMK Open'ın KAS2232 David başı dökümü gerçek yerel GLB geometrisidir. Yüzey (100.000 üçgen), tel geometri (18.000 üçgen) kullanır; üç Taubin yumuşatma geçişi ve düzgün verteks normalleri modelde saklanır. Fildişi malzeme pürüzlülüğü (0.6), metalikliği (0) olur; yeşil tel kafes kamera yönüne göre ekranın sağ yarısına kırpılır. Kaynak dönüşü, yüz hizası ve normalleştirme sonrası model yüksekliği (3.7) birimdir. Kamera (34°), portre tuvalde (38°) görüş açısı kullanır; piksel oranı (1.75) ile sınırlıdır.
 
-Örnek model atfı alt bilgide ve yerel `/models/LeePerrySmith_License.txt` bağlantısında korunur: **Lee Perry-Smith · CC BY 3.0**. Bu tarama etkileşimli örnek model olarak etiketlenir.
+Sürükleme modeli çevirir; yakınlaştırma ve pan kapalıdır. Ön / 45° / Profil kapsülü ve yörünge üzerindeki üç nokta aynı görünüm seçimini yapar ve otomatik dönüşü durdurur. Kamera hedefleri sırasıyla (0 / π÷4 / π÷2) açılarındadır; başlangıç 45° olur. Döndürme düğmesi otomatik dönüşü yönetir; hız (0.5), sönümleme (0.055) olur. Burun ucu işareti modelle birlikte projekte edilir; yüz kameraya dönükken görünür, düğme kısa açıklamayı açar. Azaltılmış hareket başlangıç dönüşünü kapatır ve tercih değişiklikleri izlenir; CSS geçişleri / animasyonları kaldırılır. Görünmeyen sahnede çizim durur. Yükleme ve hata metinleri okunabilir durum bildirir.
+
+Görünür kaynak bağlantısı **David başı · SMK Open · Public Domain** metnini taşır. Ayrıntılı kaynak, haklar ve işleme kaydı `frontend/public/models/SOURCE.md` içindedir. Heykel örnek modeldir; kişiye özgü rekonstrüksiyon değildir. Önceki Lee Perry-Smith dosyası ve CC BY 3.0 lisansı depoda korunur; güncel anasayfa bu modeli kullanmaz.
 
 ### Studio workspace
 
@@ -219,13 +241,14 @@ Güncel düzenleyici kullanıcının seçtiği A düzenidir: varsayılan Yan yan
 ## Do's and Don'ts
 
 ### Do:
-- **Do** Kullanıcının seçtiği serin açık, beyaz buzlu cam ve yeşil-gri tarama dünyasını koruyun.
-- **Do** Mobilde kafayı, model açıklamasını, kontrolleri ve kartları ayrı okunabilir alanlarda tutun.
+- **Do** Onaylanan A yönündeki ferah mint zemini, soldan hizalı mesajı ve sağdaki gerçek heykel sahnesini koruyun.
+- **Do** Mobilde mesajı, modeli ve dönüş kontrollerini ayrı okunabilir alanlarda tutun.
 - **Do** Dönüşü durdurma, açı seçimi, klavye odağı ve azaltılmış hareket davranışlarını koruyun.
-- **Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun.
+- **Do** SMK Open Public Domain kaynağını ve yerel kaynak kaydını koruyun.
 - **Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve çekmecenin kendi alanını ve kamera / karşılaştırma kontrollerini koruyun.
 
 ### Don't:
 - **Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.
-- **Don't** Gerçek etkileşimli taramayı statik bir kafa görseliyle değiştirmeyin.
-- **Don't** Mobilde kartları model açıklaması veya dönüş kontrollerinin üzerine bindirmeyin.
+- **Don't** Gerçek etkileşimli heykeli statik bir kafa görseliyle değiştirmeyin.
+- **Don't** Mobilde model açıklaması veya dönüş kontrollerini başka içerikle örtmeyin.
+- **Don't** Gerçek David dökümünün dar kaidesini AI yön görselindeki omuzlarla aynı diye sunmayın.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-05T19:28:02.524502+00:00",
+  "generatedAt": "2026-12-05T20:27:39.263385+00:00",
   "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
     "colorMeta": {
@@ -11,10 +11,6 @@
       "page": {
         "role": "neutral",
         "displayName": "Serin açık zemin"
-      },
-      "glass": {
-        "role": "neutral",
-        "displayName": "Buzlu beyaz"
       },
       "mesh-wire": {
         "role": "primary",
@@ -55,20 +51,32 @@
       "workbench-slider-track": {
         "role": "neutral",
         "displayName": "Düzenleyici ayar yatağı"
+      },
+      "mesh-surface": {
+        "role": "neutral",
+        "displayName": "Fildişi David"
+      },
+      "tools-surface": {
+        "role": "neutral",
+        "displayName": "Araç önizlemesi"
+      },
+      "orbit": {
+        "role": "primary",
+        "displayName": "İnce yörünge yeşili"
       }
     },
     "typographyMeta": {
       "display": {
         "displayName": "Ana mesaj",
-        "purpose": "Ortalanmış hero başlığı."
+        "purpose": "Soldan hizalı A hero başlığı."
       },
       "headline": {
         "displayName": "Bölüm başlığı",
         "purpose": "Süreç bölümünün açılışı."
       },
       "title": {
-        "displayName": "Kart başlığı",
-        "purpose": "Buzlu bilgi kartları."
+        "displayName": "Adım başlığı",
+        "purpose": "Üç fotoğraflı süreç adımları."
       },
       "body": {
         "displayName": "Açıklama",
@@ -81,18 +89,13 @@
     },
     "shadows": [
       {
-        "name": "glass-shadow",
-        "value": "0 15px 45px -15px rgba(47, 76, 69, .14), inset 0 1px 0 rgba(255,255,255,.95)",
-        "purpose": "Buzlu bilgi kartları."
-      },
-      {
         "name": "primary-action",
-        "value": "0 8px 20px -8px #254e4c55",
+        "value": "0 9px 25px -13px #254e4c66",
         "purpose": "Ana eylem."
       },
       {
         "name": "selected-navigation",
-        "value": "0 2px 5px #294c3810",
+        "value": "0 3px 12px #305e5409",
         "purpose": "Aktif gezinme."
       },
       {
@@ -104,14 +107,19 @@
         "name": "workbench-drawer",
         "value": "0 12px 45px -22px #315c4b36",
         "purpose": "Açıkken 224px, mobilde 252px sabit alan ayıran alt cam çekmece; kategori değişiminde görüntüleyici boyutu korunur. Kontrol gövdesi içten kayar, alt bilgi sabit kalır. Kapalı çekmece otomatik yüksekliktedir; araç etiketleri seçili ve hover durumlarında da saydamdır. Tüm araçlar >=1280px altı, 641–1279px dört, mobilde iki sütundur; yalnız bu görünümde uç etiketleri gizlenir, yerel sınırlar ve tam ipucu korunur. Beş ölçüm kartı Öncesi / Sonrası / Fark değerleriyle yataydır; <1100px en az 185px genişlikte yatay kaydırılır."
+      },
+      {
+        "name": "tools-preview",
+        "value": "0 15px 45px -25px #305e5425",
+        "purpose": "Gerçek araç aralıkları paneli."
+      },
+      {
+        "name": "angle-controls",
+        "value": "0 5px 25px -14px #305e542b",
+        "purpose": "Buzlu açı seçici."
       }
     ],
     "motion": [
-      {
-        "name": "card-arrive",
-        "value": "1.1s cubic-bezier(.16,1,.3,1)",
-        "purpose": "Kartların opacity 0 ve translate 0 22px konumundan girişi; gecikmeler .15s, .35s, .55s, .75s."
-      },
       {
         "name": "action-transition",
         "value": "background .2s, transform .2s",
@@ -119,7 +127,7 @@
       },
       {
         "name": "orbit-speed",
-        "value": "0.72",
+        "value": "0.5",
         "purpose": "Three.js OrbitControls autoRotateSpeed; azaltılmış harekette başlangıç dönüşü kapalıdır."
       },
       {
@@ -136,11 +144,11 @@
     "breakpoints": [
       {
         "name": "wide-min",
-        "value": "1550px"
+        "value": "1700px"
       },
       {
         "name": "tablet-max",
-        "value": "1050px"
+        "value": "1100px"
       },
       {
         "name": "mobile-max",
@@ -162,6 +170,41 @@
       "viewerMinimumMobile": "270px",
       "interaction": "pointer capture; ArrowUp/Down 24px, Shift 64px, Home/default, End/maximum, double-click/default",
       "persistence": "current mounted editor only"
+    },
+    "sculpture": {
+      "source": "SMK Open KAS2232",
+      "rights": "Public Domain Mark 1.0",
+      "surfaceTriangles": 100000,
+      "wireTriangles": 18000,
+      "smoothing": "3 Taubin passes; smooth vertex normals",
+      "wireOpacity": 0.48,
+      "surfaceRoughness": 0.6,
+      "metalness": 0,
+      "normalizedHeight": 3.7,
+      "cameraFov": 34,
+      "portraitFov": 38,
+      "pixelRatioCap": 1.75,
+      "dampingFactor": 0.055,
+      "clipping": "camera-relative screen-right half",
+      "sourceFile": "frontend/public/models/SOURCE.md",
+      "silhouette": "Actual cast with narrow pedestal; not pixel-identical to AI shoulder reference."
+    },
+    "homepageLayout": {
+      "maxWidth": "1500px",
+      "heroColumns": "45% 55%",
+      "heroHeight": "clamp(590px,calc(100svh - 190px),760px)",
+      "sectionMaxWidth": "1320px",
+      "sectionColumns": "1fr 1.15fr",
+      "sectionGap": "90px",
+      "mobileObjectHeight": "490px",
+      "mobileCanvasHeight": "435px",
+      "mobileControlWidth": "270px",
+      "proofWidths": [
+        "1440px",
+        "768px",
+        "390px"
+      ],
+      "comparisonImage": ".impeccable/review/home-a-comp.png"
     }
   },
   "components": [
@@ -171,62 +214,70 @@
       "refersTo": "button-primary",
       "description": "Simülasyon Stüdyosu giriş eylemi.",
       "html": "<a class=\"ds-primary\" href=\"/#/studio\">Simülasyonu keşfet <span aria-hidden=\"true\">→</span></a>",
-      "css": ".ds-primary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:25px;min-height:48px;padding:0 24px;background:#305e54;color:#fff;text-decoration:none;border-radius:28px;font-size:14px;font-weight:500;box-shadow:0 8px 20px -8px #254e4c55;transition:background .2s,transform .2s}.ds-primary:hover{background:#244c43;transform:translateY(-2px)}.ds-primary:active{transform:translateY(0)}.ds-primary:focus-visible{outline:3px solid #527f70;outline-offset:5px}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none}}"
+      "css": ".ds-primary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:27px;min-height:54px;padding:0 27px;background:#305e54;color:#fff;text-decoration:none;border-radius:30px;font-size:15px;font-weight:550;box-shadow:0 9px 25px -13px #254e4c66;transition:background .2s,transform .2s}.ds-primary:hover{background:#244c43;transform:translateY(-2px)}.ds-primary:active{transform:translateY(0)}.ds-primary:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:1100px){.ds-primary{min-height:48px;padding-inline:22px;font-size:13px;gap:18px}}@media(max-width:760px){.ds-primary{min-height:46px;padding-inline:21px}}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none}}"
     },
     {
       "name": "Üst ikincil eylem",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "Başlık satırındaki beyaz stüdyo bağlantısı.",
+      "description": "Başlık satırındaki saydam beyaz stüdyo bağlantısı.",
       "html": "<a class=\"ds-secondary\" href=\"/#/studio\">Stüdyoyu aç <span aria-hidden=\"true\">↗</span></a>",
-      "css": ".ds-secondary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:17px;padding:13px 19px;background:#fff;color:#243b3b;text-decoration:none;border-radius:24px;font-size:13px;font-weight:600;box-shadow:0 3px 15px #2c4c3508;transition:background .2s}.ds-secondary:hover{background:#e8efea}.ds-secondary:focus-visible{outline:3px solid #527f70;outline-offset:5px}@media(prefers-reduced-motion:reduce){.ds-secondary{transition:none}}"
+      "css": ".ds-secondary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;gap:22px;padding:13px 22px;min-height:46px;background:#ffffffc9;color:#243b3b;text-decoration:none;border-radius:27px;font-size:13px;font-weight:550}.ds-secondary:hover{background:#e0ebe4}.ds-secondary:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:760px){.ds-secondary{min-height:40px;padding:10px 15px;gap:12px;font-size:12px}}"
     },
     {
-      "name": "Buzlu bilgi kartı",
-      "kind": "card",
-      "refersTo": "glass-card",
-      "description": "Hafif buzlu cam üzerinde başlık ve kısa açıklama.",
-      "html": "<article class=\"ds-card\"><h2>Üç fotoğraf.<br>Yepyeni bir boyut.</h2><p>Ön ve iki çapraz fotoğrafınız,<br>3D modelinizin başlangıcı.</p></article>",
-      "css": ".ds-card{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;background:rgba(255,255,255,.7);color:#243b3b;backdrop-filter:blur(24px) saturate(135%);-webkit-backdrop-filter:blur(24px) saturate(135%);box-shadow:0 15px 45px -15px rgba(47,76,69,.14),inset 0 1px 0 rgba(255,255,255,.95);border-radius:22px;padding:23px}.ds-card h2{margin:14px 0 0;font-weight:550;font-size:24px;line-height:1.23;letter-spacing:-.035em}.ds-card p{margin:15px 0 0;font-size:13px;line-height:1.65;color:#657674}@media(max-width:760px){.ds-card{padding:17px;border-radius:18px}.ds-card h2{font-size:18px;letter-spacing:-.03em}.ds-card p{line-height:1.6}}"
+      "name": "Demo bağlantısı",
+      "kind": "button",
+      "description": "Fotoğraf yüklemeden doğrudan demo düzenleyicisine giriş.",
+      "html": "<a class=\"ds-demo\" href=\"/?demo=1#/studio\">Demo ile dene</a>",
+      "css": ".ds-demo{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;color:#527362;font-size:15px;font-weight:550;text-decoration:underline;text-decoration-color:#a9c0b3;text-underline-offset:7px;padding-block:12px}.ds-demo:hover{color:#243b3b}.ds-demo:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:1100px){.ds-demo{font-size:13px}}"
     },
     {
       "name": "Kapsül gezinme",
       "kind": "nav",
-      "description": "Aktif anasayfa ile stüdyo hedefini ayıran gezinme.",
-      "html": "<nav class=\"ds-nav\" aria-label=\"Ana gezinme\"><a href=\"/\" aria-current=\"page\">Anasayfa</a><a href=\"/#/studio\">Simülasyon Stüdyosu</a></nav>",
-      "css": ".ds-nav{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;align-items:center;gap:5px;padding:5px;background:rgba(230,236,234,.6);border-radius:28px;font-size:13px;font-weight:550}.ds-nav a{padding:10px 20px;border-radius:24px;color:#5b6b67;text-decoration:none;transition:background .2s,color .2s}.ds-nav a[aria-current]{background:#fff;color:#2f4740;box-shadow:0 2px 5px #294c3810}.ds-nav a:hover{color:#213f34;background:#ffffffa3}.ds-nav a:focus-visible{outline:3px solid #527f70;outline-offset:5px}@media(prefers-reduced-motion:reduce){.ds-nav a{transition:none}}"
+      "description": "Anasayfa ve sayfa içi süreç hedefi; mobilde gizlenir.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Ana gezinme\"><a href=\"/\" aria-current=\"page\">Anasayfa</a><a href=\"#nasil-calisir\">Nasıl çalışır</a></nav>",
+      "css": ".ds-nav{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;gap:5px;padding:5px;background:#e9efecb3;border-radius:30px;font-size:13px;font-weight:550}.ds-nav a{padding:11px 24px;border-radius:25px;color:#536a60;text-decoration:none}.ds-nav a[aria-current]{background:#fff;color:#243b3b;box-shadow:0 3px 12px #305e5409}.ds-nav a:hover{background:#ffffffb3}.ds-nav a:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:760px){.ds-nav{display:none}}"
     },
     {
       "name": "Açı seçici",
       "kind": "custom",
       "refersTo": "angle-control",
-      "description": "Ön / 45° / Profil; gerçek uygulamada seçim otomatik dönüşü durdurur.",
+      "description": "Ön / 45° / Profil; seçim otomatik dönüşü durdurur.",
       "html": "<div class=\"ds-angles\" role=\"group\" aria-label=\"Kafa görünümü\"><button aria-pressed=\"false\">Ön</button><button aria-pressed=\"true\">45°</button><button aria-pressed=\"false\">Profil</button></div>",
-      "css": ".ds-angles{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;background:#e9eeeb;border-radius:18px;padding:3px}.ds-angles button{font:inherit;background:none;border:0;color:#4c6557;font-size:13px;border-radius:15px;min-height:30px;flex:1;cursor:pointer;transition:background .2s}.ds-angles button[aria-pressed=\"true\"],.ds-angles button:hover{background:#fff;color:#243b3b;box-shadow:0 1px 4px #254a3010}.ds-angles button:focus-visible{outline:3px solid #527f70;outline-offset:5px}@media(prefers-reduced-motion:reduce){.ds-angles button{transition:none}}"
+      "css": ".ds-angles{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;padding:5px;border-radius:30px;background:#ffffffa3;backdrop-filter:blur(18px);box-shadow:0 5px 25px -14px #305e542b}.ds-angles button{font:inherit;flex:1;min-height:36px;border:0;border-radius:24px;background:transparent;color:#546d60;font-size:14px;cursor:pointer}.ds-angles button[aria-pressed=\"true\"],.ds-angles button:hover{background:#fff;color:#305e54}.ds-angles button:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:760px){.ds-angles button{min-height:33px;font-size:12px}}"
+    },
+    {
+      "name": "Araç önizlemesi",
+      "kind": "card",
+      "refersTo": "tools-preview",
+      "description": "12 gerçek aracın üç grup altında ad ve min–max aralık bilgisi.",
+      "html": "<section class=\"ds-tools\"><div class=\"ds-categories\" role=\"group\" aria-label=\"Araç grupları\"><button aria-pressed=\"true\">Burun sırtı</button><button aria-pressed=\"false\">Burun ucu</button><button aria-pressed=\"false\">Kanatlar</button></div><p class=\"ds-tools-note\">Gerçek araçlar. Tanımlı aralıklar. Karar sizin.</p></section>",
+      "css": ".ds-tools{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;background:#ffffffbc;border:1px solid #fff;box-shadow:0 15px 45px -25px #305e5425;border-radius:28px;padding:28px;color:#243b3b}.ds-categories{display:flex;border-radius:24px;background:#eaf0eb;padding:4px;gap:3px}.ds-categories button{font:inherit;flex:1;font-size:12px;background:none;border:0;border-radius:20px;padding:10px 9px;color:#4b6c59;white-space:nowrap;cursor:pointer}.ds-categories button[aria-pressed=\"true\"]{background:#305e54;color:#fff}.ds-categories button:focus-visible{outline:2px solid #527f70;outline-offset:5px}.ds-tools-note{color:#5e7668;font-size:10px;margin-top:18px}@media(max-width:760px){.ds-tools{padding:21px;border-radius:24px}.ds-categories button{padding:9px 7px;font-size:11px}}"
     }
   ],
   "narrative": {
     "northStar": "Yeni bir perspektif",
-    "overview": "Kullanıcının seçtiği dünya; serin açık zemin, beyaz hafif buzlu cam kutular ve yeşil-gri tel kafes insan kafasıdır. Apple'ın yeni materyal dilinden ilham alan hafiflik, sakin sistem yazısı ve bol boşlukla kurulur. Bu belge tamamlanmış anasayfanın ve aynı görsel dünyaya uyarlanan stüdyonun mevcut değerlerini kaydeder; yeni bir görsel yön önermez.\n\nKafa gerçek bir 3D tarama geometrisidir ve etkileşimlidir. Bilgi kartları modelin çevresinde hafifçe eğilir; dar ekranda kafa ve kontrol alanının altına geçer. Malzeme derinliği içeriğin okunmasını destekler.\n\nKapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/studio` ve eski `?job` girişleri korunur. Stüdyo aynı açık zemin, yeşil vurgu ve cam yüzeyleri çalışma ekranlarına taşır; mevcut hesaplama ve dışa aktarma akışları korunur.",
+    "overview": "Kullanıcının onayladığı A yönü; serin açık mint zemin, bol boşluk, sakin sistem yazısı ve solda mesaj / sağda gerçek heykel sahnesidir. Ana başlık “Yüzünüzü yeniden keşfedin.”, açıklama “Fotoğraflarınızdan size özel bir 3D model. Her açıdan, tüm detaylarıyla.” metnini taşır. Dolu yeşil stüdyo eylemine altı çizili demo bağlantısı eşlik eder.\n\nSağdaki fildişi David başının ekranın sağ yarısına kırpılmış yeşil tel kafesi, ince elips yörüngesi, üç açı noktası ve burun ucu işareti keşif hissini kurar. Gerçek SMK dökümünün dar kaidesi korunur; seçilen AI yön görselindeki omuz siluetiyle piksel eşitliği iddia edilmez. Alt bölümler üç fotoğraf rehberi, gerçek 12 araç aralıkları, altı görünüm bilgisi, SSS ve yeşil kapanış davetidir.\n\nKapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/?demo=1#/studio` doğrudan demo düzenleyicisini açar. `/studio` ve eski `?job` girişleri korunur. Stüdyonun mevcut açık zemin, yeşil vurgu, cam yüzey, hesaplama ve dışa aktarma akışları korunur.",
     "keyCharacteristics": [
-      "Serin açık zemin üzerinde hafif buzlu beyaz cam.",
-      "Yeşil-gri gerçek tel kafes taraması ve sakin etkileşim.",
-      "Koyu yeşil tek ana eylem; yumuşak ikincil başlıklar.",
-      "Mobilde modelin altında okunabilir kart ızgarası.",
-      "Stüdyoda sakin atmosfer, okunabilir cam paneller ve yeşil düzenleme kontrolleri."
+      "Serin mint zemin ve ferah, soldan hizalı tipografi.",
+      "Gerçek fildişi heykel üzerinde yarım yeşil tel kafes.",
+      "Stüdyo ve demo için iki ayrı, belirgin giriş.",
+      "Mobilde mesajın ardından gelen model ve bağımsız kontroller.",
+      "Stüdyoda okunabilir cam paneller ve yeşil düzenleme kontrolleri."
     ],
     "rules": [],
     "dos": [
-      "**Do** Kullanıcının seçtiği serin açık, beyaz buzlu cam ve yeşil-gri tarama dünyasını koruyun.",
-      "**Do** Mobilde kafayı, model açıklamasını, kontrolleri ve kartları ayrı okunabilir alanlarda tutun.",
+      "**Do** Onaylanan A yönündeki ferah mint zemini, soldan hizalı mesajı ve sağdaki gerçek heykel sahnesini koruyun.",
+      "**Do** Mobilde mesajı, modeli ve dönüş kontrollerini ayrı okunabilir alanlarda tutun.",
       "**Do** Dönüşü durdurma, açı seçimi, klavye odağı ve azaltılmış hareket davranışlarını koruyun.",
-      "**Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun.",
+      "**Do** SMK Open Public Domain kaynağını ve yerel kaynak kaydını koruyun.",
       "**Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve çekmecenin kendi alanını ve kamera / karşılaştırma kontrollerini koruyun."
     ],
     "donts": [
       "**Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.",
-      "**Don't** Gerçek etkileşimli taramayı statik bir kafa görseliyle değiştirmeyin.",
-      "**Don't** Mobilde kartları model açıklaması veya dönüş kontrollerinin üzerine bindirmeyin."
+      "**Don't** Gerçek etkileşimli heykeli statik bir kafa görseliyle değiştirmeyin.",
+      "**Don't** Mobilde model açıklaması veya dönüş kontrollerini başka içerikle örtmeyin.",
+      "**Don't** Gerçek David dökümünün dar kaidesini AI yön görselindeki omuzlarla aynı diye sunmayın."
     ]
   }
 }
