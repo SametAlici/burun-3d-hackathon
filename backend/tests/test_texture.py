@@ -77,3 +77,24 @@ def test_bake_texture_assigns_view_colors(tmp_path):
     vmap = export_glb(tmp_path / "t.glb", v, f, uv=uv, texture=Image.fromarray(res.image))
     assert (tmp_path / "t.glb").stat().st_size > 10_000
     assert vmap.max() < len(v)
+
+
+def test_hires_sampling_matches_lowres(tmp_path):
+    """Tam çözünürlükten örnekleme, düşük çözünürlükle aynı dokuyu vermeli (renk geçişli görüntü)."""
+    import cv2
+
+    v, f, uv = uv_sphere()
+    raster = rasterize_uv(uv, size=128, cache_dir=tmp_path)
+    w, h = 300, 400
+    yy, xx = np.mgrid[0:h, 0:w]
+    img = np.stack([xx * 255 / w, yy * 255 / h, np.full_like(xx, 128)], -1).astype(np.uint8)
+    out = []
+    for hi in (False, True):
+        view = View(slot="front", image=img, lmk=np.zeros((478, 2), np.float32), yaw=0)
+        if hi:
+            view.image_hi = cv2.resize(img, (w * 3, h * 3), interpolation=cv2.INTER_LINEAR)
+        res = bake_texture(v, f, uv, [view], {"front": cam(0, w, h)}, raster=raster)
+        out.append(res.image.astype(np.float32))
+    seen = (raster.face_id >= 0)
+    diff = np.abs(out[0] - out[1])[seen].mean()
+    assert diff < 4.0, diff

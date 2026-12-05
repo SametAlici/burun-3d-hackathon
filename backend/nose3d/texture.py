@@ -134,7 +134,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         if src is None:
             src = view.image
         sc = src.shape[1] / W                                           # örnekleme görüntüsü / fitting görüntüsü
-        img = torch.as_tensor(src, dtype=torch.float32, device=dev).permute(2, 0, 1) / 255.0
+        img = torch.as_tensor(np.ascontiguousarray(src), dtype=torch.float32, device=dev).permute(2, 0, 1) / 255.0
         R = torch.as_tensor(cam["R"], dtype=torch.float32, device=dev)
         t = torch.as_tensor(cam["t"], dtype=torch.float32, device=dev)
         Xc = P @ R.T + t
@@ -146,14 +146,14 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         cos = (n_cam * to_cam).sum(-1)                              # n · (texel'den kameraya yön)
         inside = (u >= 1) & (u <= W - 2) & (v >= 1) & (v <= H - 2) & (cos > 0.05)
         # Nokta z-buffer (yarı çözünürlük): en öndeki texel derinliği
-        sc = 0.5
-        ui = (u * sc).long().clamp(0, int(W * sc) - 1)
-        vi = (v * sc).long().clamp(0, int(H * sc) - 1)
-        pix = vi * int(W * sc) + ui
-        zbuf = torch.full((int(W * sc) * int(H * sc),), 1e9, device=dev)
+        zs = 0.5  # z-buffer çözünürlük oranı (örnekleme oranı `sc` ile KARIŞTIRMA)
+        ui = (u * zs).long().clamp(0, int(W * zs) - 1)
+        vi = (v * zs).long().clamp(0, int(H * zs) - 1)
+        pix = vi * int(W * zs) + ui
+        zbuf = torch.full((int(W * zs) * int(H * zs),), 1e9, device=dev)
         zbuf.scatter_reduce_(0, pix[inside], z[inside], reduce="amin")
         # 3x3 en küçük ile delikleri kapat
-        zb = zbuf.view(1, 1, int(H * sc), int(W * sc))
+        zb = zbuf.view(1, 1, int(H * zs), int(W * zs))
         zb = -torch.nn.functional.max_pool2d(-zb, 3, stride=1, padding=1)
         vis = inside & (z <= zb.view(-1)[pix] + 0.0025)
         # Görüntü kenarına yaklaşınca ağırlık azalsın
