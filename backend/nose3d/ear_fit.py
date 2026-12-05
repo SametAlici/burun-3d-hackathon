@@ -766,29 +766,31 @@ def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flam
     if band.sum() < 30:
         return None
     a_line = float(np.percentile(sa[band], 3))            # favori çizgisi (yüz teninin arka sınırı)
-    cand = (sa < a_line - 0.04 * h) & (sb > b_lo - 0.5 * h) & (sb < b_hi + 0.3 * h)
-    if cand.sum() < 30:
+    # Kulak satırları: teni favori çizgisinin belirgin arkasına uzanan satırlar (yanak bu satırlara katılmaz)
+    rows = (sb > b_lo - 0.3 * h) & (sb < b_hi + 0.3 * h)
+    post = rows & (sa < a_line - 0.12 * h)
+    if post.sum() < 30:
         return None
-    m = np.zeros(skin_win.shape, np.uint8)
-    m[sy[cand], sx[cand]] = 1
-    n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
-    if n <= 1:
+    # Pencere kenarına dayanan bölge kırpılmış demektir (kulak penceredan büyük / yanlış bölge) → güvenme
+    Hw, Ww = skin_win.shape
+    px_, py_ = sx[post], sy[post]
+    edge_frac = float(np.mean((px_ <= 1) | (px_ >= Ww - 2) | (py_ <= 1) | (py_ >= Hw - 2)))
+    if edge_frac > 0.01:
         return None
-    big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-    ly, lx = np.nonzero(lab == big)
-    la, lb = coords(lx.astype(np.float64), ly.astype(np.float64))
-    # Kulak kökü favori çizgisine dayanır: tespit kutusu = [arka kenar, çizgi] × [alt, üst]
-    da0, da1 = float(np.percentile(la, 3)), a_line
-    db0, db1 = float(np.percentile(lb, 3)), float(np.percentile(lb, 97))
-    bw_d, bh_d = da1 - da0, db1 - db0
-    bw_f, bh_f = a_hi - a_lo, h
-    if bw_d <= 2 or bh_d <= 2:
+    b_top = float(np.percentile(sb[post], 98))
+    b_bot = float(np.percentile(sb[post], 2))
+    a_post = float(np.percentile(sa[post], 2))
+    hd = b_top - b_bot
+    ratio = (hd / h) ** 2
+    if not (0.6 <= ratio <= 1.6):
         return None
-    ratio = (bw_d * bh_d) / max(bw_f * bh_f, 1e-6)
-    if not (0.45 <= ratio <= 2.0):
+    sc = hd / h
+    # Arka ve üst/alt kenarları eşle: dikey = orta nokta farkı; ön-arka = arka kenar farkı (ölçek payıyla)
+    cb = 0.5 * (b_top + b_bot) - 0.5 * (b_hi + b_lo)
+    a_mid_f = 0.5 * (a_lo + a_hi)
+    ca = (a_post - (a_mid_f + sc * (a_lo - a_mid_f)))
+    if abs(ca) > 0.35 * h or abs(cb) > 0.35 * h:      # kulak yüksekliğinin %35'inden büyük kayma → güvenme
         return None
-    ca, cb = 0.5 * (da0 + da1) - 0.5 * (a_lo + a_hi), 0.5 * (db0 + db1) - 0.5 * (b_lo + b_hi)
-    # Kaydırma = tespit kutusu merkezi − FLAME kulak kutusu merkezi (ikisi de aynı kutu ölçüsüyle)
     cu = cu_flame + ca * da[0] + cb * du[0]
     cv = cv_flame + ca * da[1] + cb * du[1]
     return float(cu), float(cv), float(A_flame * ratio)
