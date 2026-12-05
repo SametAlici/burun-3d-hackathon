@@ -85,6 +85,36 @@ def rasterize_uv(uv: UVLayout, size: int = TEX_SIZE, cache_dir: Path | None = No
     return UVRaster(size, face_id, bary)
 
 
+_GLCTX = None
+
+
+def _raster_depth(V: torch.Tensor, Fm: torch.Tensor, R: torch.Tensor, t: torch.Tensor, cam: dict, H: int, W: int):
+    """nvdiffrast ile görünümün gerçek derinlik haritası (H,W) ve kapsama maskesi; kullanılamıyorsa None."""
+    global _GLCTX
+    if V.device.type != "cuda":
+        return None
+    try:
+        import nvdiffrast.torch as dr
+    except Exception:
+        return None
+    if _GLCTX is None:
+        _GLCTX = dr.RasterizeCudaContext()
+    Xc = V @ R.T + t
+    z = Xc[:, 2].clamp(min=1e-3)
+    u = cam["f"] * Xc[:, 0] / z + cam["cx"]
+    v = cam["f"] * Xc[:, 1] / z + cam["cy"]
+    # piksel merkezi i ↔ NDC 2(i+0.5)/W−1 ; satır 0 ↔ NDC y=−1 (görüntü satırlarıyla aynı yön)
+    xn = 2 * (u + 0.5) / W - 1
+    yn = 2 * (v + 0.5) / H - 1
+    near, far = 0.02, 10.0
+    zc = z * (far + near) / (far - near) - 2 * far * near / (far - near)
+    clip = torch.stack([xn * z, yn * z, zc, z], -1)[None].contiguous()
+    tri = Fm.to(torch.int32).contiguous()
+    rast, _ = dr.rasterize(_GLCTX, clip, tri, resolution=[H, W])
+    zmap, _ = dr.interpolate(z[None, :, None].contiguous(), rast, tri)
+    return zmap[0, ..., 0], rast[0, ..., 3] > 0
+
+
 def _gauss_blur(x: torch.Tensor, sigma: float) -> torch.Tensor:
     """x (C,H,W) → ayrılabilir Gauss bulanıklığı (yansıtmalı kenar)."""
     r = max(int(3 * sigma), 1)
@@ -189,6 +219,13 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             sel |= (vn_np[:, 1] < -0.35) & (verts[:, 1] < lip_y - 0.01)   # çene altı (aşağı bakan yüzey)
         face_strict = torch.as_tensor(sel[np.asarray(faces)].sum(1) >= 2, device=dev)
         strict = face_strict[fid]
+    eye_lock = torch.zeros(T, dtype=torch.bool, device=dev)
+    if masks:
+        esel = np.zeros(len(verts), bool)
+        for k in ("left_eye_region", "right_eye_region", "left_eyeball", "right_eyeball"):
+            if k in masks:
+                esel[masks[k]] = True
+        eye_lock = torch.as_tensor(esel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
 
     # Alttan fotoğraf yalnız yüzün alt kısmına (burun altı, dudak, çene, boyun) katkı verir: kaş altını ve göz
     # kapaklarını tavan ışığıyla çok yatık gördüğü için göz bölgesine turuncu şerit taşıyordu.
@@ -221,22 +258,34 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         to_cam = -Xc / Xc.norm(dim=-1, keepdim=True)
         cos = (n_cam * to_cam).sum(-1)                              # n · (texel'den kameraya yön)
         inside = (u >= 1) & (u <= W - 2) & (v >= 1) & (v <= H - 2) & (cos > 0.05)
-        # Nokta z-buffer (yarı çözünürlük): en öndeki texel derinliği
-        zs = 0.5  # z-buffer çözünürlük oranı (örnekleme oranı `sc` ile KARIŞTIRMA)
-        ui = (u * zs).long().clamp(0, int(W * zs) - 1)
-        vi = (v * zs).long().clamp(0, int(H * zs) - 1)
-        pix = vi * int(W * zs) + ui
-        zbuf = torch.full((int(W * zs) * int(H * zs),), 1e9, device=dev)
-        zbuf.scatter_reduce_(0, pix[inside], z[inside], reduce="amin")
-        # 3x3 en küçük ile delikleri kapat
-        zb = zbuf.view(1, 1, int(H * zs), int(W * zs))
-        zb = -torch.nn.functional.max_pool2d(-zb, 3, stride=1, padding=1)
-        vis = inside & (z <= zb.view(-1)[pix] + 0.0025)
+        rd = _raster_depth(V, Fm, R, t, cam, H, W)
+        if rd is not None:
+            # Kesin görünürlük: üçgen rasterizasyonuyla gerçek derinlik (burun sırtı göz köşesini örtüyorsa yakalar)
+            zmap, cover = rd
+            pr = v.round().long().clamp(0, H - 1)
+            pc = u.round().long().clamp(0, W - 1)
+            vis = inside & cover[pr, pc] & (z <= zmap[pr, pc] + 0.0015)
+        else:
+            # Yedek: nokta z-buffer (yarı çözünürlük) — GPU/nvdiffrast yoksa
+            zs = 0.5  # z-buffer çözünürlük oranı (örnekleme oranı `sc` ile KARIŞTIRMA)
+            ui = (u * zs).long().clamp(0, int(W * zs) - 1)
+            vi = (v * zs).long().clamp(0, int(H * zs) - 1)
+            pix = vi * int(W * zs) + ui
+            zbuf = torch.full((int(W * zs) * int(H * zs),), 1e9, device=dev)
+            zbuf.scatter_reduce_(0, pix[inside], z[inside], reduce="amin")
+            zb = zbuf.view(1, 1, int(H * zs), int(W * zs))
+            zb = -torch.nn.functional.max_pool2d(-zb, 3, stride=1, padding=1)
+            vis = inside & (z <= zb.view(-1)[pix] + 0.0025)
         # Görüntü kenarına yaklaşınca ağırlık azalsın
         edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
         w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
         if view.slot == "bottom" and low_gate is not None:
             w = w * low_gate
+        # Çok yatık örnekler hiç harmanlanmasın; göz bölgesine yalnız neredeyse dik bakan görünümler katılsın
+        w = w * ((cos - 0.15) / 0.1).clamp(0, 1)
+        if eye_lock.any():
+            k_e = ((cos - 0.55) / 0.2).clamp(0, 1)
+            w = torch.where(eye_lock, w * k_e * k_e * (3 - 2 * k_e), w)
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
             w = torch.where(strict, w * k_s * k_s * (3 - 2 * k_s), w)
