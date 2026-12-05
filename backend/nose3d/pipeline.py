@@ -224,7 +224,7 @@ class Engine:
                 from .texture import bake_texture
 
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
-                                   fit.cameras,
+                                   fit.cameras, masks=self.masks,
                                    raster=self.raster, device=self.device)
                 texture = Image.fromarray(tex.image)
                 coverage = tex.coverage

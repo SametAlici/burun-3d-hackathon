@@ -205,6 +205,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     unknown_valid = valid & ~known
     if unknown_valid.any():
         tex = _fill_unseen_on_mesh(tex, known, unknown_valid, raster, np.asarray(faces), len(verts))
+    # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine
+    # fotoğraflardaki net bir saç parçasından alınan tel dokusunu (yüksek frekans) işle. Ana renk dolgudan gelir.
+    if masks and "scalp" in masks:
+        try:
+            maxw = np.zeros((S, S), np.float32)
+            maxw[vi_idx[:, 0], vi_idx[:, 1]] = Wt.max(0).values.cpu().numpy()
+            tex = _add_hair_detail(tex, valid, maxw, raster, np.asarray(faces), np.asarray(verts), uv, masks["scalp"],
+                                   views, cameras)
+        except Exception as e:  # ayrıntı eklenemezse düz dolgu kalır
+            print("SAÇ AYRINTISI HATASI:", repr(e))
     out = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
     # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
     out = _dilate(out, valid, iters=8)
@@ -255,6 +265,83 @@ def _fill_unseen_on_mesh(tex: np.ndarray, known: np.ndarray, unknown: np.ndarray
     fu, bu = raster.face_id[unknown], raster.bary[unknown]
     tex[unknown] = (col[faces[fu]] * bu[..., None]).sum(1)
     return tex
+
+
+def _hair_exemplar(views, cameras) -> tuple[np.ndarray, float] | None:
+    """Fotoğraflardaki en büyük tam-saç karesinden yüksek frekanslı, döşenebilir saç ayrıntısı + piksel boyu (m)."""
+    from .segment import HAIR
+
+    best = None
+    for view in views:
+        seg = getattr(view, "seg", None)
+        cam = cameras.get(view.slot)
+        if seg is None or cam is None:
+            continue
+        hair = cv2.erode((seg == HAIR).astype(np.uint8), np.ones((9, 9), np.uint8))
+        if hair.sum() < 400:
+            continue
+        dist = cv2.distanceTransform(hair, cv2.DIST_L2, 5)
+        y, x = np.unravel_index(int(np.argmax(dist)), dist.shape)
+        half = int(dist[y, x] * 0.7)
+        if half < 20:
+            continue
+        if best is None or half > best[0]:
+            best = (half, view, x, y, cam)
+    if best is None:
+        return None
+    half, view, x, y, cam = best
+    src = getattr(view, "image_hi", None)
+    if src is None:
+        src = view.image
+    sc = src.shape[1] / view.image.shape[1]
+    x0, x1 = int((x - half) * sc), int((x + half) * sc)
+    y0, y1 = int((y - half) * sc), int((y + half) * sc)
+    patch = src[max(y0, 0):y1, max(x0, 0):x1].astype(np.float32) / 255.0
+    if patch.shape[0] < 32 or patch.shape[1] < 32:
+        return None
+    sigma = max(patch.shape[0] / 10.0, 3.0)
+    detail = patch - cv2.GaussianBlur(patch, (0, 0), sigma)
+    # Aynalayarak döşenebilir yap (kenarlarda kesinti olmasın)
+    tile = np.concatenate([np.concatenate([detail, detail[:, ::-1]], 1),
+                           np.concatenate([detail[::-1], detail[::-1, ::-1]], 1)], 0)
+    # Piksel başına metre: saç kafa yüzeyinde, derinlik ~ kamera mesafesi
+    px_m = float(np.linalg.norm(cam["t"])) / cam["f"] / sc
+    return tile, px_m
+
+
+def _add_hair_detail(tex, valid, maxw, raster, faces, verts, uv, scalp, views, cameras, weak_w: float = 0.12,
+                     gain: float = 1.0):
+    ex = _hair_exemplar(views, cameras)
+    if ex is None:
+        return tex
+    tile, px_m = ex
+    S = tex.shape[0]
+    n_v = len(verts)
+    in_scalp = np.zeros(n_v, bool)
+    in_scalp[scalp] = True
+    hair_face = in_scalp[faces].sum(1) >= 2
+    fid = raster.face_id
+    hair_tex = valid & hair_face[np.clip(fid, 0, len(faces) - 1)]
+    # Zayıf görülen (yatık/hiç görülmeyen) texel'lerde ayrıntı tam, iyi görülenlerde sıfır
+    weak = np.clip(1.0 - maxw / weak_w, 0.0, 1.0) * hair_tex
+    weak = cv2.GaussianBlur(weak.astype(np.float32), (0, 0), 4)
+    if weak.max() <= 0:
+        return tex
+    # Texel boyu (m): saç yüzlerinde 3B alan / UV alanı
+    hf = np.nonzero(hair_face)[0]
+    a3 = 0.5 * np.linalg.norm(np.cross(verts[faces[hf, 1]] - verts[faces[hf, 0]],
+                                       verts[faces[hf, 2]] - verts[faces[hf, 0]]), axis=1).sum()
+    t = uv.vt[uv.ft[hf]] * S
+    a2 = 0.5 * np.abs((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) -
+                      (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])).sum()
+    texel_m = float(np.sqrt(a3 / max(a2, 1e-9)))
+    step = texel_m / px_m                      # örnek piksel / texel
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    th, tw = tile.shape[:2]
+    mx = np.mod(xx * step, tw).astype(np.float32)
+    my = np.mod(yy * step, th).astype(np.float32)
+    det = cv2.remap(tile, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+    return np.clip(tex + gain * det * weak[..., None], 0, 1)
 
 
 def _dilate(img: np.ndarray, valid: np.ndarray, iters: int = 8) -> np.ndarray:

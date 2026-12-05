@@ -98,3 +98,30 @@ def test_hires_sampling_matches_lowres(tmp_path):
     seen = (raster.face_id >= 0)
     diff = np.abs(out[0] - out[1])[seen].mean()
     assert diff < 4.0, diff
+
+
+def test_hair_detail_adds_texture_to_unseen_scalp(tmp_path):
+    """Görünmeyen kafa tepesine fotoğraftaki saç parçasından yüksek frekanslı ayrıntı eklenmeli (düz 'kask' olmasın)."""
+    from nose3d.segment import BG, HAIR
+
+    v, f, uv = uv_sphere()
+    raster = rasterize_uv(uv, size=256, cache_dir=tmp_path)
+    w, h = 300, 400
+    rng = np.random.default_rng(0)
+    img = np.full((h, w, 3), 120, np.uint8)
+    img[:200] = np.clip(60 + rng.normal(0, 40, (200, w, 3)), 0, 255).astype(np.uint8)  # üst yarı: "saç" gürültüsü
+    seg = np.full((h, w), BG, np.uint8)
+    seg[:200] = HAIR
+    view = View(slot="front", image=img, lmk=np.zeros((478, 2), np.float32), yaw=0, seg=seg)
+    scalp = np.nonzero(v[:, 1] > 0.05)[0]
+    cams = {"front": cam(0, w, h)}
+    plain = bake_texture(v, f, uv, [view], cams, raster=raster).image.astype(np.float32)
+    rich = bake_texture(v, f, uv, [view], cams, raster=raster, masks={"scalp": scalp}).image.astype(np.float32)
+    valid = raster.face_id >= 0
+    tri = f[raster.face_id[valid]]
+    P = (v[tri] * raster.bary[valid][..., None]).sum(1)
+    back_top = (P[:, 1] > 0.07) & (P[:, 2] < -0.02)          # tepe-arka: ön kameradan görünmez
+    assert back_top.sum() > 50
+    s_plain = plain[valid][back_top].std(0).mean()
+    s_rich = rich[valid][back_top].std(0).mean()
+    assert s_rich > s_plain + 3.0, (s_plain, s_rich)
