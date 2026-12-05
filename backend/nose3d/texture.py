@@ -25,8 +25,8 @@ from .flame import UVLayout
 TEX_SIZE = int(__import__("os").environ.get("NOSE_TEX_SIZE", 2048))
 BLEND_POW = float(__import__("os").environ.get("NOSE_BLEND_POW", 4.0))
 MULTIBAND = int(__import__("os").environ.get("NOSE_MULTIBAND", 1))
-LOW_SIGMA = float(__import__("os").environ.get("NOSE_LOW_SIGMA", 5.0))      # texel — bant ayrımı
-WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 14.0))  # texel — düşük bant ağırlık yumuşatma
+LOW_SIGMA = float(__import__("os").environ.get("NOSE_LOW_SIGMA", 14.0))      # texel — bant ayrımı
+WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 24.0))  # texel — düşük bant ağırlık yumuşatma
 
 
 @dataclass

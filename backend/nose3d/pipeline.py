@@ -223,6 +223,13 @@ class Engine:
 
                 from .texture import bake_texture
 
+                # Hizası daha kötü olan görünümler dokuya daha az katılsın (hayalet/çift görüntüyü azaltır)
+                errs = dict(fit.errors_px)
+                errs.update(profile_err)
+                for v in fit_views + profile_views:
+                    e = errs.get(v.slot)
+                    if e is not None and np.isfinite(e):
+                        v.weight = float(getattr(v, "weight", 1.0)) / (1.0 + (e / 5.0) ** 2)
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
                                    fit.cameras, masks=self.masks,
                                    raster=self.raster, device=self.device)
