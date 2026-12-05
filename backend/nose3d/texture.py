@@ -451,7 +451,8 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 w = torch.where(ear, w * sk.float(), w)
         if seg is not None:
             # Arka planı (duvar) dokuya sızdırma: kişi maskesini 3 px daralt, dışında kalan örnekleri at
-            person = cv2.erode((seg != 0).astype(np.uint8), np.ones((7, 7), np.uint8))
+            # Kıyafet (4) de kafaya ait değil: ceket yakası ense/kulak arkasına lacivert leke olarak boyanıyordu
+            person = cv2.erode(((seg != 0) & (seg != 4)).astype(np.uint8), np.ones((7, 7), np.uint8))
             pm = torch.as_tensor(person, device=dev)
             w = w * pm[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)].float()
             # Boyun / çene altı: kazak ve saç pikselleri boyun kenarına siyah sivri çizgi olarak taşıyordu → yalnız ten
