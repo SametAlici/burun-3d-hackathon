@@ -57,8 +57,26 @@
 .drawer-measure-options { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 15px; font-size: 13px; }
 .drawer-measure-options label { display: flex; align-items: center; gap: 7px; }
 .drawer-measure-options button { color: #305e54; text-decoration: underline; text-underline-offset: 3px; }
-.drawer-table { overflow-x: auto; }
-.drawer-table td, .drawer-table th { padding: 8px 6px; white-space: nowrap; }
+.measurement-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; }
+.measurement-card { min-width: 0; padding: 6px 10px; border-radius: 12px; background: #f2f6f2; }
+.measurement-card h2 { font-size: 12px; font-weight: 550; color: #3c5d4d; margin: 0 0 4px; line-height: 1.2; }
+.measurement-card dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 0; font-variant-numeric: tabular-nums; }
+.measurement-card dt { font-size: 10px; line-height: 12px; color: #586e63; margin-bottom: 1px; }
+.measurement-card dd { font-size: 13px; line-height: 18px; color: #243b3b; margin: 0; white-space: nowrap; }
+.measurement-card .measurement-after, .measurement-card .measurement-change { font-weight: 600; }
+.measurement-card .measurement-change { color: #305e54; }
+#workbench-controls > .drawer-measurements { padding: 8px 6px 4px; }
+.drawer-measure-options { margin-bottom: 7px; font-size: 12px; gap: 18px; }
+.drawer-sliders.all-tools { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 8px 24px; }
+#workbench-controls > .drawer-sliders.all-tools { padding-top: 8px; padding-bottom: 4px; }
+.all-tools .tool-slider { min-width: 0; }
+.workbench .all-tools .tool-slider > div:first-child { display: flex; flex-direction: row; align-items: baseline; gap: 7px; }
+.all-tools .tool-slider > div:first-child > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.all-tools .tool-slider > div:first-child > span:last-child { font-size: 13px; }
+.all-tools .tool-slider > div:last-child { display: none; }
+.workbench .all-tools input.slider { display: block; height: 18px; margin-top: 2px; }
+@media (max-width: 1279px) { .drawer-sliders.all-tools { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px 20px; } }
+@media (max-width: 1099px) { .measurement-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(185px,1fr); overflow-x: auto; padding-bottom: 5px; scrollbar-width: thin; scrollbar-color: #adc6b6 transparent; } }
 .workbench-warnings { position: absolute; right: 28px; top: 110px; z-index: 10; max-width: 330px; background: #fffffff2; padding: 12px 17px; border-radius: 18px; color: #785f2c; font-size: 12px; }
 .workbench-export { position: relative; }
 .workbench-export summary { list-style: none; cursor: pointer; padding: 11px 20px; display: flex; align-items: center; gap: 16px; border-radius: 25px; color: #fff; background: #305e54; font-size: 13px; font-weight: 550; white-space: nowrap; }

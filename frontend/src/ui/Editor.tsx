@@ -16,9 +16,9 @@ import { FOV, VIEWS, viewPose } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
 
-const fmtNum = (v: number, unit: string) => `${unit === "°" ? Math.round(v) : v.toFixed(1).replace(".", ",")} ${unit}`;
+const fmtNum = (v: number, unit: string) => `${v.toFixed(1).replace(".", ",")} ${unit}`;
 
-function MeasureTable({ before, after }: { before: Measurements; after: Measurements }) {
+function MeasureCards({ before, after }: { before: Measurements; after: Measurements }) {
   const rows: [string, keyof Omit<Measurements, "points">, string][] = [
     ["Nazofrontal açı", "nasofrontal", "°"],
     ["Nazolabial açı", "nasolabial", "°"],
@@ -27,29 +27,21 @@ function MeasureTable({ before, after }: { before: Measurements; after: Measurem
     ["Kanat tabanı genişliği", "alarWidth", "mm"],
   ];
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="label text-left">
-          <th className="font-normal py-1">Ölçüm</th><th className="font-normal text-right">Öncesi</th>
-          <th className="font-normal text-right">Sonrası</th><th className="font-normal text-right">Fark</th>
-        </tr>
-      </thead>
-      <tbody className="tabular-nums">
+    <div className="measurement-grid">
         {rows.map(([label, key, unit]) => {
           const d = after[key] - before[key];
           return (
-            <tr key={key} className="border-t border-line">
-              <td className="py-1">{label}</td>
-              <td className="text-right">{fmtNum(before[key], unit)}</td>
-              <td className="text-right font-semibold">{fmtNum(after[key], unit)}</td>
-              <td className={`text-right ${Math.abs(d) > 0.05 ? "text-teal-dark font-semibold" : "text-slate-400"}`}>
-                {Math.abs(d) > 0.05 ? (d > 0 ? "+" : "−") + fmtNum(Math.abs(d), unit) : "—"}
-              </td>
-            </tr>
+            <article className="measurement-card" key={key} aria-label={label}>
+              <h2>{label}</h2>
+              <dl>
+                <div><dt>Öncesi</dt><dd>{fmtNum(before[key], unit)}</dd></div>
+                <div><dt>Sonrası</dt><dd className="measurement-after">{fmtNum(after[key], unit)}</dd></div>
+                <div><dt>Fark</dt><dd className={Math.abs(d) > 0.05 ? "measurement-change" : ""}>{Math.abs(d) > 0.05 ? (d > 0 ? "+" : "−") + fmtNum(Math.abs(d), unit) : "—"}</dd></div>
+              </dl>
+            </article>
           );
         })}
-      </tbody>
-    </table>
+    </div>
   );
 }
 
@@ -80,7 +72,7 @@ function Slider({ def, value, active, onFocusTool, onChange, onCommit }: {
 }) {
   const fill = ((value - def.min) / (def.max - def.min)) * 100;
   return (
-    <label className="tool-slider block rounded-xl px-2.5 py-2" data-active={active} title={def.hint}>
+    <label className="tool-slider block rounded-xl px-2.5 py-2" data-active={active} title={`${def.label}: ${def.hint} Aralık: ${formatValue(def.min, def.unit)} – ${formatValue(def.max, def.unit)}.`}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="label leading-tight">{def.label}</span>
         <span className="font-semibold tabular-nums text-[17px] text-ink whitespace-nowrap">{formatValue(value, def.unit)}</span>
@@ -300,7 +292,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
         {(["bridge", "tip", "wings", "measurements", "all"] as const).map(key => <button key={key} aria-pressed={tab === key} onClick={() => selectTab(key)}>{key === "all" ? "Tüm araçlar" : key === "measurements" ? "Ölçümler" : groups[key].label}</button>)}
       </div><button className="drawer-toggle" aria-expanded={drawerOpen} aria-controls="workbench-controls" onClick={() => setDrawerOpen(value => !value)}><svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ transform: drawerOpen ? "rotate(180deg)" : "none" }}><path d="m4 7 6 6 6-6" stroke="currentColor" strokeWidth="1.5" /></svg>{drawerOpen ? "Araçları gizle" : "Araçları göster"}</button></div>
       <div id="workbench-controls" hidden={!drawerOpen}>
-        {tab === "measurements" ? <div className="drawer-measurements"><div className="drawer-measure-options"><label><input type="checkbox" checked={showMeasure} onChange={event => setShowMeasure(event.target.checked)} /> Ölçüm çizgileri</label><label><input type="checkbox" checked={showDiff} onChange={event => setShowDiff(event.target.checked)} /> Fark haritası (mm)</label>{hasMap && <button onClick={() => setLook(value => value === "photo" ? "studio" : "photo")}>{look === "photo" ? "Stüdyo ışığı" : "Fotoğraf dokusu"}</button>}</div><div className="drawer-table"><MeasureTable before={mBefore} after={mAfter} /></div>{showDiff && <p className="drawer-note">Fark haritası: gri 0 mm, yeşil 1,5 mm, turuncu 3 mm ve üzeri.</p>}</div>
+        {tab === "measurements" ? <div className="drawer-measurements"><div className="drawer-measure-options"><label><input type="checkbox" checked={showMeasure} onChange={event => setShowMeasure(event.target.checked)} /> Ölçüm çizgileri</label><label><input type="checkbox" checked={showDiff} onChange={event => setShowDiff(event.target.checked)} /> Fark haritası (mm)</label>{hasMap && <button onClick={() => setLook(value => value === "photo" ? "studio" : "photo")}>{look === "photo" ? "Stüdyo ışığı" : "Fotoğraf dokusu"}</button>}</div><MeasureCards before={mBefore} after={mAfter} />{showDiff && <p className="drawer-note">Fark haritası: gri 0 mm, yeşil 1,5 mm, turuncu 3 mm ve üzeri.</p>}</div>
           : <div className={`drawer-sliders ${tab === "all" ? "all-tools" : ""}`}>{visibleTools.map(renderSlider)}</div>}
         <footer className="drawer-footer"><p className="drawer-note" aria-live="polite">{busy || (active ? `${active.hint}${measured !== null ? ` Modelde: ${formatValue(measured, active.unit)}` : ""}` : "Bir aracı seçin; modeli her açıdan inceleyin.")}</p><div className="drawer-history"><button onClick={undo} disabled={!past.length}>↶ Geri al</button><button onClick={redo} disabled={!future.length}>↷ İleri al</button><button onClick={reset}>Sıfırla</button></div></footer>
       </div>
