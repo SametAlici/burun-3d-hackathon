@@ -21,6 +21,9 @@ colors:
   studio-glass: "rgba(255,255,255,.78)"
   slider-fill: "#658d76"
   slider-track: "#dce6df"
+  studio-orb-green: "#afd6c0"
+  studio-orb-blue: "#b8d8e7"
+  studio-orb-sage: "#d4dec1"
 typography:
   display:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -162,7 +165,7 @@ Stüdyonun yapışkan markalı üst çubuğu (82px), mobilde (70px) yüksektir. 
 
 Derinlik hafif cam katmanları, bulanık yeşil hale ve zemin gölgesiyle kurulur. Kartlar arka plan bulanıklığı (`blur(24px) saturate(135%)`) ve beyaz iç ışık kullanır. Bu materyal kullanıcının açık tercihidir. Kartların ortak gölgesi (`0 15px 45px -15px rgba(47, 76, 69, .14), inset 0 1px 0 rgba(255,255,255,.95)`) yüzerlik sağlar. Ana eylemin gölgesi (`0 8px 20px -8px #254e4c55`) daha küçüktür. Seçili gezinme ve açı kontrollerinde küçük yerel gölgeler vardır.
 
-Stüdyo panelleri (`blur(18px)`) arka plan bulanıklığı, açık kenarlık ve (`0 12px 38px -24px #36594438`) gölge kullanır. Yapışkan başlık (`blur(22px)`) ile arkadaki içeriği yumuşatır. Üç geniş atmosfer lekesi (70px) bulanıklık ve (`.48`) opaklıkla arka planda kalır; mobilde bulanıklık (45px), opaklık (`.35`) olur.
+Stüdyo panelleri (`blur(18px)`) arka plan bulanıklığı, açık kenarlık ve (`0 12px 38px -24px #36594438`) gölge kullanır. Yapışkan başlık (`blur(22px)`) ile arkadaki içeriği yumuşatır. Üç geniş atmosfer lekesi `studio-orb-green`, `studio-orb-blue` ve `studio-orb-sage` renklerinde (48px) bulanıklık ve (`.6`) opaklıkla arka planda kalır; mobilde bulanıklık (32px), opaklık (`.5`) olur.
 
 ## Shapes
 
@@ -192,7 +195,7 @@ Lee Perry-Smith taraması açık yüzey ve yarı saydam tel kafesle işlenir; fo
 
 ### Studio workspace
 
-Markalı yapışkan başlık anasayfaya dönüşü, stüdyo adını ve atmosfer hareketini durdurma düğmesini taşır. Üç bulanık leke (24s / 31s / 28s) sürelerle hafifçe yer değiştirir; `studio-still` hareketi kapatır. Azaltılmış hareket tercihi başlangıç hareketini kapatır; tercih değişikliği izlenir ve CSS atmosfer animasyonunu devre dışı bırakır. Duraklatma yalnızca dekoratif arka planı yönetir.
+Markalı yapışkan başlıkta logo ayrı bir anasayfa bağlantısıdır; sağ üstteki kenarlıklı Anasayfa kapsül bağlantısı mobilde de görünür. Bağlantı yüksekliği masaüstünde (42px), mobilde (38px); mobilde stüdyo adı rozeti gizlenir. Atmosfer duraklatma düğmesi yanında kalır. Üç bulanık leke (12s / 17s / 15s) sürelerle `translate3d(-6vw,-4vh,0) scale(.9)` ile `translate3d(18vw,14vh,0) scale(1.18)` arasında hareket eder; ikinci leke ters yönde başlar. Arka plan halkası (14s) süreyle ayrı hareket eder. `studio-still` her iki hareketi kapatır. Azaltılmış hareket tercihi başlangıç hareketini kapatır; tercih değişikliği izlenir ve CSS atmosfer animasyonunu devre dışı bırakır. Duraklatma yalnızca dekoratif arka planı yönetir.
 
 Yükleme ekranı örnek model girişini, üç adımlı ilerlemeyi, gerekli / isteğe bağlı fotoğraf kutularını ve açılır sunucu bağlantısını aynı cam dünyasında sunar. Fotoğraf kutuları klavye odağı, sürükleme ve dosya seçimini korur. Cam panellerde sınır ve hover rengi ayırt edilir; stüdyo odağı (2px) yeşil çerçeve ve (4px) dış boşluk kullanır.
 
