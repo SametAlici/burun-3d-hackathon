@@ -4,6 +4,7 @@ Laptop ajanı her görevden sonra en üste yeni bir satır ekler (en yeni en üs
 
 | Zaman | Görev | Durum | Süreler / ölçümler | Not / sorun |
 | --- | --- | --- | --- | --- |
+| 2026-12-05 17:27 | İş 4, 5, 8: Gerçek kişi (`kisi1`, video dahil) uçtan uca + API | TAMAM | run_folder 4.39 sn (fit 2.79 sn), API 6.51 sn, errors_px 2.45–4.96, textured=true, 8 görünüm (6 video) | `job_id=cb74b97f9e29` (`/?job=cb74b97f9e29`); Windows firewall kuralları eklendi; tüm İş 1–8 tamam |
 | 2026-12-05 17:13 | İş 7: Sunucu yeni kodla yeniden başlatıldı (doku + yeni arayüz) | TAMAM | /health OK (`uv: true`), pytest 7 passed, yeni arayüz (`index-DKM7j3vX.js`) aktif | `C:\nose_foto` henüz yok (İş 4–5 bekliyor); dış IP için Windows firewall kuralları bekliyor |
 | 2026-12-05 17:06 | Çalıştırma kuyruğu: İş 1, 2, 3, 6 | TAMAM (İş 4–5 bekliyor) | pytest 6 passed (3.78s); template.glb 0.22 MB; Engine startup 0.3 sn; /health OK | `libgles2` kuruldu (MediaPipe); `nose-api.service` açık (`0.0.0.0:8000`); İş 4–5 için `samples/` fotoğraf bekliyor; dış IP erişimi için Windows firewall kuralları gerekiyor |
 | 2026-12-05 16:46 | Kurulum (WSL2, CUDA 12.8, PyTorch cu128, nvdiffrast, FLAME, Claude Code) | Kurulum tamam | matmul 157 ms; nvdiffrast 1024x1024: 0.71 ms/kare (kaplama %32) | 5 FLAME dosyası backend/assets/flame/ içinde; Claude Code 2.1.337 kurulu; C:\nose_foto bulunamadı (samples/ boş) |

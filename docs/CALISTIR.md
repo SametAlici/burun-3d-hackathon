@@ -46,7 +46,7 @@ Kayda yaz: üç komutun tüm çıktısı (özellikle boyutlar, maske adları, Me
 `out/template.glb` yüz içermez; onu **commit etme** ama kullanıcıya https://gltf-viewer.donmccurdy.com/ ile açıp
 bakmasını söyle (kafa düzgün görünüyor mu, burun önde mi).
 
-## İş 4 — Landmark ve kalite kontrolü (ekip fotoğrafları) · BEKLIYOR
+## İş 4 — Landmark ve kalite kontrolü (ekip fotoğrafları) · TAMAM
 
 Ön koşul: `~/nose/samples/kisiN/` klasörlerinde `front.jpg`, `right45.jpg`, `left45.jpg` (varsa profiller).
 ```bash
@@ -56,7 +56,7 @@ for d in ../samples/*/; do echo "== $d"; python -m nose3d.landmarks "$d"; done
 Kayda yaz: her kişinin tablosu (yaw, pitch, yüz%, netlik) ve uyarılar. Overlay'ler `out/landmarks/` altında —
 commit etme; kullanıcıya bakmasını söyle (turuncu noktalar yüze oturuyor mu).
 
-## İş 5 — Uçtan uca hızlı mod (gri kafa) · BEKLIYOR
+## İş 5 — Uçtan uca hızlı mod (gri kafa) · TAMAM
 
 ```bash
 cd ~/nose/backend
@@ -104,7 +104,7 @@ Fotoğraflar `samples/` altına geldiyse İş 4 ve İş 5'i (artık dokulu) de �
 
 ---
 
-## İş 8 — Gerçek kişi: WhatsApp zip'inden uçtan uca (video dahil) · BEKLIYOR
+## İş 8 — Gerçek kişi: WhatsApp zip'inden uçtan uca (video dahil) · TAMAM
 
 Ön koşul: kullanıcı WhatsApp'tan gelen zip'i laptopta `C:\nose_foto\` klasörüne indirir (ör. `C:\nose_foto\kisi1.zip`).
 Zip'te ön fotoğraf olmayabilir; pipeline ön kareyi videodan alır (video dik çevrilir — telefon dönme etiketi).
