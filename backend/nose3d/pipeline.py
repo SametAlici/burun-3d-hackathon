@@ -50,6 +50,13 @@ class Engine:
         from .landmarks import get_landmarker
 
         get_landmarker()
+        # Segmentasyon modelini de şimdiden yükle (ilk istekte indirme/derleme gecikmesi olmasın)
+        try:
+            from .segment import get_segmenter
+
+            get_segmenter()
+        except Exception as e:  # segmentasyon yoksa tam mod profil adımı atlanır
+            print("Segmentasyon modeli yüklenemedi:", repr(e))
 
     def reconstruct(self, inputs: dict[str, Path], job_dir: Path, mode: str = "full",
                     save_overlays: bool = False) -> dict:
@@ -146,6 +153,21 @@ class Engine:
                 print("TAM MOD HATASI:", repr(e))
                 profile_views = []
 
+        # Metrik ölçek kontrolü (iris ~11,7 mm). Yalnız %10'dan büyük sapmada düzelt (iris ölçümü gürültülü)
+        scale_info = {"iris_mm": None, "scale": 1.0, "n": 0, "applied": False}
+        try:
+            from .scale import apply_scale, iris_scale
+
+            scale_info.update(iris_scale(fit_views, fit.cameras, fit.verts, self.masks))
+            s = scale_info["scale"]
+            if scale_info["n"] >= 2 and abs(s - 1.0) > 0.10:
+                s = float(np.clip(s, 0.8, 1.25))
+                fit.verts, fit.cameras = apply_scale(fit.verts, fit.cameras, s)
+                scale_info["applied"] = True
+                scale_info["scale"] = s
+        except Exception as e:
+            print("ÖLÇEK KONTROLÜ HATASI:", repr(e))
+
         texture = None
         coverage: dict[str, float] = {}
         if self.raster is not None:
@@ -197,6 +219,7 @@ class Engine:
             "textured": texture is not None,
             "yaw": {v.slot: round(v.yaw, 1) for v in fit_views},
             "video_views": len(video_views),
+            "scale_check": scale_info,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
             "jaw": fit.jaw.tolist(),
