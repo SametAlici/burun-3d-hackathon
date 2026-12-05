@@ -22,7 +22,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 ENGINE: Engine | None = None
 FILES = {"head.glb": "model/gltf-binary", "regions.json": "application/json",
-         "vmap.json": "application/json", "meta.json": "application/json", "texture.png": "image/png"}
+         "vmap.json": "application/json", "meta.json": "application/json", "texture.png": "image/png",
+         "subdiv.json": "application/json"}
 JOB_RE = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -88,6 +89,7 @@ async def reconstruct(
         "glb_url": f"{base}/head.glb",
         "regions_url": f"{base}/regions.json",
         "vmap_url": f"{base}/vmap.json",
+        "subdiv_url": f"{base}/subdiv.json" if (job_dir / "subdiv.json").exists() else None,
         "timings": meta["timings"],
         "warnings": meta["warnings"],
         "errors_px": meta["errors_px"],

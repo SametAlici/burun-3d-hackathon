@@ -1,4 +1,8 @@
-// Kafa verisi: render geometrisi (GLB vertex sırası) + FLAME taban topolojisi (vmap ile).
+// Kafa verisi: render geometrisi (GLB vertex sırası) + kaynaklı (welded) ince mesh + FLAME taban noktaları.
+//
+// GLB vertex i → vmap[i] = ince (alt bölümlenmiş) mesh vertex'i. İnce mesh'in ilk nBase vertex'i FLAME
+// noktalarıdır (burun araçları bunlarda hesaplanır); sonrakiler kenar noktalarıdır ve deformasyonu iki
+// ebeveyninin (parents) ortalamasından alır. Alt bölümleme yoksa ince mesh = FLAME, parents = null.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { absUrl, type ReconResponse } from "./api";
@@ -7,9 +11,11 @@ import { makeDemoHead } from "./demoHead";
 export interface HeadData {
   geometry: THREE.BufferGeometry;   // render geometrisi (GLB sırası)
   material: THREE.Material;
-  vmap: Int32Array;                 // GLB vertex → taban vertex
-  base: Float32Array;               // taban konumlar (nBase*3), metre
-  baseIndex: Uint32Array;           // taban üçgenleri
+  vmap: Int32Array;                 // GLB vertex → ince mesh vertex
+  base: Float32Array;               // FLAME taban konumları (nBase*3), metre — araçlar burada hesaplanır
+  subPos: Float32Array;             // ince mesh konumları (nSub*3)
+  subIndex: Uint32Array;            // ince mesh üçgenleri
+  parents: Int32Array | null;       // (2*nSub) kenar noktasının iki FLAME ebeveyni; null = alt bölümleme yok
   noseMask: number[] | null;
   source: "demo" | "server";
   glbUrl?: string;
@@ -38,16 +44,49 @@ export function baseNormals(pos: Float32Array, index: Uint32Array, out?: Float32
   return n;
 }
 
-/** Taban konumlarını (deforme edilmiş) render geometrisine yazar, normalleri günceller. */
+/** FLAME noktalarındaki deformasyonu ince mesh'e taşır → ince mesh konumları. */
+export function subPositions(head: HeadData, basePos: Float32Array): Float32Array {
+  const nb = head.base.length / 3;
+  const out = head.subPos.slice();
+  for (let s = 0; s < nb; s++) {
+    out[3 * s] += basePos[3 * s] - head.base[3 * s];
+    out[3 * s + 1] += basePos[3 * s + 1] - head.base[3 * s + 1];
+    out[3 * s + 2] += basePos[3 * s + 2] - head.base[3 * s + 2];
+  }
+  const par = head.parents;
+  if (par) {
+    const ns = head.subPos.length / 3;
+    for (let s = nb; s < ns; s++) {
+      const a = 3 * par[2 * s], b = 3 * par[2 * s + 1];
+      for (let k = 0; k < 3; k++) {
+        out[3 * s + k] += 0.5 * (basePos[a + k] - head.base[a + k] + basePos[b + k] - head.base[b + k]);
+      }
+    }
+  }
+  return out;
+}
+
+/** FLAME noktası başına skaler değeri (ör. mm fark) ince mesh'e taşır. */
+export function subScalar(head: HeadData, perBase: Float32Array): Float32Array {
+  const ns = head.subPos.length / 3, nb = head.base.length / 3;
+  const out = new Float32Array(ns);
+  out.set(perBase.subarray(0, Math.min(nb, ns)));
+  const par = head.parents;
+  if (par) for (let s = nb; s < ns; s++) out[s] = 0.5 * (perBase[par[2 * s]] + perBase[par[2 * s + 1]]);
+  return out;
+}
+
+/** Taban konumlarını (deforme edilmiş) render geometrisine yazar, normalleri ince mesh'te günceller. */
 export function writeToGeometry(head: HeadData, geom: THREE.BufferGeometry, basePos: Float32Array) {
   const pos = geom.getAttribute("position") as THREE.BufferAttribute;
   const nrm = geom.getAttribute("normal") as THREE.BufferAttribute;
-  const bn = baseNormals(basePos, head.baseIndex);
+  const sp = subPositions(head, basePos);
+  const bn = baseNormals(sp, head.subIndex);
   const P = pos.array as Float32Array, N = nrm.array as Float32Array;
   const vm = head.vmap;
   for (let i = 0; i < vm.length; i++) {
     const j = vm[i] * 3;
-    P[3 * i] = basePos[j]; P[3 * i + 1] = basePos[j + 1]; P[3 * i + 2] = basePos[j + 2];
+    P[3 * i] = sp[j]; P[3 * i + 1] = sp[j + 1]; P[3 * i + 2] = sp[j + 2];
     N[3 * i] = bn[j]; N[3 * i + 1] = bn[j + 1]; N[3 * i + 2] = bn[j + 2];
   }
   pos.needsUpdate = true;
@@ -65,7 +104,7 @@ export function demoHead(): HeadData {
   const n = d.positions.length / 3;
   const head: HeadData = {
     geometry, material: skinMaterial(true), vmap: Int32Array.from({ length: n }, (_, i) => i),
-    base: d.positions, baseIndex: d.index, noseMask: d.noseMask, source: "demo",
+    base: d.positions, subPos: d.positions, subIndex: d.index, parents: null, noseMask: d.noseMask, source: "demo",
   };
   writeToGeometry(head, geometry, d.positions);
   return head;
@@ -99,23 +138,34 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
   const nGlb = geometry.getAttribute("position").count;
   const vmapRaw = await fetchJson<number[]>(absUrl(apiBase, resp.vmap_url), []);
   const vmap = vmapRaw.length === nGlb ? Int32Array.from(vmapRaw) : Int32Array.from({ length: nGlb }, (_, i) => i);
-  let nBase = 0;
-  for (let i = 0; i < vmap.length; i++) nBase = Math.max(nBase, vmap[i] + 1);
+  let nSub = 0;
+  for (let i = 0; i < vmap.length; i++) nSub = Math.max(nSub, vmap[i] + 1);
   const P = geometry.getAttribute("position").array as Float32Array;
-  const base = new Float32Array(nBase * 3);
+  const subPos = new Float32Array(nSub * 3);
   for (let i = 0; i < vmap.length; i++) {
-    base[3 * vmap[i]] = P[3 * i]; base[3 * vmap[i] + 1] = P[3 * i + 1]; base[3 * vmap[i] + 2] = P[3 * i + 2];
+    subPos[3 * vmap[i]] = P[3 * i]; subPos[3 * vmap[i] + 1] = P[3 * i + 1]; subPos[3 * vmap[i] + 2] = P[3 * i + 2];
   }
   const gi = geometry.index!.array;
-  const baseIndex = new Uint32Array(gi.length);
-  for (let k = 0; k < gi.length; k++) baseIndex[k] = vmap[gi[k]];
+  const subIndex = new Uint32Array(gi.length);
+  for (let k = 0; k < gi.length; k++) subIndex[k] = vmap[gi[k]];
+  // Alt bölümleme bilgisi (yoksa ince mesh = FLAME)
+  const subdivUrl = absUrl(apiBase, resp.subdiv_url ?? resp.glb_url.replace(/head\.glb$/, "subdiv.json"));
+  const sd = await fetchJson<{ n_base?: number; parents?: number[] }>(subdivUrl, {});
+  let parents: Int32Array | null = null;
+  let nBase = nSub;
+  if (sd.parents && sd.n_base && sd.parents.length === 2 * nSub) {
+    parents = Int32Array.from(sd.parents);
+    nBase = sd.n_base;
+  }
+  const base = subPos.slice(0, nBase * 3);
   const regions = await fetchJson<{ nose_mask?: number[] }>(absUrl(apiBase, resp.regions_url), {});
   let material = m.material as THREE.Material;
   if (Array.isArray(material)) material = material[0];
   const std = material as THREE.MeshStandardMaterial;
   if (std.isMeshStandardMaterial) { std.metalness = 0; std.roughness = Math.max(std.roughness ?? 0.8, 0.6); }
   const head: HeadData = {
-    geometry, material, vmap, base, baseIndex, noseMask: regions.nose_mask ?? null, source: "server", glbUrl, resp,
+    geometry, material, vmap, base, subPos, subIndex, parents, noseMask: regions.nose_mask ?? null,
+    source: "server", glbUrl, resp,
   };
   writeToGeometry(head, geometry, base);
   return head;

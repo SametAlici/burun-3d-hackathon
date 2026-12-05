@@ -6,6 +6,7 @@ export interface ReconResponse {
   glb_url: string;
   regions_url: string;
   vmap_url: string;
+  subdiv_url?: string | null;
   timings: Record<string, number>;
   warnings: string[];
   errors_px: Record<string, number>;

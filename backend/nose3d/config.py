@@ -33,6 +33,9 @@ IMAGE_LONG_SIDE = _int("IMAGE_LONG_SIDE", 1024)
 # Doku örneklemesi için kullanılan en yüksek çözünürlük (telefon fotoğrafları bu boyuta indirilir)
 TEX_IMAGE_LONG_SIDE = _int("TEX_IMAGE_LONG_SIDE", 2048)
 
+# Dışa aktarmada Loop alt bölümleme seviyesi (0 = kapalı, 1 = ~20k nokta)
+SUBDIV = _int("SUBDIV", 1)
+
 # Hızlı mod fitting ayarları
 FAST_POSE_ITERS = _int("FAST_POSE_ITERS", 150)
 FAST_FULL_ITERS = _int("FAST_FULL_ITERS", 250)

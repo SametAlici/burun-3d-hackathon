@@ -210,8 +210,21 @@ class Engine:
         job_dir.mkdir(parents=True, exist_ok=True)
         if texture is not None and save_overlays:
             texture.save(job_dir / "texture.png")
-        vmap = export_glb(job_dir / "head.glb", fit.verts, self.flame.faces.cpu().numpy(), uv=self.uv,
-                          texture=texture)
+        faces_np = self.flame.faces.cpu().numpy()
+        subdiv_file = job_dir / "subdiv.json"
+        if config.SUBDIV and self.uv is not None and len(self.uv.ft) == len(faces_np):
+            # Pürüzsüz yüzey/siluet: 1 seviye Loop alt bölümleme (~4x üçgen). Arayüz burun araçlarını FLAME noktalarında
+            # hesaplar; yeni (kenar) noktalara iki ebeveynin ortalamasıyla taşır → subdiv.json
+            from .flame import UVLayout
+            from .subdivide import loop_subdivide
+
+            sd = loop_subdivide(fit.verts, faces_np, self.uv.vt, self.uv.ft)
+            vmap = export_glb(job_dir / "head.glb", sd.verts, sd.faces, uv=UVLayout(sd.vt, sd.ft), texture=texture)
+            subdiv_file.write_text(json.dumps({"n_base": int(len(fit.verts)),
+                                               "parents": sd.parents.reshape(-1).astype(int).tolist()}))
+        else:
+            vmap = export_glb(job_dir / "head.glb", fit.verts, faces_np, uv=self.uv, texture=texture)
+            subdiv_file.unlink(missing_ok=True)
         (job_dir / "vmap.json").write_text(json.dumps(vmap.tolist()))
         # Burun bölgesi: elle hazırlanmış dosya varsa o, yoksa FLAME'in "nose" maskesi (arayüz araçları bunu kullanır)
         regions: dict = {}

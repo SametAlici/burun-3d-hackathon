@@ -1,7 +1,7 @@
 // Tek bir 3D görünüm. Birden fazla HeadCanvas aynı CamState'i paylaşarak kilitli kamerayla döner.
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useRef, type MutableRefObject } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { FOV, lerpPose, type CamPose } from "../lib/views";
@@ -25,7 +25,7 @@ export function animateTo(cam: CamState, to: CamPose, dur = 900) {
   };
 }
 
-function CamSync({ cam, id }: { cam: MutableRefObject<CamState>; id: string }) {
+function CamSync({ cam, id, keyIntensity }: { cam: MutableRefObject<CamState>; id: string; keyIntensity: number }) {
   const { camera, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
   const key = useRef<THREE.DirectionalLight>(null);
@@ -54,7 +54,7 @@ function CamSync({ cam, id }: { cam: MutableRefObject<CamState>; id: string }) {
   });
   return (
     <>
-      <directionalLight ref={key} intensity={2.2} />
+      <directionalLight ref={key} intensity={keyIntensity} />
       <OrbitControls
         ref={controls as never}
         enableDamping={false}
@@ -78,8 +78,21 @@ function CamSync({ cam, id }: { cam: MutableRefObject<CamState>; id: string }) {
   );
 }
 
+export type Look = "photo" | "studio";
+
+/** Işık/ton ayarı: "photo" = doku fotoğraftaki gibi (ton eşleme yok, ışık hafif), "studio" = klasik 3D aydınlatma. */
+function LookSetup({ look }: { look: Look }) {
+  const { gl } = useThree();
+  useEffect(() => {
+    gl.toneMapping = look === "photo" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = look === "photo" ? 1.0 : 1.05;
+  }, [gl, look]);
+  return null;
+}
+
 export interface HeadCanvasProps {
   id: string;
+  look?: Look;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   cam: MutableRefObject<CamState>;
@@ -87,7 +100,8 @@ export interface HeadCanvasProps {
   onCreated?: (gl: THREE.WebGLRenderer) => void;
 }
 
-export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated }: HeadCanvasProps) {
+export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated, look = "studio" }: HeadCanvasProps) {
+  const k = look === "photo" ? 0.45 : 1;
   return (
     <Canvas
       camera={{ fov: FOV, near: 0.01, far: 5, position: cam.current.pose.pos.toArray() }}
@@ -101,13 +115,14 @@ export default function HeadCanvas({ id, geometry, material, cam, overlay, onCre
       }}
     >
       <color attach="background" args={["#ffffff"]} />
-      <hemisphereLight args={["#ffffff", "#cbbcb2", 0.55]} />
-      <directionalLight position={[-0.6, 0.2, 0.6]} intensity={0.45} />
-      <directionalLight position={[0, -0.5, 0.7]} intensity={0.2} />
-      <directionalLight position={[0, 0.3, -0.8]} intensity={0.5} />
+      <LookSetup look={look} />
+      <hemisphereLight args={["#ffffff", "#cbbcb2", 0.55 * k]} />
+      <directionalLight position={[-0.6, 0.2, 0.6]} intensity={0.45 * k} />
+      <directionalLight position={[0, -0.5, 0.7]} intensity={0.2 * k} />
+      <directionalLight position={[0, 0.3, -0.8]} intensity={0.5 * k} />
       <mesh geometry={geometry} material={material} />
       {overlay}
-      <CamSync cam={cam} id={id} />
+      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} />
     </Canvas>
   );
 }

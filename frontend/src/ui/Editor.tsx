@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { exportZip } from "../lib/exporter";
-import { writeToGeometry, type HeadData } from "../lib/head";
+import { subScalar, writeToGeometry, type HeadData } from "../lib/head";
 import {
   applyTools, buildRig, changeList, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
   type ToolDef, type ToolValues, type ViewId,
@@ -10,7 +10,7 @@ import {
 import { computeMeasurements, findExtraAnchors, type Measurements } from "../lib/measure";
 import { makePafta } from "../lib/pafta";
 import { VIEWS, viewPose } from "../lib/views";
-import HeadCanvas, { animateTo, newCamState } from "./HeadCanvas";
+import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
 
 const fmtNum = (v: number, unit: string) => `${unit === "°" ? Math.round(v) : v.toFixed(1).replace(".", ",")} ${unit}`;
@@ -111,6 +111,20 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const before = useMemo(() => head.geometry.clone(), [head]);
   const after = useMemo(() => head.geometry.clone(), [head]);
   const diffMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), []);
+  const hasMap = !!(head.material as THREE.MeshStandardMaterial).map;
+  const [look, setLook] = useState<Look>(hasMap ? "photo" : "studio");
+  const photoMat = useMemo(() => {
+    const src = head.material as THREE.MeshStandardMaterial;
+    if (!src.map) return head.material;
+    const m = src.clone();
+    m.emissive = new THREE.Color(1, 1, 1);
+    m.emissiveMap = src.map;
+    m.emissiveIntensity = 0.78;
+    m.roughness = 1;
+    m.metalness = 0;
+    return m;
+  }, [head]);
+  const baseMat = look === "photo" ? photoMat : head.material;
   const extraAnchors = useMemo(() => findExtraAnchors(head.base, rig.anchors), [head, rig]);
   const mBefore = useMemo(() => computeMeasurements(head.base, rig.anchors, extraAnchors), [head, rig, extraAnchors]);
 
@@ -135,7 +149,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     const p = afterPos;
     writeToGeometry(head, after, p);
     if (showDiff) {
-      const d = displacementMm(rig, p);
+      const d = subScalar(head, displacementMm(rig, p));
       const n = head.vmap.length;
       let attr = after.getAttribute("color") as THREE.BufferAttribute | undefined;
       if (!attr || attr.count !== n) {
@@ -206,7 +220,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const changes = changeList(values);
   const active = activeTool ? TOOLS.find((t) => t.id === activeTool) : null;
   const measured = active && active.kind !== "symmetry" ? measuredEffect(rig, active.id, values[active.id]) : null;
-  const afterMat = showDiff ? diffMat : head.material;
+  const afterMat = showDiff ? diffMat : baseMat;
 
   const doExport = async () => {
     setBusy("Dışa aktarılıyor…");
@@ -265,22 +279,22 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
             {mode === "side" ? (
               <div className="absolute inset-0 grid grid-cols-2">
                 <div className="relative border-r border-line">
-                  <HeadCanvas id="before" geometry={before} material={head.material} cam={cam}
+                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
                     overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
                   <span className="pill absolute top-3 left-3">öncesi</span>
                 </div>
                 <div className="relative">
-                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam}
+                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
                     overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} />
                   <span className="pill absolute top-3 left-3 !text-teal-dark !border-teal/40">sonrası</span>
                 </div>
               </div>
             ) : (
               <div className="absolute inset-0">
-                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam}
+                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
                     overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
                 <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}>
-                  <HeadCanvas id="before" geometry={before} material={head.material} cam={cam}
+                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
                     overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
                 </div>
                 <div className="absolute top-0 bottom-0 w-8 -ml-4 cursor-ew-resize flex justify-center z-10"
@@ -303,6 +317,16 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
                 </button>
               ))}
             </div>
+            {hasMap && (
+              <div className="flex gap-1 bg-mist rounded-full p-1" title="Fotoğraf: doku fotoğraftaki gibi; Stüdyo: 3D ışık">
+                {(["photo", "studio"] as Look[]).map((l) => (
+                  <button key={l} onClick={() => setLook(l)}
+                    className={`px-3 py-1 rounded-full text-sm ${look === l ? "bg-teal text-white" : "text-slate-600"}`}>
+                    {l === "photo" ? "Fotoğraf" : "Stüdyo"}
+                  </button>
+                ))}
+              </div>
+            )}
             <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
               <input type="checkbox" checked={showMeasure} onChange={(e) => setShowMeasure(e.target.checked)} className="accent-teal" />
               Ölçüm çizgileri
