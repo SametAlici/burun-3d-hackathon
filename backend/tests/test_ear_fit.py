@@ -12,7 +12,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nose3d.ear_fit import (  # noqa: E402
+    EAR_SYM_MAX_DY_MM,
+    EAR_SYM_MAX_DZ_MM,
     MAX_APPLY_SHIFT_MM,
+    MAX_APPLY_SHIFT_Y_MM,
     PROTRUSION_MAX_DEG,
     SCALE_MAX,
     SCALE_MIN,
@@ -268,19 +271,20 @@ def test_ambiguous_and_no_ear_cases_return_unchanged():
 
 
 def test_shift_and_scale_clamping():
-    """20 mm kayma (≤ 25 mm tespit, > 15 mm sınır) ve 1.32× ölçek (alan ~1.74) sınırlara sıkıştırılmalı."""
+    """20 mm Z kayması (≤ 25 mm tespit, > 15 mm sınır) ve 1.32× ölçek (alan ~1.74) sınırlara sıkıştırılmalı."""
     w, h = 600, 800
     v, f, masks = _make_head_with_ears()
     left_ear = masks["left_ear"]
     c_prof = _cam(90.0, w, h)
 
     seg = _render_head_and_ear_seg(
-        v, f, left_ear, c_prof, w, h, shift_m=np.array([0.0, 0.020, 0.0]), scale=1.32
+        v, f, left_ear, c_prof, w, h, shift_m=np.array([0.0, 0.0, 0.020]), scale=1.32
     )
     view = View(slot="left90", image=np.zeros((h, w, 3), dtype=np.uint8), seg=seg)
     _, info = fit_ears(v, f, [view], {"left90": c_prof}, masks, log=None)
 
     assert info["left"]["ok"] is True
+    assert info["left"]["prof_ok"] is True
     assert info["left"]["shift_norm_mm"] <= MAX_APPLY_SHIFT_MM + 1e-3
     assert info["left"]["shift_norm_mm"] >= MAX_APPLY_SHIFT_MM - 0.1
     assert info["left"]["scale"] <= SCALE_MAX + 1e-6
@@ -640,16 +644,177 @@ def test_combined_front_protrusion_and_profile_shift_scale():
 
 
 def test_symmetrize_mirrors_and_limits_vertical_gap():
-    """Bir kulak yukarıda kalmasın: tek taraf bulunduysa aynalanır; iki taraf varsa dikey fark ≤ 4 mm."""
+    """Bir kulak yukarıda kalmasın: tek tarafta prof_ok varsa aynalanır; iki tarafta varsa dikey fark ≤ 3 mm."""
     import numpy as np
     from nose3d.ear_fit import _symmetrize_ears
     v = np.zeros((6, 3)); f = np.array([[0, 1, 2], [3, 4, 5]])
     masks = {"left_ear": np.array([0, 1, 2]), "right_ear": np.array([3, 4, 5])}
-    info = {"left": {"ok": True, "shift_mm": [2.0, 10.0, -3.0]}, "right": {"ok": False, "shift_mm": [0, 0, 0]}}
+    info = {
+        "left": {"ok": True, "prof_ok": True, "shift_mm": [2.0, 6.0, -3.0]},
+        "right": {"ok": False, "prof_ok": False, "shift_mm": [0, 0, 0]},
+    }
     out, info = _symmetrize_ears(v, v.copy(), f, masks, info)
-    assert np.allclose(out[3:] * 1000, [-2.0, 10.0, -3.0])
+    assert np.allclose(out[3:] * 1000, [-2.0, 6.0, -3.0])
     assert np.allclose(out[:3], 0.0)
-    info2 = {"left": {"ok": True, "shift_mm": [0, 12.0, 0]}, "right": {"ok": True, "shift_mm": [0, 0.0, 0]}}
+    info2 = {
+        "left": {"ok": True, "prof_ok": True, "shift_mm": [0, 7.0, 0]},
+        "right": {"ok": True, "prof_ok": True, "shift_mm": [0, -3.0, 0]},
+    }
     out2, _ = _symmetrize_ears(v, v.copy(), f, masks, info2)
-    gap = (12.0 + out2[0, 1] * 1000) - (0.0 + out2[3, 1] * 1000)
-    assert abs(gap - 4.0) < 1e-6
+    gap = (7.0 + out2[0, 1] * 1000) - (-3.0 + out2[3, 1] * 1000)
+    assert abs(gap - EAR_SYM_MAX_DY_MM) < 1e-6
+
+
+def test_symmetrize_prof_ok_mirroring_and_scale():
+    """prof_ok tabanlı aynalama: karşı tarafta yalnız çıkıntı (ok=True, prof_ok=False) olsa da kayma+ölçek aynalanmalı."""
+    from nose3d.ear_fit import _symmetrize_ears
+
+    v, f, masks = _make_head_with_pinna_ears()
+    l_idx, r_idx = masks["left_ear"], masks["right_ear"]
+
+    # Durum 1: Sol prof_ok=True, sağda yalnız çıkıntı çalıştı (ok=True, prof_ok=False)
+    info = {
+        "left": {"ok": True, "prof_ok": True, "shift_mm": [2.0, -4.0, -6.0], "scale_h": 1.18, "scale_w": 0.90},
+        "right": {"ok": True, "prof_ok": False, "shift_mm": [0.0, 0.0, 0.0], "scale_h": 1.0, "scale_w": 1.0},
+    }
+    out, info_out = _symmetrize_ears(v, v.copy(), f, masks, info)
+
+    # Sağ kulak merkezi (-2, -4, -6) mm kaymalı; sol kulak değişmemeli
+    r_shift_mm = (out[r_idx].mean(axis=0) - v[r_idx].mean(axis=0)) * 1000.0
+    assert np.allclose(r_shift_mm, [-2.0, -4.0, -6.0], atol=1e-2), r_shift_mm
+    assert np.allclose(out[l_idx], v[l_idx], atol=1e-7)
+
+    # Sağ kulağın Y (scale_h=1.18) ve Z (scale_w=0.90) ölçekleri aynalanmış olmalı
+    y_ratio = float((out[r_idx, 1].max() - out[r_idx, 1].min()) / (v[r_idx, 1].max() - v[r_idx, 1].min()))
+    z_ratio = float((out[r_idx, 2].max() - out[r_idx, 2].min()) / (v[r_idx, 2].max() - v[r_idx, 2].min()))
+    assert abs(y_ratio - 1.18) < 1e-3, y_ratio
+    assert abs(z_ratio - 0.90) < 1e-3, z_ratio
+    assert info_out["right"]["mirrored_from_other_side"] is True
+    assert info_out["right"]["prof_ok"] is False
+
+    # Durum 2: İki tarafta da prof_ok=False (yalnız ok=True) → hiçbir kayma uygulanmamalı
+    info_none = {
+        "left": {"ok": True, "prof_ok": False, "shift_mm": [0.0, 5.0, 0.0], "scale_h": 1.15, "scale_w": 1.10},
+        "right": {"ok": True, "prof_ok": False, "shift_mm": [0.0, 0.0, 0.0], "scale_h": 1.0, "scale_w": 1.0},
+    }
+    out_none, _ = _symmetrize_ears(v, v.copy(), f, masks, info_none)
+    assert np.array_equal(out_none, v)
+
+    # Durum 3: Uçtan uca fit_ears — solda profil + ön, sağda yalnız ön çıkıntı (ok=True, prof_ok=False)
+    w, h = 600, 800
+    c_front = _cam(0.0, w, h)
+    c_l90 = _cam(90.0, w, h)
+    seg_front = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, left_rot_deg=10.0, right_rot_deg=10.0, head_cls=FACE_SKIN, ear_cls=FACE_SKIN
+    )
+    seg_l90 = _render_head_and_ear_seg(
+        v, f, l_idx, c_l90, w, h, shift_m=np.array([0.0, -0.004, -0.006]), scale=1.12
+    )
+    blank = np.zeros((h, w, 3), dtype=np.uint8)
+    views = [View(slot="front", image=blank, seg=seg_front), View(slot="left90", image=blank, seg=seg_l90)]
+    _, info_e2e = fit_ears(v, f, views, {"front": c_front, "left90": c_l90}, masks, log=None)
+    assert info_e2e["left"]["prof_ok"] is True
+    assert info_e2e["right"]["ok"] is True
+    assert info_e2e["right"]["prof_ok"] is False
+    assert info_e2e["right"].get("mirrored_from_other_side") is True
+    assert abs(info_e2e["right"]["shift_mm"][2] - info_e2e["left"]["shift_mm"][2]) < 0.1
+
+
+def test_symmetrize_limits_dy_and_dz_to_midpoint():
+    """İki taraf da prof_ok ise |dy| ≤ 3 mm ve |dz| ≤ 4 mm olacak biçimde orta noktaya çekilmeli."""
+    from nose3d.ear_fit import _symmetrize_ears
+
+    v = np.zeros((6, 3), dtype=np.float64)
+    f = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    masks = {"left_ear": np.array([0, 1, 2]), "right_ear": np.array([3, 4, 5])}
+    info = {
+        "left": {"ok": True, "prof_ok": True, "shift_mm": [0.0, 6.0, -8.0]},
+        "right": {"ok": True, "prof_ok": True, "shift_mm": [0.0, -4.0, 2.0]},
+    }
+    out, info_out = _symmetrize_ears(v, v.copy(), f, masks, info)
+
+    y_l = 6.0 + out[0, 1] * 1000.0
+    y_r = -4.0 + out[3, 1] * 1000.0
+    z_l = -8.0 + out[0, 2] * 1000.0
+    z_r = 2.0 + out[3, 2] * 1000.0
+
+    # Orta noktalar korunmalı (y_mid = 1.0, z_mid = -3.0) ve farklar sınırlara çekilmeli
+    assert abs((y_l - y_r) - EAR_SYM_MAX_DY_MM) < 1e-6, (y_l, y_r)
+    assert abs(0.5 * (y_l + y_r) - 1.0) < 1e-6, (y_l, y_r)
+    assert abs(abs(z_l - z_r) - EAR_SYM_MAX_DZ_MM) < 1e-6, (z_l, z_r)
+    assert abs(0.5 * (z_l + z_r) - (-3.0)) < 1e-6, (z_l, z_r)
+    assert abs(info_out["left"]["shift_mm"][2] - info_out["right"]["shift_mm"][2]) <= EAR_SYM_MAX_DZ_MM + 1e-6
+
+
+def test_vertical_shift_clamp_and_front_verification():
+    """Dikey kayma |shift_y| ≤ 7 mm ile sınırlandırılmalı; ön görünümde BG/HAIR'a taşan yukarı kayma azaltılmalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_pinna_ears()
+    left_ear = masks["left_ear"]
+    c_prof = _cam(90.0, w, h)
+    c_front = _cam(0.0, w, h)
+    blank = np.zeros((h, w, 3), dtype=np.uint8)
+
+    # 1) Profilde +20 mm yukarı ve -20 mm aşağı kayma |shift_y| ≤ 7 mm sınırına sıkıştırılmalı
+    for sign in (1.0, -1.0):
+        seg_p = _render_head_and_ear_seg(
+            v, f, left_ear, c_prof, w, h, shift_m=np.array([0.0, sign * 0.020, 0.0]), scale=1.0
+        )
+        _, info_c = fit_ears(v, f, [View(slot="left90", image=blank, seg=seg_p)], {"left90": c_prof}, masks, log=None)
+        assert info_c["left"]["prof_ok"] is True
+        assert abs(info_c["left"]["shift_mm"][1]) <= MAX_APPLY_SHIFT_Y_MM + 1e-3, info_c["left"]
+        assert abs(info_c["left"]["shift_mm"][1] - sign * MAX_APPLY_SHIFT_Y_MM) < 0.2, info_c["left"]
+
+    # 2) Ön görünüm doğrulaması (BG): profil +6.5 mm yukarı diyor ama ön fotoğrafta gerçek kulak dy=0'da (üstü BG)
+    seg_p_up = _render_head_and_ear_seg(
+        v, f, left_ear, c_prof, w, h, shift_m=np.array([0.0, 0.0065, 0.0]), scale=1.0
+    )
+    seg_front_bg = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, left_rot_deg=0.0, right_rot_deg=0.0, head_cls=FACE_SKIN, ear_cls=FACE_SKIN
+    )
+    views_bg = [
+        View(slot="front", image=blank, seg=seg_front_bg),
+        View(slot="left90", image=blank, seg=seg_p_up),
+    ]
+    _, info_bg = fit_ears(v, f, views_bg, {"front": c_front, "left90": c_prof}, masks, log=None)
+    assert info_bg["left"]["prof_ok"] is True
+    assert info_bg["left"]["shift_mm"][1] <= 2.0, info_bg["left"]
+    assert any(r.startswith("front-y:") for r in info_bg["left"]["reasons"]), info_bg["left"]
+
+    # 3) Ön görünüm doğrulaması (HAIR): gerçek kulağın hemen üstünde saç (HAIR) varken yukarı kayma azaltılmalı
+    seg_front_hair = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, left_rot_deg=0.0, right_rot_deg=0.0, head_cls=HAIR, hair_top=False, ear_cls=FACE_SKIN
+    )
+    views_hair = [
+        View(slot="front", image=blank, seg=seg_front_hair),
+        View(slot="left90", image=blank, seg=seg_p_up),
+    ]
+    _, info_hair = fit_ears(v, f, views_hair, {"front": c_front, "left90": c_prof}, masks, log=None)
+    assert info_hair["left"]["prof_ok"] is True
+    assert info_hair["left"]["shift_mm"][1] <= 2.0, info_hair["left"]
+    assert any(r.startswith("front-y:") for r in info_hair["left"]["reasons"]), info_hair["left"]
+
+
+def test_sideburn_relaxed_band_and_min_pixels():
+    """Şakakta saç nedeniyle dar bantta (0.20h–0.90h, ~20 px) kalan ten favori çizgisi olarak algılanmalı."""
+    from nose3d.ear_fit import _detect_ear_behind_sideburn
+
+    H = W = 200
+    flame = np.zeros((H, W), np.uint8)
+    flame[90:140, 85:130] = 1  # h ≈ 48, b_hi ≈ 24
+    fy, fx = np.nonzero(flame)
+    cu_f, cv_f = float(fx.mean()), float(fy.mean())
+
+    # Şakakta saç yüzünden yalnız b_hi + 0.25h..0.40h (y=72..78) aralığında ~21 ten pikseli kalıyor
+    # (eski 0.45h–1.1h bandı ve 30 px eşiği bunu 'yan4' ile eliyordu)
+    skin = np.zeros((H, W), np.uint8)
+    skin[72:79, 120:123] = 1   # şakak şeridinde 7×3 = 21 piksel (≥ 15, < 30)
+    skin[85:190, 120:195] = 1  # yanak teni
+    skin[95:145, 80:125] = 1   # kulak teni (5 px aşağıda)
+
+    det = _detect_ear_behind_sideburn(
+        skin.astype(bool), flame, (0, 0, W, H), cu_f, cv_f, np.array([1.0, 0.0]), np.array([0.0, -1.0]), float(flame.sum())
+    )
+    assert det is not None
+    _, cv, _ = det
+    assert abs((cv - cv_f) - 5.0) < 4.0

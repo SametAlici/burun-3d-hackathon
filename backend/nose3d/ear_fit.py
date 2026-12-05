@@ -15,7 +15,8 @@ Yöntem:
     3. İhtiyatlı doğrulama: alan oranı [0.5, 2.0] dışındaysa veya merkez kayması > 25 mm ise görünüm atlanır.
     4. Konum + tekbiçimli olmayan boyut (non-uniform scale): profil üst ve alt kenarları güvenilirse
        yükseklik ölçeği (scale_h), arka kenardan genişlik ölçeği (scale_w) kestirilir; her ikisi
-       [0.85, 1.25] aralığına, |kayma| ≤ 15 mm sınırına sıkıştırılır.
+       [0.85, 1.25] aralığına, |kayma_y| ≤ 7 mm ve |kayma| ≤ 15 mm sınırına sıkıştırılır; ön görünümde
+       yukarı kaydırılmış kulak tepesi BG/HAIR üzerine taşıyorsa yukarı kayma azaltılır.
     5. Dışa açılma (protrusion): ön görünümde (ve uygun ±45° arka-yüzey siluet bilgisinde) kulak
        yüksekliğinde kafa/saç siluetinin dışına taşan, yüze/kafaya bağlı cilt piksellerinin yanal uzanımı
        izdüşen FLAME kulağıyla karşılaştırılır; kulak köşeleri kulak kökü ekseni (kafaya en yakın,
@@ -54,6 +55,7 @@ AREA_RATIO_MIN: float = 0.50       # Gerçek kulak alanı / izdüşen FLAME kula
 AREA_RATIO_MAX: float = 2.00       # Alan oranı üst sınırı (belirsiz eşleşmeleri ele)
 MAX_DETECT_SHIFT_MM: float = 25.0  # Görünüm başına kabul edilen azami merkez kayması (mm)
 MAX_APPLY_SHIFT_MM: float = 15.0   # 3B uygulamada öteleme büyüklüğü üst sınırı (mm)
+MAX_APPLY_SHIFT_Y_MM: float = 7.0  # Dikey (Y) öteleme üst sınırı (mm) — kulak yukarı/aşağı fırlamasın
 SCALE_MIN: float = 0.85            # Kulak ölçeği alt sınırı (yükseklik ve genişlik için)
 SCALE_MAX: float = 1.25            # Kulak ölçeği üst sınırı (yükseklik ve genişlik için)
 PROTRUSION_MIN_DEG: float = 0.0    # Dışa açılma açısı alt sınırı (derece)
@@ -69,6 +71,7 @@ _EAR_SIDES: tuple[tuple[str, str], ...] = (("left", "left_ear"), ("right", "righ
 def _empty_ear_info() -> dict[str, Any]:
     return {
         "ok": False,
+        "prof_ok": False,
         "shift_mm": [0.0, 0.0, 0.0],
         "shift_norm_mm": 0.0,
         "scale": 1.0,
@@ -909,11 +912,14 @@ def _detect_ear_behind_sideburn(
     if len(sx) < 50:
         _DIAG.append("yan3"); return None
     sa, sb = coords(sx.astype(np.float64), sy.astype(np.float64))
-    # Model kulağı gerçek kulaktan ±%35 h kaymış olabilir → bant, gerçek kulağın da üstünde kalsın (şakak hizası)
-    band = (sb > b_hi + 0.45 * h) & (sb < b_hi + 1.1 * h)
-    if band.sum() < 30:
+    # Şakakta saç olan kişilerde de yeterli ten pikseli bulabilmek için gevşetilmiş şakak bandı
+    band = (sb > b_hi + 0.20 * h) & (sb < b_hi + 0.90 * h)
+    if band.sum() < 15:
         _DIAG.append("yan4"); return None
     a_line = float(np.percentile(sa[band], 3))            # favori çizgisi (yüz teninin arka sınırı)
+    # Favori çizgisi kulağın arka kenarının önünde olmalı (dev ayrık leke / kel kafa yanlış eşleşmesini ele)
+    if a_line <= a_lo + 0.15 * w_f:
+        _DIAG.append("yan4b"); return None
     # Kulak satırları: teni favori çizgisinin belirgin arkasına uzanan satırlar (yanak bu satırlara katılmaz)
     rows = (sb > b_lo - 0.45 * h) & (sb < b_hi + 0.45 * h)
     post = rows & (sa < a_line - 0.12 * h)
@@ -1095,7 +1101,9 @@ def _fit_single_ear(
     scale_h = float(np.dot(np.asarray(scales_h, dtype=np.float64), w_arr) / w_sum)
     scale_w = float(np.dot(np.asarray(scales_w, dtype=np.float64), w_arr) / w_sum)
 
-    # Sıkıştırma: |shift| ≤ 15 mm, scale_h ve scale_w ∈ [0.85, 1.25]
+    # Sıkıştırma: |shift_y| ≤ 7 mm, |shift| ≤ 15 mm, scale_h ve scale_w ∈ [0.85, 1.25]
+    max_shift_y_m = MAX_APPLY_SHIFT_Y_MM / 1000.0
+    shift_3d[1] = float(np.clip(shift_3d[1], -max_shift_y_m, max_shift_y_m))
     max_shift_m = MAX_APPLY_SHIFT_MM / 1000.0
     shift_norm = float(np.linalg.norm(shift_3d))
     if shift_norm > max_shift_m and shift_norm > 1e-12:
@@ -1104,6 +1112,164 @@ def _fit_single_ear(
     scale_w = float(np.clip(scale_w, SCALE_MIN, SCALE_MAX))
 
     return shift_3d, scale_h, scale_w, used_views, True
+
+
+def _find_front_view(views: list[Any], cameras: dict[str, dict]) -> tuple[Any, dict] | None:
+    """Ön görünümü (önce slot=='front', yoksa kamerası doğrudan önden bakanı) bulur."""
+    for v in views:
+        slot = getattr(v, "slot", None)
+        if slot == "front" and slot in cameras:
+            if _parse_camera(cameras[slot]) is not None:
+                return v, cameras[slot]
+    best: tuple[float, Any, dict] | None = None
+    for v in views:
+        slot = getattr(v, "slot", None)
+        if not slot or slot not in cameras:
+            continue
+        parsed = _parse_camera(cameras[slot])
+        if parsed is None:
+            continue
+        R = parsed[0]
+        vd = -R[2, :]
+        vn = float(np.linalg.norm(vd))
+        if vn > 1e-8:
+            fz = float(vd[2] / vn)
+            if fz >= 0.95 and (best is None or fz > best[0]):
+                best = (fz, v, cameras[slot])
+    return (best[1], best[2]) if best is not None else None
+
+
+def _verify_front_ear_top(
+    verts: np.ndarray,
+    ear_idx: np.ndarray,
+    shift_m: np.ndarray,
+    scale_vec: np.ndarray,
+    views: list[Any],
+    cameras: dict[str, dict],
+    rot_deg: float = 0.0,
+) -> np.ndarray:
+    """Ön görünüm segmentasyonunda yukarı kaydırılmış kulak tepesini doğrular.
+
+    Yukarı kayma (shift_y > 0) sonrası kulak tepesi gerçek kulağın üstünde BG veya HAIR üzerine
+    düşüyorsa, düşmeyene (veya 0'a) kadar yukarı kaymayı kademeli olarak azaltır.
+    """
+    sy_orig = float(shift_m[1])
+    if sy_orig <= 1e-5:
+        return shift_m
+    front_pair = _find_front_view(views, cameras)
+    if front_pair is None:
+        return shift_m
+    front_view, cam_dict = front_pair
+    seg, _ = _get_view_seg_and_image(front_view)
+    if seg is None:
+        return shift_m
+    H, W = seg.shape[:2]
+    if H < 16 or W < 16:
+        return shift_m
+
+    ear_v = np.asarray(verts[ear_idx], dtype=np.float64)
+    if len(ear_v) < 3:
+        return shift_m
+    centroid = ear_v.mean(axis=0)
+    side_sign = 1.0 if float(centroid[0]) >= 0.0 else -1.0
+
+    # Ölçeklenmiş, x/z kaydırılmış ve (varsa) 1. aşama dışa açılma uygulanmış temel kulak köşeleri
+    base_xz = centroid[None, :] + (ear_v - centroid[None, :]) * scale_vec[None, :]
+    base_xz[:, 0] += float(shift_m[0])
+    base_xz[:, 2] += float(shift_m[2])
+    if abs(rot_deg) >= PROTRUSION_MIN_APPLY_DEG:
+        p_root_b = _ear_root_pivot(base_xz, np.arange(len(base_xz), dtype=np.int64))
+        base_xz = _rotate_ear_points(base_xz, p_root_b, side_sign, rot_deg)
+
+    # Ön görünüm 2B eksenleri: dışa doğru (d_out) ve yukarı (d_up)
+    uv_c = project_points(centroid[None, :], cam_dict)[0].astype(np.float64)
+    uv_lat = project_points(
+        (centroid + np.array([side_sign * 0.03, 0.0, 0.0], dtype=np.float64))[None, :], cam_dict
+    )[0].astype(np.float64)
+    d_out_raw = uv_lat - uv_c
+    n_out = float(np.linalg.norm(d_out_raw))
+    if n_out < 1e-6:
+        return shift_m
+    d_out = d_out_raw / n_out
+
+    uv_up_p = project_points(
+        (centroid + np.array([0.0, 0.03, 0.0], dtype=np.float64))[None, :], cam_dict
+    )[0].astype(np.float64)
+    d_up_raw = uv_up_p - uv_c
+    d_up_raw = d_up_raw - float(np.dot(d_up_raw, d_out)) * d_out
+    n_up = float(np.linalg.norm(d_up_raw))
+    if n_up < 1e-6:
+        d_up = np.array([-d_out[1], d_out[0]], dtype=np.float64)
+        if d_up[1] > 0.0:
+            d_up = -d_up
+    else:
+        d_up = d_up_raw / n_up
+
+    # Ön görünüm 2B izdüşümünde kulak tepesinin dış siluet köşelerini seç (perspektif etkisine duyarlı)
+    uv0 = project_points(base_xz, cam_dict).astype(np.float64)
+    rel0 = uv0 - uv_c[None, :]
+    s_up0 = rel0 @ d_up
+    s_out0 = rel0 @ d_out
+    h_2d = float(s_up0.max() - s_up0.min())
+    if h_2d < 4.0:
+        return shift_m
+    top_local = np.nonzero(s_up0 >= float(s_up0.max()) - 0.20 * h_2d)[0]
+    if len(top_local) < 5:
+        k_top = min(6, len(ear_v))
+        top_local = np.argsort(s_up0)[-k_top:]
+    if len(top_local) >= 4:
+        out_vals = s_out0[top_local]
+        outer = out_vals >= float(np.median(out_vals))
+        if int(outer.sum()) >= 3:
+            top_local = top_local[outer]
+
+    # Ön görünümde gerçek kulak teninin görünür olup olmadığını sına (saçla tamamen örtülü kulakta HAIR yanlış alarm vermesin)
+    def _ear_skin_frac(sy: float) -> float:
+        pts = base_xz.copy()
+        pts[:, 1] += sy
+        uv_e = project_points(pts, cam_dict).astype(np.float64)
+        ue = np.round(uv_e[:, 0]).astype(np.int32)
+        ve = np.round(uv_e[:, 1]).astype(np.int32)
+        in_e = (ue >= 0) & (ue < W) & (ve >= 0) & (ve < H)
+        if not np.any(in_e):
+            return 0.0
+        c_e = seg[ve[in_e], ue[in_e]]
+        return float(np.mean((c_e == FACE_SKIN) | (c_e == BODY_SKIN)))
+
+    has_front_ear_skin = max(_ear_skin_frac(0.0), _ear_skin_frac(0.5 * sy_orig)) >= 0.20
+    top_base = base_xz[top_local]
+
+    def _top_on_bg_or_hair(sy: float) -> bool:
+        pts = top_base.copy()
+        pts[:, 1] += sy
+        uv = project_points(pts, cam_dict).astype(np.float64)
+        ui = np.round(uv[:, 0]).astype(np.int32)
+        vi = np.round(uv[:, 1]).astype(np.int32)
+        in_b = (ui >= 0) & (ui < W) & (vi >= 0) & (vi < H)
+        bad = np.zeros(len(pts), dtype=bool)
+        bad[~in_b] = True
+        if np.any(in_b):
+            c = seg[vi[in_b], ui[in_b]]
+            is_bad = (c == BG) | ((c == HAIR) if has_front_ear_skin else False)
+            bad[in_b] = is_bad
+        return float(bad.mean()) >= 0.50
+
+    if not _top_on_bg_or_hair(sy_orig):
+        return shift_m
+
+    # Kulak tepesi BG/HAIR üzerine düşmeyene kadar (veya 0'a dek) yukarı kaymayı 0.5 mm adımlarla azalt
+    step_m = 0.0005
+    n_steps = max(1, int(math.ceil(sy_orig / step_m)))
+    sy_new = 0.0
+    for k in range(1, n_steps + 1):
+        cand = max(0.0, sy_orig - k * step_m)
+        if not _top_on_bg_or_hair(cand):
+            sy_new = cand
+            break
+    out = shift_m.copy()
+    out[1] = sy_new
+    _DIAG.append(f"front-y:{sy_orig * 1000.0:.1f}->{sy_new * 1000.0:.1f}mm")
+    return out
 
 
 def _ear_root_pivot(verts: np.ndarray, ear_idx: np.ndarray) -> np.ndarray:
@@ -1690,6 +1856,11 @@ def _fit_ears_raw(
                 scale_vec = np.array([scale_x, scale_h, scale_w], dtype=np.float64)
                 centroid = verts_f64[ear_idx].mean(axis=0)
                 if prof_ok:
+                    # Ön görünümde yukarı kaydırılmış kulak tepesinin BG/HAIR üstüne taşmadığını doğrula
+                    rot_for_check = rot_deg if (prot_ok and rot_deg >= PROTRUSION_MIN_APPLY_DEG) else 0.0
+                    shift_m = _verify_front_ear_top(
+                        verts_f64, ear_idx, shift_m, scale_vec, view_list, cameras, rot_deg=rot_for_check
+                    )
                     p_scaled = (
                         centroid[None, :]
                         + (verts_f64 - centroid[None, :]) * scale_vec[None, :]
@@ -1738,6 +1909,7 @@ def _fit_ears_raw(
                 scale_iso = math.sqrt(scale_h * scale_w)
                 info[side] = {
                     "ok": True,
+                    "prof_ok": bool(prof_ok),
                     "shift_mm": [round(float(x), 2) for x in shift_mm_vec],
                     "shift_norm_mm": round(shift_norm_mm, 2),
                     "scale": round(float(scale_iso), 4),
@@ -1759,7 +1931,7 @@ def _fit_ears_raw(
             if not d["ok"]:
                 return "ok=False"
             return (
-                f"ok=True kayma={d['shift_norm_mm']:.1f}mm {d['shift_mm']} "
+                f"ok=True prof_ok={d.get('prof_ok', False)} kayma={d['shift_norm_mm']:.1f}mm {d['shift_mm']} "
                 f"ölçek={d['scale']:.2f}(h={d['scale_h']:.2f},w={d['scale_w']:.2f}) "
                 f"açı={d['rotation_deg']:.1f}° ({d['used_views']})"
             )
@@ -1771,58 +1943,114 @@ def _fit_ears_raw(
         return verts, {"left": _empty_ear_info(), "right": _empty_ear_info()}
 
 
-EAR_MIRROR = True         # yalnız bir kulak bulunduysa kaymayı diğerine aynala
-EAR_SYM_MAX_DY_MM = 4.0   # iki kulağın dikey kayma farkı bunu aşmasın (gerçek kulaklar yaklaşık simetrik)
+EAR_MIRROR = True         # yalnız bir kulakta profil tespiti (prof_ok) varsa kayma ve ölçeği diğerine aynala
+EAR_SYM_MAX_DY_MM = 3.0   # iki kulağın dikey (Y) kayma farkı üst sınırı (mm)
+EAR_SYM_MAX_DZ_MM = 4.0   # iki kulağın ön-arka (Z) kayma farkı üst sınırı (mm)
 
 
 def _symmetrize_ears(verts_in: np.ndarray, verts_out: np.ndarray, faces: np.ndarray, masks: dict,
                      info: dict) -> tuple[np.ndarray, dict]:
-    """Bir kulak yukarıda/aşağıda kalmasın: dikey farkı sınırla; yalnız bir taraf bulunduysa kaymayı aynala."""
+    """Kulak simetrisi: kayma güvenilirliğinde yalnız prof_ok kullanılır (ok değil).
+
+    - Yalnız bir tarafta prof_ok varsa: (−x, y, z) kayması ve (scale_h, scale_w) diğer kulağa aynalanır.
+    - İki tarafta da prof_ok varsa: |dy| ≤ 3 mm ve |dz| ≤ 4 mm olacak biçimde orta noktaya çekilir.
+    - İki tarafta da prof_ok yoksa: hiçbir kayma/ölçek değişikliği yapılmaz.
+    """
     L, R = info.get("left", {}), info.get("right", {})
-    sL = np.array(L.get("shift_mm", [0, 0, 0]), float) if L.get("ok") else None
-    sR = np.array(R.get("shift_mm", [0, 0, 0]), float) if R.get("ok") else None
-    corr = {"left": np.zeros(3), "right": np.zeros(3)}
+    sL = np.array(L.get("shift_mm", [0.0, 0.0, 0.0]), float) if L.get("prof_ok") else None
+    sR = np.array(R.get("shift_mm", [0.0, 0.0, 0.0]), float) if R.get("prof_ok") else None
+    corr = {"left": np.zeros(3, dtype=np.float64), "right": np.zeros(3, dtype=np.float64)}
+    scale_mirror: dict[str, tuple[float, float] | None] = {"left": None, "right": None}
+
     if sL is not None and sR is not None:
-        dy = sL[1] - sR[1]
+        dy = float(sL[1] - sR[1])
         if abs(dy) > EAR_SYM_MAX_DY_MM:
-            ex = (abs(dy) - EAR_SYM_MAX_DY_MM) / 2.0 * np.sign(dy)
-            corr["left"][1] -= ex
-            corr["right"][1] += ex
+            ex_y = (abs(dy) - EAR_SYM_MAX_DY_MM) / 2.0 * float(np.sign(dy))
+            corr["left"][1] -= ex_y
+            corr["right"][1] += ex_y
+        dz = float(sL[2] - sR[2])
+        if abs(dz) > EAR_SYM_MAX_DZ_MM:
+            ex_z = (abs(dz) - EAR_SYM_MAX_DZ_MM) / 2.0 * float(np.sign(dz))
+            corr["left"][2] -= ex_z
+            corr["right"][2] += ex_z
     elif EAR_MIRROR and sL is not None and sR is None:
-        corr["right"] = np.array([-sL[0], sL[1], sL[2]])          # x aynalanır (FLAME: sol +x, sağ −x)
+        corr["right"] = np.array([-sL[0], sL[1], sL[2]], dtype=np.float64)  # x aynalanır (FLAME: sol +x, sağ −x)
+        sh_l = float(np.clip(float(L.get("scale_h", 1.0)), SCALE_MIN, SCALE_MAX))
+        sw_l = float(np.clip(float(L.get("scale_w", 1.0)), SCALE_MIN, SCALE_MAX))
+        scale_mirror["right"] = (sh_l, sw_l)
     elif EAR_MIRROR and sR is not None and sL is None:
-        corr["left"] = np.array([-sR[0], sR[1], sR[2]])
-    if not any(np.abs(c).max() > 1e-6 for c in corr.values()):
+        corr["left"] = np.array([-sR[0], sR[1], sR[2]], dtype=np.float64)
+        sh_r = float(np.clip(float(R.get("scale_h", 1.0)), SCALE_MIN, SCALE_MAX))
+        sw_r = float(np.clip(float(R.get("scale_w", 1.0)), SCALE_MIN, SCALE_MAX))
+        scale_mirror["left"] = (sh_r, sw_r)
+
+    def _side_has_change(side: str) -> bool:
+        if float(np.abs(corr[side]).max()) > 1e-6:
+            return True
+        sm = scale_mirror[side]
+        return sm is not None and (abs(sm[0] - 1.0) > 1e-4 or abs(sm[1] - 1.0) > 1e-4)
+
+    if not (_side_has_change("left") or _side_has_change("right")):
         return verts_out, info
+
     n = len(verts_in)
-    F = np.asarray(faces)
+    F = np.asarray(faces, dtype=np.int64)
     out = np.array(verts_out, np.float64, copy=True)
     for side, key in (("left", "left_ear"), ("right", "right_ear")):
+        if not _side_has_change(side) or key not in masks:
+            continue
         c = corr[side]
-        if np.abs(c).max() < 1e-6 or key not in masks:
+        sm = scale_mirror[side]
+        ear_idx = _clean_index_array(masks[key], n)
+        if len(ear_idx) == 0:
             continue
         ear = np.zeros(n, bool)
-        ear[np.asarray(masks[key])] = True
-        # 3 halka yumuşak geçiş (kulak kökünde çatlak olmasın), yüz/göz/burun/dudak sabit
-        w = ear.astype(float)
+        ear[ear_idx] = True
+        # 3 halka yumuşak geçiş (kulak kökünde çatlak olmasın), yüz/göz/burun/dudak/karşı kulak sabit
+        w = ear.astype(np.float64)
         cur = ear.copy()
-        for ring in range(1, 4):
-            touch = cur[F].any(1)
-            nxt = np.zeros(n, bool)
-            nxt[F[touch].ravel()] = True
-            nxt &= ~cur
-            t = 1.0 - ring / 4.0
-            w[nxt] = t * t * (3 - 2 * t)
-            cur |= nxt
-        for k in ("face", "nose", "lips", "left_eyeball", "right_eyeball", "eye_region"):
+        if F.ndim == 2 and F.shape[1] == 3 and len(F) > 0:
+            for ring in range(1, 4):
+                touch = cur[F].any(1)
+                nxt = np.zeros(n, bool)
+                nxt[F[touch].ravel()] = True
+                nxt &= ~cur
+                t = 1.0 - ring / 4.0
+                w[nxt] = t * t * (3.0 - 2.0 * t)
+                cur |= nxt
+        other_key = "right_ear" if key == "left_ear" else "left_ear"
+        for k in ("face", "nose", "lips", "left_eyeball", "right_eyeball", "eye_region", other_key):
             if k in masks:
-                w[np.asarray(masks[k])] = 0.0
+                p_idx = _clean_index_array(masks[k], n)
+                if len(p_idx) > 0:
+                    w[p_idx] = 0.0
         w[ear] = 1.0
-        out += (c / 1000.0)[None, :] * w[:, None]
+
+        shift_m = c / 1000.0
+        if sm is not None and (abs(sm[0] - 1.0) > 1e-4 or abs(sm[1] - 1.0) > 1e-4):
+            sh, sw = sm
+            sx = math.sqrt(sh * sw)
+            scale_vec = np.array([sx, sh, sw], dtype=np.float64)
+            c_ear = out[ear_idx].mean(axis=0)
+            p_tgt = c_ear[None, :] + (out - c_ear[None, :]) * scale_vec[None, :] + shift_m[None, :]
+            out += (p_tgt - out) * w[:, None]
+        else:
+            out += shift_m[None, :] * w[:, None]
+
         d = info.setdefault(side, {})
         d["sym_correction_mm"] = [round(float(x), 2) for x in c]
-        if not d.get("ok"):
+        if sm is not None:
+            sh, sw = sm
             d["mirrored_from_other_side"] = True
+            d["shift_mm"] = [round(float(x), 2) for x in c]
+            d["shift_norm_mm"] = round(float(np.linalg.norm(c)), 2)
+            d["scale_h"] = round(float(sh), 4)
+            d["scale_w"] = round(float(sw), 4)
+            d["scale"] = round(float(math.sqrt(sh * sw)), 4)
+        else:
+            cur_shift = np.array(d.get("shift_mm", [0.0, 0.0, 0.0]), dtype=np.float64) + c
+            d["shift_mm"] = [round(float(x), 2) for x in cur_shift]
+            d["shift_norm_mm"] = round(float(np.linalg.norm(cur_shift)), 2)
     return out.astype(np.asarray(verts_out).dtype), info
 
 

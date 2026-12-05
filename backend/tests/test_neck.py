@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -22,7 +23,9 @@ from nose3d.neck import (  # noqa: E402
     BLEND_SPAN_M,
     BLEND_START_M,
     MAX_FLARE_RATIO,
+    SUBMENTAL_MAX_PULL_M,
     taper_neck,
+    trim_submental_from_profiles,
 )
 
 # MediaPipe segmentasyon sınıfları (torch bağımlılığı olmadan doğrudan sabitlerle uyumlu)
@@ -35,7 +38,7 @@ CLOTHES = 4
 _C_FLIP = np.diag([1.0, -1.0, -1.0])
 
 
-def _make_cam(yaw_deg: float = 0.0, w: int = 600, h: int = 800, tz: float = 0.55) -> dict:
+def _make_cam(yaw_deg: float = 0.0, w: int = 600, h: int = 800, tz: float = 0.55, ty: float = 0.14) -> dict:
     """fit_fast kamera konvansiyonunda deterministik iğne-deliği kamera sözlüğü."""
     th = math.radians(-yaw_deg)
     Ry = np.array(
@@ -48,7 +51,7 @@ def _make_cam(yaw_deg: float = 0.0, w: int = 600, h: int = 800, tz: float = 0.55
     )
     return {
         "R": (_C_FLIP @ Ry).tolist(),
-        "t": [0.0, 0.14, tz],
+        "t": [0.0, ty, tz],
         "f": 0.9 * max(w, h),
         "cx": w / 2.0,
         "cy": h / 2.0,
@@ -201,12 +204,13 @@ def test_flared_cylinder_clamped_upper_unchanged_y_preserved():
     for key in ("face", "lips", "left_ear", "right_ear", "scalp"):
         assert np.array_equal(new_v[masks[key]], verts[masks[key]]), f"{key} hareket etti"
 
-    # Üst boyun halkaları (çeneden ≤ 3.0 cm aşağı) birebir sabit kalmalı
+    # Üst boyun halkaları (çeneden ≤ 1.5 cm aşağı) birebir sabit kalmalı
+    assert abs(BLEND_START_M - 0.015) < 1e-9
     for m in ring_meta:
         if m["tag"] == "neck" and m["depth"] <= BLEND_START_M + 1e-6:
             assert np.allclose(new_v[m["idx"]], verts[m["idx"]], atol=1e-7), f"Üst halka {m['depth']} değişti"
 
-    # Smoothstep geçiş bölgesi (3.0–4.5 cm arası): ne tam kısıtlı ne tamamen değişmemiş (yumuşak geçiş)
+    # Smoothstep geçiş bölgesi (1.5–3.0 cm arası): yumuşak geçiş bandında en az 1 halka olmalı
     trans_rings = [
         m for m in ring_meta
         if m["tag"] == "neck" and (BLEND_START_M + 0.002) < m["depth"] < (BLEND_START_M + BLEND_SPAN_M - 0.002)
@@ -218,7 +222,7 @@ def test_flared_cylinder_clamped_upper_unchanged_y_preserved():
         if r_old > MAX_FLARE_RATIO * r_ref + 1e-4:
             assert MAX_FLARE_RATIO * r_ref < r_new < r_old
 
-    # Alt halkalar (≥ 4.5 cm aşağı, en alttaki boundary dahil): yarıçap ≤ 1.05× referans
+    # Alt halkalar (≥ 3.0 cm aşağı, en alttaki boundary dahil): yarıçap ≤ 1.05× referans
     lower_rings = [
         m for m in ring_meta
         if m["tag"] == "neck" and m["depth"] >= BLEND_START_M + BLEND_SPAN_M - 1e-6
@@ -345,7 +349,7 @@ def test_front_view_seg_narrower_neck_uses_min_radius():
     assert rx_after < rx_geom - 0.005
     assert abs(rz_after - MAX_FLARE_RATIO * rz_geom) < 0.002
 
-    # Üst halkalar (≤ 3 cm) hâlâ değişmemiş olmalı
+    # Üst halkalar (≤ 1.5 cm) hâlâ değişmemiş olmalı
     for m in ring_meta:
         if m["tag"] == "neck" and m["depth"] <= BLEND_START_M + 1e-6:
             assert np.allclose(new_v[m["idx"]], verts[m["idx"]], atol=1e-7)
@@ -485,4 +489,292 @@ def test_jittered_irregular_rings_and_lowres_seg():
     assert len(deep) > 0
     assert float(np.abs(new_v[deep, 0]).max()) <= MAX_FLARE_RATIO * rx_real + 0.003
     assert float(np.abs(new_v[deep, 2]).max()) <= MAX_FLARE_RATIO * rz_ref + 0.003
+
+
+def test_front_view_seg_accepts_clothes_collar_sides():
+    """Ön görünümde boyun yanlarında CLOTHES (yaka/kıyafet) komşuluğu kabul edilip used_photo=True olur."""
+    chin_y = -0.10
+    rx_geom, rz_geom = 0.062, 0.062
+    rx_real = 0.048
+    verts, faces, masks, ring_meta = _make_flared_cylinder_mesh(
+        chin_y=chin_y, rx_ref=rx_geom, rz_ref=rz_geom, rx_bot=0.115, rz_bot=0.115
+    )
+
+    w, h = 600, 800
+    cam = _make_cam(yaw_deg=0.0, w=w, h=h)
+    seg_clothes = _render_front_neck_seg(cam, w, h, chin_y, rx_photo=rx_real, side_cls=CLOTHES)
+    view = SimpleNamespace(slot="front", seg=seg_clothes, image=np.zeros((h, w, 3), dtype=np.uint8), yaw=0.0)
+
+    new_v, info = taper_neck(verts, faces, masks, views=[view], cameras={"front": cam}, log=None)
+
+    assert info["applied"] is True
+    assert info["used_photo"] is True
+    assert info["measured_rx_mm"] is not None
+    assert abs(info["measured_rx_mm"] - rx_real * 1000.0) < 2.0
+    assert np.array_equal(new_v[:, 1], verts[:, 1])
+
+    # Alt halka ölçülen dar boyna çekilmiş olmalı
+    bot = ring_meta[-1]["idx"]
+    assert float(np.abs(new_v[bot, 0]).max()) <= MAX_FLARE_RATIO * rx_real + 0.002
+
+
+def _make_head_neck_submental_mesh(
+    chin_y: float = -0.10,
+    bulge_m: float = 0.006,
+    n_seg: int = 48,
+    dtype=np.float32,
+):
+    """Gerçek (gıdısız) ve çene altı gıdılı sentetik kafa+boyun mesh çifti üretir.
+
+    - Üst kafa/yüz (chin_y ve üstü) çene ucu z ≈ +0.082 m'ye uzanır.
+    - Gerçek boyun ön sınırı z ≈ +0.046 m'dedir (çene ucundan ~36 mm geride).
+    - Gıdılı modelde çene altındaki ön boyun köşeleri (-y aşağı, +z ileri) yönünde ``bulge_m``
+      kadar dışarı şişirilmiştir.
+    """
+    angles = np.linspace(0.0, 2.0 * math.pi, n_seg, endpoint=False)
+    cos_a = np.cos(angles)
+    sin_a = np.sin(angles)
+
+    # Halka tanımları: (y, rx, rz, cz, tag)
+    ring_specs = [
+        (chin_y + 0.110, 0.072, 0.082, 0.000, "scalp"),
+        (chin_y + 0.070, 0.074, 0.086, 0.004, "face_ear"),
+        (chin_y + 0.042, 0.068, 0.084, 0.006, "nose"),
+        (chin_y + 0.022, 0.064, 0.080, 0.005, "lips"),
+        (chin_y + 0.000, 0.060, 0.077, 0.005, "chin"),  # çene ucu z = 0.005 + 0.077 = +0.082 m
+    ]
+    # Çene altı (submental) geçiş halkaları: çene altından boğaza doğru eğik raf (y ve z birlikte daralır)
+    # Ardından düz silindirik gerçek boğaz (cz=-0.004, rz=0.050 -> ön z=+0.046)
+    submental_steps = [
+        (chin_y - 0.002, 0.058, 0.070, 0.003, "neck"),  # ön z = +0.073
+        (chin_y - 0.004, 0.056, 0.063, 0.001, "neck"),  # ön z = +0.064
+        (chin_y - 0.006, 0.054, 0.056, -0.001, "neck"), # ön z = +0.055
+        (chin_y - 0.008, 0.052, 0.052, -0.003, "neck"), # ön z = +0.049
+    ]
+    ring_specs.extend(submental_steps)
+    neck_depths = [0.012 + 0.004 * k for k in range(23)]
+    for d in neck_depths:
+        ring_specs.append((chin_y - d, 0.050, 0.050, -0.004, "neck"))
+
+    verts_list: list[np.ndarray] = []
+    ring_idx: list[np.ndarray] = []
+    ring_tags: list[str] = []
+    for y_v, rx, rz, cz, tag in ring_specs:
+        start = len(verts_list) * n_seg
+        ring = np.stack([rx * cos_a, np.full(n_seg, y_v), cz + rz * sin_a], axis=1)
+        verts_list.append(ring)
+        ring_idx.append(np.arange(start, start + n_seg, dtype=np.int64))
+        ring_tags.append(tag)
+
+    verts_real = np.concatenate(verts_list, axis=0).astype(np.float64)
+
+    faces_list: list[list[int]] = []
+    for r in range(len(ring_specs) - 1):
+        b0 = r * n_seg
+        b1 = (r + 1) * n_seg
+        for k in range(n_seg):
+            kn = (k + 1) % n_seg
+            faces_list.append([b0 + k, b0 + kn, b1 + k])
+            faces_list.append([b0 + kn, b1 + kn, b1 + k])
+    faces = np.asarray(faces_list, dtype=np.int64)
+
+    # FLAME benzeri maskeler
+    scalp_idx = ring_idx[0]
+    ear_ring = ring_idx[1]
+    left_ear_idx = ear_ring[verts_real[ear_ring, 0] > 0.055]
+    right_ear_idx = ear_ring[verts_real[ear_ring, 0] < -0.055]
+    nose_idx = ring_idx[2][verts_real[ring_idx[2], 2] > 0.045]
+    lips_idx = ring_idx[3][verts_real[ring_idx[3], 2] > 0.040]
+    face_idx = np.unique(
+        np.concatenate(
+            [
+                ring_idx[1][verts_real[ring_idx[1], 2] >= 0.0],
+                ring_idx[2],
+                ring_idx[3],
+                ring_idx[4],
+            ]
+        )
+    )
+    neck_idx = np.concatenate(ring_idx[5:-1])
+    boundary_idx = ring_idx[-1]
+
+    masks = {
+        "scalp": scalp_idx,
+        "left_ear": left_ear_idx,
+        "right_ear": right_ear_idx,
+        "nose": nose_idx,
+        "lips": lips_idx,
+        "face": face_idx,
+        "neck": neck_idx,
+        "boundary": boundary_idx,
+    }
+
+    # Çene ucu köşe indeksi (chin halkasının en öndeki noktası)
+    chin_ring = ring_idx[4]
+    chin_tip_idx = int(chin_ring[int(np.argmax(verts_real[chin_ring, 2]))])
+
+    # Gıdı (submental bulge): üst ön boyunda (-y aşağı, +z ileri) 45° yönde düzgün şişkinlik ekle
+    verts_bulge = verts_real.copy()
+    sub_center_y = chin_y - 0.022
+    dy_s = (verts_real[neck_idx, 1] - sub_center_y) / 0.016
+    front_w = np.clip((verts_real[neck_idx, 2] - 0.010) / 0.036, 0.0, 1.0)
+    gauss_y = np.exp(-0.5 * dy_s * dy_s)
+    # Üst sınıra yumuşak iniş (y > chin_y - 0.003 sıfır, y < chin_y - 0.055 sıfır)
+    band_w = np.where((verts_real[neck_idx, 1] <= chin_y - 0.003) & (verts_real[neck_idx, 1] >= chin_y - 0.055), 1.0, 0.0)
+    w_bulge = gauss_y * (front_w ** 2) * band_w
+    inv_s2 = 1.0 / math.sqrt(2.0)
+    verts_bulge[neck_idx, 1] -= bulge_m * inv_s2 * w_bulge
+    verts_bulge[neck_idx, 2] += bulge_m * inv_s2 * w_bulge
+
+    bulge_core_idx = neck_idx[w_bulge > 0.7]
+    meta = {
+        "chin_tip_idx": chin_tip_idx,
+        "bulge_core_idx": bulge_core_idx,
+        "neck_idx": neck_idx,
+    }
+    return verts_real.astype(dtype), verts_bulge.astype(dtype), faces, masks, meta
+
+
+def _render_profile_seg_from_mesh(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    masks: dict[str, np.ndarray],
+    cam: dict,
+    w: int = 600,
+    h: int = 800,
+    bg_cls: int = BG,
+) -> np.ndarray:
+    """Verilen 3B mesh'i profil kamerasından 2B segmentasyon maskesine (FACE_SKIN/BODY_SKIN) rasterize eder."""
+    seg = np.full((h, w), bg_cls, dtype=np.uint8)
+    uv = _project_np(verts.astype(np.float64), cam)
+    pts_i = np.rint(uv).astype(np.int32)
+
+    is_neck = np.zeros(len(verts), dtype=bool)
+    is_neck[masks["neck"]] = True
+    is_neck[masks["boundary"]] = True
+
+    # Önce boyun (BODY_SKIN), sonra baş/yüz (FACE_SKIN) üçgenlerini doldur
+    for f in faces:
+        tri = pts_i[f]
+        cls = BODY_SKIN if np.all(is_neck[f]) else FACE_SKIN
+        cv2.fillConvexPoly(seg, tri, int(cls))
+    return seg
+
+
+def test_submental_bulge_trimmed_to_profile_skin_chin_and_face_unchanged():
+    """6 mm çene altı gıdısı profil siluetine çekilir: over_px ≈ 0, çene ucu ve yüz değişmez."""
+    verts_real, verts_bulge, faces, masks, meta = _make_head_neck_submental_mesh(bulge_m=0.006, dtype=np.float32)
+    verts_orig = verts_bulge.copy()
+
+    w, h = 600, 800
+    cam_r = _make_cam(yaw_deg=90.0, w=w, h=h, tz=0.50, ty=-0.05)
+    cam_l = _make_cam(yaw_deg=-90.0, w=w, h=h, tz=0.50, ty=-0.05)
+    seg_r = _render_profile_seg_from_mesh(verts_real, faces, masks, cam_r, w=w, h=h, bg_cls=BG)
+    seg_l = _render_profile_seg_from_mesh(verts_real, faces, masks, cam_l, w=w, h=h, bg_cls=BG)
+
+    views = [
+        SimpleNamespace(slot="right90", seg=seg_r, image=np.zeros((h, w, 3), dtype=np.uint8), yaw=90.0),
+        SimpleNamespace(slot="left90", seg=seg_l, image=np.zeros((h, w, 3), dtype=np.uint8), yaw=-90.0),
+    ]
+    cameras = {"right90": cam_r, "left90": cam_l}
+
+    # 1) Doğrudan trim_submental_from_profiles çağrısı
+    trimmed, info = trim_submental_from_profiles(verts_bulge, faces, masks, views, cameras, log=None)
+
+    assert np.array_equal(verts_bulge, verts_orig)
+    assert trimmed.dtype == np.float32
+    assert trimmed.shape == verts_bulge.shape
+    assert info["submental_applied"] is True
+    assert 4.0 <= info["max_pull_mm"] <= 10.0
+
+    for slot in ("right90", "left90"):
+        assert slot in info["over_px"]
+        assert info["over_px"][slot]["before"] >= 6.0
+        assert info["over_px"][slot]["after"] <= 1.0
+
+    # Gıdı çekirdeği artık her iki profilde de cilt (BODY_SKIN/FACE_SKIN) içine izdüşmeli
+    core = meta["bulge_core_idx"]
+    for cam, seg in ((cam_r, seg_r), (cam_l, seg_l)):
+        skin = (seg == BODY_SKIN) | (seg == FACE_SKIN)
+        dt = cv2.distanceTransform((~skin).astype(np.uint8), cv2.DIST_L2, 5)
+        uv_after = _project_np(trimmed[core].astype(np.float64), cam)
+        ui = np.clip(np.rint(uv_after[:, 0]).astype(int), 0, w - 1)
+        vi = np.clip(np.rint(uv_after[:, 1]).astype(int), 0, h - 1)
+        assert float(dt[vi, ui].max()) <= 1.0
+
+    # Çene ucu ve korunan yüz/dudak/burun/kulak/saç bölgeleri birebir sabit kalmalı
+    assert np.array_equal(trimmed[meta["chin_tip_idx"]], verts_bulge[meta["chin_tip_idx"]])
+    for key in ("face", "lips", "nose", "left_ear", "right_ear", "scalp"):
+        assert np.array_equal(trimmed[masks[key]], verts_bulge[masks[key]]), f"{key} hareket etti"
+
+    # Yalnız (+y yukarı, -z geri) yönünde çekme uygulanmış olmalı (x simetrisi korunur)
+    disp = trimmed.astype(np.float64) - verts_bulge.astype(np.float64)
+    assert float(np.abs(disp[:, 0]).max()) < 1e-6
+    assert float(disp[:, 1].min()) >= -1e-6
+    assert float(disp[:, 1].max()) >= 0.002
+    assert float(disp[:, 2].max()) <= 1e-6
+    assert float(disp[:, 2].min()) <= -0.003
+
+    # 2) taper_neck üzerinden entegre çağrı (boru hattı değişikliği gerekmeden çalışır)
+    tapered, t_info = taper_neck(verts_bulge, faces, masks, views=views, cameras=cameras, log=None)
+    assert t_info["applied"] is True
+    assert t_info["submental_applied"] is True
+    assert 4.0 <= t_info["max_pull_mm"] <= 10.0
+    assert t_info["over_px"]["right90"]["after"] <= 1.0
+    assert t_info["over_px"]["left90"]["after"] <= 1.0
+    assert np.array_equal(tapered[meta["chin_tip_idx"]], verts_bulge[meta["chin_tip_idx"]])
+    assert np.array_equal(tapered[masks["face"]], verts_bulge[masks["face"]])
+
+
+def test_submental_trims_non_skin_classes_and_caps_at_10mm():
+    """CLOTHES/HAIR dışına taşan gıdı da kırpılır; 18 mm taşma en fazla 10 mm ile sınırlanır."""
+    verts_real, verts_big, faces, masks, meta = _make_head_neck_submental_mesh(bulge_m=0.018, dtype=np.float32)
+
+    w, h = 600, 800
+    cam_r = _make_cam(yaw_deg=90.0, w=w, h=h, tz=0.50, ty=-0.05)
+    # Arka plan yerine CLOTHES (kıyafet/yaka) sınıfıyla doldur: cilt dışı sayılmalı
+    seg_clothes = _render_profile_seg_from_mesh(verts_real, faces, masks, cam_r, w=w, h=h, bg_cls=CLOTHES)
+    view_r = SimpleNamespace(slot="right90", seg=seg_clothes, yaw=90.0)
+
+    trimmed, info = trim_submental_from_profiles(verts_big, faces, masks, [view_r], {"right90": cam_r}, log=None)
+
+    assert info["submental_applied"] is True
+    assert info["max_pull_mm"] <= 10.0 + 1e-2
+    disp_norm = np.linalg.norm(trimmed.astype(np.float64) - verts_big.astype(np.float64), axis=1)
+    assert float(disp_norm.max()) <= SUBMENTAL_MAX_PULL_M + 1e-5
+    assert info["over_px"]["right90"]["after"] < info["over_px"]["right90"]["before"] - 10.0
+    assert np.array_equal(trimmed[masks["face"]], verts_big[masks["face"]])
+
+
+def test_submental_clean_profile_no_op_and_invalid_inputs_safe():
+    """Gıdısız temiz profilde köşeler oynamaz; bozuk girdilerde istisna fırlatılmaz."""
+    verts_real, _, faces, masks, _ = _make_head_neck_submental_mesh(bulge_m=0.0, dtype=np.float32)
+
+    w, h = 600, 800
+    cam_r = _make_cam(yaw_deg=90.0, w=w, h=h, tz=0.50, ty=-0.05)
+    seg_r = _render_profile_seg_from_mesh(verts_real, faces, masks, cam_r, w=w, h=h, bg_cls=BG)
+    view_r = SimpleNamespace(slot="right90", seg=seg_r, yaw=90.0)
+
+    out, info = trim_submental_from_profiles(verts_real, faces, masks, [view_r], {"right90": cam_r}, log=None)
+    assert info["submental_applied"] is False
+    assert info["max_pull_mm"] == 0.0
+    assert np.array_equal(out, verts_real)
+
+    def bad_log(_msg):
+        raise RuntimeError("log arızası")
+
+    for v_c, f_c, m_c, vw_c, cm_c in (
+        (None, faces, masks, [view_r], {"right90": cam_r}),
+        (np.full_like(verts_real, np.nan), faces, masks, [view_r], {"right90": cam_r}),
+        (verts_real, None, {}, [view_r], {"right90": cam_r}),
+        (verts_real, faces, masks, [SimpleNamespace(slot="right90", seg="bozuk")], {"right90": {"R": "x"}}),
+    ):
+        res, inf = trim_submental_from_profiles(v_c, f_c, m_c, vw_c, cm_c, log=bad_log)
+        assert inf["submental_applied"] is False
+        assert inf["max_pull_mm"] == 0.0
+        if v_c is None:
+            assert res is None
+        else:
+            assert res.shape == v_c.shape
+
 
