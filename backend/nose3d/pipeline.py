@@ -368,7 +368,18 @@ class Engine:
                 timings["segment"] = time.time() - t
                 # tam modda her zaman (profil yoksa da burun/göz kapağı ince ayarı landmark'larla yapılır)
                 t = time.time()
+                fit_in = fit
                 ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks)
+                # Sigorta: bir profil fotoğrafı kötü oturduysa (uzun sakal/saç profil çizgisini bozar, yanlış kamera
+                # ölçeği burnu çökertir) o profili at ve ince ayarı onsuz tekrarla
+                bad = [k for k, e in (ref.profile_err_px or {}).items()
+                       if e is not None and np.isfinite(e) and e > config.PROFILE_MAX_ERR_PX]
+                if bad:
+                    for k in bad:
+                        warnings.append(f"{SLOT_TR.get(k, k)}: Profil çizgisi yüzle uyuşmadı (sakal/saç örtüyor "
+                                        f"olabilir); bu profil kullanılmadı.")
+                    profile_views = [pv for pv in profile_views if pv.slot not in bad]
+                    ref = refine_with_profiles(fit_in, fit_views, profile_views, self.flame, self.emb, self.masks)
                 fit = ref.fit
                 profile_err = ref.profile_err_px
                 mode_used = "full"
