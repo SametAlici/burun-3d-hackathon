@@ -1,0 +1,44 @@
+# Fotoğraftan 3D Burun Simülasyonu
+
+Üç telefon fotoğrafından (ön, sağ ~45°, sol ~45°) kişiye özgü, dokulu bir 3D kafa üretir; burnu 12 araçla
+milimetre/derece cinsinden düzenler ve öncesi/sonrasını 6 standart görünümde karşılaştırır.
+Marmara Bölgesi Yapay Zekâ Hackathonu, 5–6 Aralık 2026.
+
+> Tıbbi tanı veya cerrahi sonuç garantisi değildir; görselleştirme aracıdır.
+
+## Mimari
+
+- `backend/` — Python + PyTorch + nvdiffrast + MediaPipe + FastAPI (GPU makinesi, WSL2)
+- `frontend/` — React + Vite + Three.js; burun araçları tarayıcıda anlık çalışır
+- `assets/regions/` — 12 burun aracının FLAME vertex bölgeleri
+- Ayrıntı: [CLAUDE.md](CLAUDE.md)
+
+## Kurulum
+
+Donanım: NVIDIA GPU (geliştirme: RTX 5060 Laptop 8 GB, Windows 11 + WSL2 Ubuntu 22.04).
+
+```bash
+bash setup/wsl_setup.sh          # CUDA 12.8, PyTorch cu128, nvdiffrast, bağımlılıklar
+python setup/check_gpu.py        # ortam doğrulaması
+```
+
+FLAME dosyaları lisans gereği repoda yoktur: https://flame.is.tue.mpg.de/ adresinden indirip `backend/assets/flame/` içine koyun.
+
+## Kullanılan modeller ve lisanslar
+
+| Bileşen | Kullanım | Lisans |
+| --- | --- | --- |
+| [FLAME 2023 Open](https://flame.is.tue.mpg.de/) | Kafa şablonu, sabit topoloji | CC-BY-4.0 |
+| FLAME texture/UV, vertex maskeleri, MediaPipe embedding | UV, burun bölgesi, landmark eşlemesi | FLAME lisansı (araştırma) |
+| [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker) | 478 yüz noktası, poz | Apache 2.0 |
+| [face-parsing (SegFormer)](https://huggingface.co/jonathandinu/face-parsing) | Yüz/ten maskesi | Ticari olmayan araştırma ⚠️ |
+| [MICA](https://github.com/Zielon/MICA) | Metrik şekil başlangıcı | Ticari olmayan araştırma ⚠️ |
+| [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | Türevlenebilir render | NVIDIA Source Code License (ticari olmayan) ⚠️ |
+| [PyTorch](https://pytorch.org/) | Optimizasyon | BSD |
+| [Three.js](https://threejs.org/) | 3D görüntüleme | MIT |
+
+⚠️ = ticari kullanıma izin vermeyen bileşen.
+
+## Gizlilik
+
+Yüz fotoğrafları yalnızca GPU sunucusunda geçici iş klasöründe işlenir, iş bitince silinir, hiçbir üçüncü tarafa gönderilmez ve repoya eklenmez.

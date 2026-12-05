@@ -1,0 +1,39 @@
+# Lisans gereği paylaşılamayan model dosyaları
+backend/assets/flame/
+backend/assets/weights/
+*.pkl
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.task
+*.safetensors
+
+# Kişisel veri: yüz fotoğrafları, videolar, iş çıktıları
+samples/
+jobs/
+out/
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.mp4
+*.mov
+!frontend/public/**/*.png
+!docs/img/*.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Ortam / sırlar
+.env
+.env.*
+.claude/settings.local.json
+.DS_Store
