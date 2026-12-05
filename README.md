@@ -38,7 +38,7 @@ FLAME dosyaları lisans gereği repoda yoktur: https://flame.is.tue.mpg.de/ adre
 | [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | Türevlenebilir render | NVIDIA Source Code License (ticari olmayan) ⚠️ |
 | [PyTorch](https://pytorch.org/) | Optimizasyon | BSD |
 | [Three.js](https://threejs.org/) | 3D görüntüleme | MIT |
-| [David başı, SMK Open (KAS2232)](https://open.smk.dk/artwork/image/KAS2232) | Anasayfadaki etkileşimli heykel; yüzey ve tel kafes için sadeleştirilmiş müze taraması (hasta verisi değildir) | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/); kaynak ve dönüşümler `frontend/public/models/SOURCE.md` içinde |
+| [David başı, SMK Open (KAS2232)](https://open.smk.dk/artwork/image/KAS2232) | Anasayfadaki etkileşimli heykel ve 12 burun aracıyla düzenlenebilen stüdyo demosu; sadeleştirilmiş müze taraması (hasta verisi değildir) | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/); kaynak ve dönüşümler `frontend/public/models/SOURCE.md` içinde |
 | [Lee Perry-Smith / Infinite-Realities kafa taraması](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith) | Önceki anasayfadan korunan örnek model; güncel anasayfada kullanılmıyor | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); kaynak ve lisans `frontend/public/models/` içinde |
 
 ⚠️ = ticari kullanıma izin vermeyen bileşen.
