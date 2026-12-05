@@ -99,3 +99,11 @@ def files(job_id: str, name: str):
     if not p.exists():
         raise HTTPException(404)
     return FileResponse(p, media_type=FILES[name])
+
+
+# Arayüz (frontend'in derlenmiş hali, Mac'te `npm run build:backend` ile üretilir). API rotalarından SONRA bağlanır.
+_STATIC = Path(__file__).resolve().parent / "static"
+if (_STATIC / "index.html").exists():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=_STATIC, html=True), name="ui")

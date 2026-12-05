@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body { @apply bg-mist text-ink font-sans antialiased; }
+
+.label { @apply font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500; }
+.card { @apply bg-white border border-line rounded-card; }
+.pill { @apply font-mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-line text-slate-600; }
+
+/* Kalın teal kaydırıcı (sunumdaki gibi) */
+input[type="range"].slider { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; }
+input[type="range"].slider::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, #3b7a86 var(--fill, 50%), #d7dfe4 var(--fill, 50%)); }
+input[type="range"].slider::-moz-range-track { height: 6px; border-radius: 999px; background: #d7dfe4; }
+input[type="range"].slider::-moz-range-progress { height: 6px; border-radius: 999px; background: #3b7a86; }
+input[type="range"].slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #16313a; border: 3px solid #3b7a86; box-shadow: 0 0 0 3px #fff; }
+input[type="range"].slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #16313a; border: 3px solid #3b7a86; }

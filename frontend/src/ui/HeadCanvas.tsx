@@ -1,0 +1,113 @@
+// Tek bir 3D görünüm. Birden fazla HeadCanvas aynı CamState'i paylaşarak kilitli kamerayla döner.
+import { OrbitControls } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useRef, type MutableRefObject } from "react";
+import * as THREE from "three";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { FOV, lerpPose, type CamPose } from "../lib/views";
+
+export interface CamState {
+  pose: CamPose;
+  anim: { from: CamPose; to: CamPose; start: number; dur: number } | null;
+  owner: string | null; // şu an sürükleyen görünüm
+}
+
+export function newCamState(pose: CamPose): CamState {
+  return { pose: { pos: pose.pos.clone(), target: pose.target.clone() }, anim: null, owner: null };
+}
+
+export function animateTo(cam: CamState, to: CamPose, dur = 900) {
+  cam.anim = {
+    from: { pos: cam.pose.pos.clone(), target: cam.pose.target.clone() },
+    to: { pos: to.pos.clone(), target: to.target.clone() },
+    start: performance.now(),
+    dur,
+  };
+}
+
+function CamSync({ cam, id }: { cam: MutableRefObject<CamState>; id: string }) {
+  const { camera, size } = useThree();
+  const controls = useRef<OrbitControlsImpl>(null);
+  const key = useRef<THREE.DirectionalLight>(null);
+  useFrame(() => {
+    // Dar (dikey) tuvalde yüz kesilmesin: yatay görüş en az 0.8 en-boy oranına denk gelsin
+    const pc = camera as THREE.PerspectiveCamera;
+    const zoom = Math.min(1, size.width / size.height / 0.8);
+    if (Math.abs(pc.zoom - zoom) > 1e-3) { pc.zoom = zoom; pc.updateProjectionMatrix(); }
+    const c = cam.current;
+    if (c.anim) {
+      const t = (performance.now() - c.anim.start) / c.anim.dur;
+      lerpPose(c.anim.from, c.anim.to, Math.min(1, t), c.pose);
+      if (t >= 1) c.anim = null;
+    }
+    if (c.owner !== id) {
+      camera.position.copy(c.pose.pos);
+      controls.current?.target.copy(c.pose.target);
+      camera.lookAt(c.pose.target);
+    }
+    // Ana ışık kamerayla birlikte gezer (her açıdan iyi aydınlatma)
+    if (key.current) {
+      key.current.position.copy(camera.position).add(new THREE.Vector3(0.15, 0.25, 0).applyQuaternion(camera.quaternion));
+      key.current.target.position.copy(c.pose.target);
+      key.current.target.updateMatrixWorld();
+    }
+  });
+  return (
+    <>
+      <directionalLight ref={key} intensity={2.2} />
+      <OrbitControls
+        ref={controls as never}
+        enableDamping={false}
+        enablePan={false}
+        minDistance={0.18}
+        maxDistance={1.0}
+        onStart={() => {
+          cam.current.anim = null;
+          cam.current.owner = id;
+        }}
+        onEnd={() => {
+          if (cam.current.owner === id) cam.current.owner = null;
+        }}
+        onChange={() => {
+          if (cam.current.owner !== id || !controls.current) return;
+          cam.current.pose.pos.copy(camera.position);
+          cam.current.pose.target.copy(controls.current.target);
+        }}
+      />
+    </>
+  );
+}
+
+export interface HeadCanvasProps {
+  id: string;
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  cam: MutableRefObject<CamState>;
+  overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
+  onCreated?: (gl: THREE.WebGLRenderer) => void;
+}
+
+export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated }: HeadCanvasProps) {
+  return (
+    <Canvas
+      camera={{ fov: FOV, near: 0.01, far: 5, position: cam.current.pose.pos.toArray() }}
+      gl={{ antialias: true, preserveDrawingBuffer: true }}
+      dpr={[1, 2]}
+      onCreated={({ gl }) => {
+        gl.outputColorSpace = THREE.SRGBColorSpace;
+        gl.toneMapping = THREE.ACESFilmicToneMapping;
+        gl.toneMappingExposure = 1.05;
+        onCreated?.(gl);
+      }}
+    >
+      <color attach="background" args={["#ffffff"]} />
+      <hemisphereLight args={["#ffffff", "#cbbcb2", 0.55]} />
+      <directionalLight position={[-0.6, 0.2, 0.6]} intensity={0.45} />
+      <directionalLight position={[0, -0.5, 0.7]} intensity={0.2} />
+      <directionalLight position={[0, 0.3, -0.8]} intensity={0.5} />
+      <mesh geometry={geometry} material={material} />
+      {overlay}
+      <CamSync cam={cam} id={id} />
+    </Canvas>
+  );
+}

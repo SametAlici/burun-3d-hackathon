@@ -77,7 +77,7 @@ curl -s -F front=@${d}front.jpg -F right45=@${d}right45.jpg -F left45=@${d}left4
 hostname -I
 ipconfig.exe | grep -a IPv4
 ```
-Sunucuyu AÇIK BIRAK. Kayda yaz: /health ve /reconstruct yanıtları, IP adresleri, `out/server.log` son 30 satırı.
+Sunucuyu AÇIK BIRAK. Arayüz de aynı sunucudan sunulur: laptopta tarayıcıda `http://localhost:8000` açılınca yükleme ekranı görünmeli ("Demo kafayla dene" ile araçlar denenebilir). Kayda yaz: /health ve /reconstruct yanıtları, IP adresleri, `out/server.log` son 30 satırı.
 `docs/LAPTOP_DURUM.md` "Bağlantı bilgisi"ne API adresini yaz: `http://<Windows Wi-Fi IPv4>:8000`.
 Kullanıcıya söyle: Mac'in tarayıcısından `http://<o IP>:8000/health` açılıyor mu denesin; açılmıyorsa Windows'ta
 yönetici PowerShell ile şu iki komutu çalıştırması gerekir:

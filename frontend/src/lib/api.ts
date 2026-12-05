@@ -1,0 +1,89 @@
+// Backend (GPU laptop) API istemcisi. Sözleşme: CLAUDE.md → "API sözleşmesi".
+
+export interface ReconResponse {
+  job_id: string;
+  mode_used: "full" | "fast";
+  glb_url: string;
+  regions_url: string;
+  vmap_url: string;
+  timings: Record<string, number>;
+  warnings: string[];
+  errors_px: Record<string, number>;
+}
+
+export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "video";
+
+export const SLOT_LABELS: Record<Slot, string> = {
+  front: "Ön",
+  right45: "Sağ çapraz (~45°)",
+  left45: "Sol çapraz (~45°)",
+  right90: "Sağ profil (90°)",
+  left90: "Sol profil (90°)",
+  video: "Kısa video (5–10 sn)",
+};
+
+export const REQUIRED_SLOTS: Slot[] = ["front", "right45", "left45"];
+export const OPTIONAL_SLOTS: Slot[] = ["right90", "left90", "video"];
+
+export class ApiError extends Error {
+  warnings: string[];
+  constructor(message: string, warnings: string[] = []) {
+    super(message);
+    this.warnings = warnings;
+  }
+}
+
+const KEY = "burun3d.apiBase";
+
+/** Boş string = arayüzü sunan aynı adres (laptopta FastAPI arayüzü de sunar). */
+export function getApiBase(): string {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved !== null) return saved;
+  } catch {
+    /* gizli sekme vb. */
+  }
+  return (import.meta.env.VITE_API_URL as string | undefined) ?? "";
+}
+
+export function setApiBase(url: string) {
+  const clean = url.trim().replace(/\/+$/, "");
+  try {
+    localStorage.setItem(KEY, clean);
+  } catch {
+    /* yok say */
+  }
+}
+
+export function absUrl(base: string, path: string): string {
+  return path.startsWith("http") ? path : `${base}${path}`;
+}
+
+export async function health(base: string): Promise<{ ok: boolean; gpu?: string; device?: string }> {
+  const r = await fetch(`${base}/health`, { cache: "no-store" });
+  if (!r.ok) throw new ApiError(`Sunucu yanıt vermedi (${r.status})`);
+  return r.json();
+}
+
+export async function reconstruct(
+  base: string,
+  files: Partial<Record<Slot, File>>,
+  mode: "full" | "fast" = "full",
+  signal?: AbortSignal,
+): Promise<ReconResponse> {
+  const form = new FormData();
+  for (const [slot, file] of Object.entries(files)) if (file) form.append(slot, file, file.name);
+  let r: Response;
+  try {
+    r = await fetch(`${base}/reconstruct?mode=${mode}`, { method: "POST", body: form, signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError("Sunucuya bağlanılamadı. Sunucu adresini ve laptopun açık olduğunu kontrol edin.");
+  }
+  if (r.status === 422) {
+    const body = await r.json().catch(() => ({}));
+    throw new ApiError(body.error ?? "Fotoğraflar işlenemedi.", body.warnings ?? []);
+  }
+  if (!r.ok) throw new ApiError(`Model oluşturulamadı (sunucu hatası ${r.status}).`);
+  return r.json();
+}

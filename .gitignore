@@ -37,3 +37,6 @@ frontend/dist/
 .env.*
 .claude/settings.local.json
 .DS_Store
+
+# Yerel araç ayarı
+.claude/launch.json
