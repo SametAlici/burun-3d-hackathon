@@ -226,6 +226,11 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             if k in masks:
                 esel[masks[k]] = True
         eye_lock = torch.as_tensor(esel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
+    lip_lock = torch.zeros(T, dtype=torch.bool, device=dev)
+    if masks and "lips" in masks:
+        lsel = np.zeros(len(verts), bool)
+        lsel[masks["lips"]] = True
+        lip_lock = torch.as_tensor(lsel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
 
     # Alttan fotoğraf yalnız yüzün alt kısmına (burun altı, dudak, çene, boyun) katkı verir: kaş altını ve göz
     # kapaklarını tavan ışığıyla çok yatık gördüğü için göz bölgesine turuncu şerit taşıyordu.
@@ -281,6 +286,14 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
         if view.slot == "bottom" and low_gate is not None:
             w = w * low_gate
+        # Dudaklar: alttan fotoğraf dudak arasını çok yatık görüp parlak çizgi taşıyordu → dudaklara katılmaz;
+        # diğer görünümlerden de yalnız dudağa dik bakanlar
+        if lip_lock.any():
+            if view.slot == "bottom":
+                w = torch.where(lip_lock, torch.zeros_like(w), w)
+            else:
+                k_l = ((cos - 0.45) / 0.2).clamp(0, 1)
+                w = torch.where(lip_lock, w * k_l * k_l * (3 - 2 * k_l), w)
         # Çok yatık örnekler hiç harmanlanmasın; göz bölgesine yalnız neredeyse dik bakan görünümler katılsın
         w = w * ((cos - 0.15) / 0.1).clamp(0, 1)
         if eye_lock.any():
