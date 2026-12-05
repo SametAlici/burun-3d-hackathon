@@ -28,6 +28,7 @@ MULTIBAND = int(__import__("os").environ.get("NOSE_MULTIBAND", 1))
 LOW_SIGMA = float(__import__("os").environ.get("NOSE_LOW_SIGMA", 14.0))      # texel — bant ayrımı
 WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 24.0))  # texel — düşük bant ağırlık yumuşatma
 CONSIST_TOL = float(__import__("os").environ.get("NOSE_CONSIST_TOL", 0.09))   # renk sapma toleransı (0 = kapalı)
+LEVELING = int(__import__("os").environ.get("NOSE_LEVELING", 1))                # global afin renk eşitleme
 NOSE_AO = int(__import__("os").environ.get("NOSE_AO", 1))                      # burun deliği/oluk gölgesi
 CONSIST_SIGMA = float(__import__("os").environ.get("NOSE_CONSIST_SIGMA", 3.0))  # texel — karşılaştırma bulanıklığı
 
@@ -441,8 +442,17 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
 
     # Pozlama eşleme: her görünümü ön (yoksa ilk) görünüme göre ölçekle, ikisinin de iyi gördüğü texel'lerde
     ref = slots.index("front") if "front" in slots else 0
+    leveled = False
+    if LEVELING:
+        try:
+            # Global afin renk eşitleme (c' = g·c + b, tüm görünüm çiftleri birlikte, aykırılara dayanıklı)
+            from .leveling import level_views
+            C = level_views(C, Wt, ref=ref)
+            leveled = True
+        except Exception as e:  # eşitleme başarısızsa eski çarpımsal kazanca dön
+            print("RENK EŞİTLEME HATASI:", repr(e))
     for k in range(len(slots)):
-        if k == ref:
+        if leveled or k == ref:
             continue
         both = (Wt[k] > 0.15) & (Wt[ref] > 0.15)
         if both.sum() > 200:
