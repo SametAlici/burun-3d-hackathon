@@ -112,10 +112,39 @@ class Engine:
         fit = fit_fast(fit_views, self.flame, self.emb)
         timings["fit"] = time.time() - t
 
+        # Profil fotoğrafları (±90°): yüz noktası olmadığından siluetle kullanılır (tam mod)
+        profile_views = []
         mode_used = "fast"
+        profile_err: dict[str, float] = {}
         if mode == "full":
-            # Görev 6–7 (doku, siluet, burun kontürü) eklenince burada çalışacak; hata olursa hızlı mod sonucu kalır.
-            pass
+            t = time.time()
+            try:
+                from .fit_profile import ProfileView, refine_with_profiles
+                from .segment import profile_edge
+
+                for slot in ("right90", "left90"):
+                    v = views.get(slot)
+                    if v is None or v.lmk is not None:
+                        continue
+                    edge = profile_edge(v.image)
+                    if edge is None:
+                        warnings.append(f"{SLOT_TR[slot]}: Profil çizgisi çıkarılamadı; bu fotoğraf kullanılmadı.")
+                        continue
+                    profile_views.append(ProfileView(slot=slot, image=v.image, edge=edge))
+                timings["segment"] = time.time() - t
+                if profile_views:
+                    t = time.time()
+                    ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks)
+                    fit = ref.fit
+                    profile_err = ref.profile_err_px
+                    mode_used = "full"
+                    timings["refine"] = time.time() - t
+            except Exception as e:  # tam mod başarısızsa hızlı mod sonucu teslim edilir
+                import traceback
+
+                traceback.print_exc()
+                print("TAM MOD HATASI:", repr(e))
+                profile_views = []
 
         texture = None
         coverage: dict[str, float] = {}
@@ -126,7 +155,8 @@ class Engine:
 
                 from .texture import bake_texture
 
-                tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views, fit.cameras,
+                tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
+                                   fit.cameras,
                                    raster=self.raster, device=self.device)
                 texture = Image.fromarray(tex.image)
                 coverage = tex.coverage
@@ -154,7 +184,7 @@ class Engine:
         timings["export"] = time.time() - t
 
         if save_overlays:
-            self._save_overlays({v.slot: v for v in fit_views}, fit, job_dir / "overlays")
+            self._save_overlays({v.slot: v for v in fit_views + profile_views}, fit, job_dir / "overlays")
 
         timings["total"] = time.time() - t0
         meta = {
@@ -162,6 +192,7 @@ class Engine:
             "timings": {k: round(v, 3) for k, v in timings.items()},
             "warnings": warnings,
             "errors_px": {k: round(v, 2) for k, v in fit.errors_px.items()},
+            "profile_err_px": {k: round(v, 2) for k, v in profile_err.items()},
             "texture_coverage": {k: round(v, 3) for k, v in coverage.items()},
             "textured": texture is not None,
             "yaw": {v.slot: round(v.yaw, 1) for v in fit_views},
@@ -181,8 +212,18 @@ class Engine:
             v = torch.as_tensor(fit.verts, device=self.device)[None]
             lm = landmarks_3d(v, self.flame.faces, torch.as_tensor(self.emb.face_idx, device=self.device),
                               torch.as_tensor(self.emb.bary, device=self.device))[0].cpu().numpy()
+        mid = None
         for slot, view in views.items():
             if slot not in fit.cameras:
+                continue
+            if hasattr(view, "edge"):  # profil görünümü: siluet kenarı (yeşil) + model orta hattı (mor)
+                from .fit_profile import midline_indices
+                from .segment import draw_edge
+
+                if mid is None:
+                    mid = midline_indices(fit.verts, self.masks)
+                img = draw_edge(view.image, view.edge, project_points(fit.verts[mid], fit.cameras[slot]))
+                cv2.imwrite(str(out / f"{slot}.jpg"), img)
                 continue
             pts = project_points(lm, fit.cameras[slot])
             img = draw_overlay(view, pts)

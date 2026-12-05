@@ -22,7 +22,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 ENGINE: Engine | None = None
 FILES = {"head.glb": "model/gltf-binary", "regions.json": "application/json",
-         "vmap.json": "application/json", "meta.json": "application/json"}
+         "vmap.json": "application/json", "meta.json": "application/json", "texture.png": "image/png"}
 JOB_RE = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -50,6 +50,7 @@ async def _save(upload: UploadFile | None, path: Path) -> Path | None:
 @app.post("/reconstruct")
 async def reconstruct(
     mode: str = Query("full", pattern="^(full|fast)$"),
+    debug: int = Query(0),
     front: UploadFile | None = File(None),       # zorunluluk pipeline'da kontrol edilir (video ön kareyi tamamlayabilir)
     right45: UploadFile | None = File(None),
     left45: UploadFile | None = File(None),
@@ -73,7 +74,7 @@ async def reconstruct(
         vp = await _save(video, in_dir / "video")
         if vp is not None:
             inputs["video"] = vp
-        meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode)
+        meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode, bool(debug))
     except UserError as e:
         shutil.rmtree(job_dir, ignore_errors=True)
         return JSONResponse(status_code=422, content={"error": e.messages[0], "warnings": e.messages})
@@ -91,6 +92,17 @@ async def reconstruct(
         "warnings": meta["warnings"],
         "errors_px": meta["errors_px"],
     }
+
+
+@app.get("/files/{job_id}/overlays/{name}")
+def overlay_files(job_id: str, name: str):
+    """Hata ayıklama görüntüleri (yalnız ?debug=1 ile üretilen işlerde vardır)."""
+    if not JOB_RE.match(job_id) or not re.match(r"^[a-z0-9_]+\.jpg$", name):
+        raise HTTPException(404)
+    p = config.JOBS_DIR / job_id / "overlays" / name
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="image/jpeg")
 
 
 @app.get("/files/{job_id}/{name}")
