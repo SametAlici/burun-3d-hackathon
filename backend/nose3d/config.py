@@ -40,7 +40,7 @@ HAIR = _int("HAIR", 1)
 
 # Hızlı mod fitting ayarları
 FAST_POSE_ITERS = _int("FAST_POSE_ITERS", 150)
-FAST_FULL_ITERS = _int("FAST_FULL_ITERS", 500)
+FAST_FULL_ITERS = _int("FAST_FULL_ITERS", 250)
 FAST_N_SHAPE = _int("FAST_N_SHAPE", 100)
 FAST_N_EXPR = _int("FAST_N_EXPR", 30)
 W_SHAPE = _float("W_SHAPE", 0.05)
