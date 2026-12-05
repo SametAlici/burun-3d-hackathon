@@ -28,6 +28,7 @@ MULTIBAND = int(__import__("os").environ.get("NOSE_MULTIBAND", 1))
 LOW_SIGMA = float(__import__("os").environ.get("NOSE_LOW_SIGMA", 14.0))      # texel — bant ayrımı
 WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 24.0))  # texel — düşük bant ağırlık yumuşatma
 CONSIST_TOL = float(__import__("os").environ.get("NOSE_CONSIST_TOL", 0.09))   # renk sapma toleransı (0 = kapalı)
+NOSE_AO = int(__import__("os").environ.get("NOSE_AO", 1))                      # burun deliği/oluk gölgesi
 CONSIST_SIGMA = float(__import__("os").environ.get("NOSE_CONSIST_SIGMA", 3.0))  # texel — karşılaştırma bulanıklığı
 
 
@@ -194,6 +195,55 @@ def _sample(img: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
     grid = torch.stack([uv[:, 0] / (W - 1) * 2 - 1, uv[:, 1] / (H - 1) * 2 - 1], -1)[None, None]
     out = torch.nn.functional.grid_sample(img[None], grid, mode="bilinear", align_corners=True)
     return out[0, :, 0].T
+
+
+def _fib_hemisphere(n: int) -> np.ndarray:
+    """+z etrafında kosinüs ağırlıklı yarıküre yönleri (Fibonacci) → (n,3)."""
+    i = np.arange(n) + 0.5
+    r = np.sqrt(i / n)
+    th = np.pi * (1 + 5 ** 0.5) * i
+    return np.stack([r * np.cos(th), r * np.sin(th), np.sqrt(1 - r * r)], 1)
+
+
+def vertex_ao(verts: np.ndarray, faces: np.ndarray, sel: np.ndarray, n_dirs: int = 48, radius: float = 0.025,
+              device=None) -> np.ndarray:
+    """Seçili vertex'ler için ortam kapanması (1 = açık, 0 = tamamen kapalı). Işın–üçgen testi (Möller–Trumbore),
+    yalnız yakın üçgenlerle. Dönüş (V,) — seçilmeyenler 1."""
+    dev = device or torch.device("cpu")
+    ao = np.ones(len(verts), np.float32)
+    if len(sel) == 0:
+        return ao
+    V = torch.as_tensor(verts, dtype=torch.float32, device=dev)
+    Fm = torch.as_tensor(faces, dtype=torch.long, device=dev)
+    VN = _vertex_normals(V, Fm)
+    c = V[sel].mean(0)
+    near_f = ((V[Fm].mean(1) - c).norm(dim=1) < float((V[sel] - c).norm(dim=1).max()) + radius)
+    tri = V[Fm[near_f]]                                                        # (F,3,3)
+    e1, e2, a0 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], tri[:, 0]
+    D0 = torch.as_tensor(_fib_hemisphere(n_dirs), dtype=torch.float32, device=dev)
+    sel_t = torch.as_tensor(sel, dtype=torch.long, device=dev)
+    out = []
+    for chunk in torch.split(sel_t, 32):
+        n = VN[chunk]                                                          # (B,3)
+        # n'e göre dik taban (t, b, n)
+        h = torch.where(n[:, :1].abs() < 0.9, torch.tensor([1.0, 0, 0], device=dev), torch.tensor([0, 1.0, 0], device=dev))
+        t = torch.nn.functional.normalize(torch.cross(h, n, dim=-1), dim=-1)
+        b = torch.cross(n, t, dim=-1)
+        dirs = D0[None, :, 0:1] * t[:, None] + D0[None, :, 1:2] * b[:, None] + D0[None, :, 2:3] * n[:, None]  # (B,R,3)
+        o = (V[chunk] + n * 3e-4)[:, None, None, :]                            # (B,1,1,3)
+        d = dirs[:, :, None, :]                                                # (B,R,1,3)
+        p = torch.cross(d, e2[None, None], dim=-1)                             # (B,R,F,3)
+        det = (e1[None, None] * p).sum(-1)
+        inv = 1.0 / torch.where(det.abs() < 1e-12, torch.full_like(det, 1e-12), det)
+        s = o - a0[None, None]
+        u = (s * p).sum(-1) * inv
+        q = torch.cross(s, e1[None, None].expand_as(s), dim=-1)
+        v = (d * q).sum(-1) * inv
+        tt = (e2[None, None] * q).sum(-1) * inv
+        hit = (det.abs() > 1e-12) & (u >= 0) & (v >= 0) & (u + v <= 1) & (tt > 1e-4) & (tt < radius)
+        out.append(1.0 - hit.any(-1).float().mean(-1))
+    ao[sel] = torch.cat(out).cpu().numpy()
+    return ao
 
 
 EYE_CONTOURS = (
@@ -428,6 +478,28 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             a = np.clip(cv2.GaussianBlur(hid, (0, 0), 3) * 1.5, 0, 1)
             a = np.maximum(a, hid)[..., None] * g[..., None]
             tex = tex * (1 - a) + sclera[None, None, :] * a
+    # Burun deliği içi ve kanat–yanak oluğu: fotoğraflar buraları görmez ya da çok yatık görür, dolgu ten rengi
+    # bırakıyordu ("deri renkli oyuk"). Ortam kapanmasına göre yalnız DERİN yerleri koyulaştır (delik içi ≈ gölge),
+    # oluklara hafif gölge; açık yüzeylere (ao ≥ ~0.7) dokunma → fotoğrafın iyi gördüğü renk aynı kalır.
+    if NOSE_AO and masks and "nose" in masks and len(masks["nose"]):
+        try:
+            F_np = np.asarray(faces)
+            reg = np.zeros(len(verts), bool)
+            reg[masks["nose"]] = True
+            for _ in range(3):                                   # 3 halka genişlet (kanat dibi, üst dudak, yanak)
+                touch = reg[F_np].any(1)
+                reg[F_np[touch].ravel()] = True
+            ao = vertex_ao(np.asarray(verts), F_np, np.nonzero(reg)[0], device=dev)
+            ao_t = (torch.as_tensor(ao, device=dev)[tri] * bar).sum(1).cpu().numpy()
+            aog = np.ones((S, S), np.float32)
+            aog[vi_idx[:, 0], vi_idx[:, 1]] = ao_t
+            k = np.clip((0.72 - aog) / (0.72 - 0.22), 0, 1)
+            k = k * k * (3 - 2 * k)
+            shade = 1.0 - 0.82 * k
+            shade = cv2.GaussianBlur(shade, (0, 0), 2)
+            tex = tex * shade[..., None]
+        except Exception as e:  # gölge eklenemezse doku olduğu gibi kalır
+            print("BURUN AO HATASI:", repr(e))
     # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine
     # fotoğraflardaki net bir saç parçasından alınan tel dokusunu (yüksek frekans) işle. Ana renk dolgudan gelir.
     if masks and "scalp" in masks:

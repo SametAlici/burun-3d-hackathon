@@ -141,3 +141,16 @@ def test_two_band_blend_rejects_ghost_from_secondary_view():
     out, seen = _two_band_blend(C, Wt, vi_idx, S, torch.device("cpu"))
     assert seen.all()
     assert abs(float(out[128, 128].mean()) - 0.6) < 0.04
+
+
+def test_vertex_ao_open_vs_enclosed():
+    """Kürenin dışı açık (ao≈1), içe bakan yüzü kapalı (ao≈0) olmalı — burun deliği içi gölgesinin temeli."""
+    import trimesh
+    from nose3d.texture import vertex_ao
+    s = trimesh.creation.icosphere(subdivisions=2, radius=0.01)
+    v, f = np.asarray(s.vertices, np.float64), np.asarray(s.faces)
+    sel = np.arange(0, len(v), 7)
+    ao_out = vertex_ao(v, f, sel)[sel]
+    ao_in = vertex_ao(v, f[:, ::-1].copy(), sel)[sel]          # normaller içe → her ışın küreye çarpar
+    assert ao_out.min() > 0.95
+    assert ao_in.max() < 0.05
