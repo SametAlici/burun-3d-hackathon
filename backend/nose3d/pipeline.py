@@ -486,6 +486,21 @@ class Engine:
                 neck_info = {"applied": False, "error": repr(e)[:200]}
             timings["neck"] = time.time() - t
 
+        # Burun delikleri: FLAME delikleri çok sığ → alttan bakışta oval açıklık yerine ince hilal görünüyordu.
+        # Delik tabanını içeri it (kenar sabit); dokudaki AO gölgesi sonra tam açıklık gibi koyulaştırır.
+        nostril_info = {"applied": False}
+        if config.NOSTRIL_DEEPEN and mode == "full":
+            t = time.time()
+            try:
+                from .nostril import deepen_nostrils
+
+                new_v, nostril_info = deepen_nostrils(fit.verts, self.flame.faces.cpu().numpy(), self.masks,
+                                                      device=self.device, log=print)
+                fit.verts = np.asarray(new_v, np.float32)
+            except Exception as e:
+                nostril_info = {"applied": False, "error": repr(e)[:200]}
+            timings["nostril"] = time.time() - t
+
         texture = None
         coverage: dict[str, float] = {}
         if self.raster is not None:
@@ -581,6 +596,7 @@ class Engine:
             "hair": hair_info,
             "ears": ear_info,
             "neck": neck_info,
+            "nostril": nostril_info,
             "photometric": photo_info,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
