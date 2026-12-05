@@ -151,7 +151,7 @@ class Engine:
                     pv.image_hi = v.image_hi
                     profile_views.append(pv)
                 timings["segment"] = time.time() - t
-                if profile_views:
+                if True:  # tam modda her zaman (profil yoksa da burun/göz kapağı ince ayarı landmark'larla yapılır)
                     t = time.time()
                     ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks)
                     fit = ref.fit

@@ -184,6 +184,19 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
     offmask = torch.zeros(n_v, 1, device=dev)
     if nose_idx is not None:
         offmask[torch.as_tensor(nose_idx, device=dev)] = 1.0
+    # Göz kapakları: FLAME'in hazır göz kapakları kişinin açık gözünden daha kapalı olabiliyor → göz akı göz kapağı
+    # derisine boyanıyordu. Göz bölgesi noktaları da (göz küreleri HARİÇ) göz konturu landmark'larına oturacak kadar
+    # serbest; Laplacian düzgünlük korunur.
+    eye_sel = np.zeros(n_v, bool)
+    for k in ("left_eye_region", "right_eye_region"):
+        if k in masks:
+            eye_sel[masks[k]] = True
+    for k in ("left_eyeball", "right_eyeball"):
+        if k in masks:
+            eye_sel[masks[k]] = False
+    if eye_sel.any():
+        offmask[torch.as_tensor(np.nonzero(eye_sel)[0], device=dev)] = 1.0
+    has_off = bool(offmask.sum() > 0)
     D = torch.zeros(n_v, 3, device=dev, requires_grad=True)
     L = uniform_laplacian(n_v, faces.cpu().numpy(), dev)
 
@@ -267,7 +280,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
              {"params": [shape], "lr": 1e-2}, {"params": [expr], "lr": 5e-3}, {"params": [jaw], "lr": 2e-3},
              {"params": [log_f], "lr": 2e-3}], iters, True, False)
     # 3) burun ofseti (profil varsa siluet, yoksa yalnız landmark — o durumda çok küçük kalır)
-    if nose_idx is not None:
+    if has_off:
         run([{"params": [D], "lr": 2e-4}, {"params": [rvec_pr] if has_pr else [], "lr": 1e-3}] if has_pr
             else [{"params": [D], "lr": 2e-4}], iters // 2, False, True)
 
