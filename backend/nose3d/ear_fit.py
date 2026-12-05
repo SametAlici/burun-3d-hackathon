@@ -725,10 +725,73 @@ def _detect_ear_in_view(
         if det is not None:
             return det
 
-    return _detect_peninsula_ear(
+    det = _detect_peninsula_ear(
         skin_all[y0:y1, x0:x1], seg_win, img_win, flame_mask, win_box,
         cu_flame, cv_flame, A_flame, d_ant, d_up, px_per_m,
     )
+    if det is not None:
+        return det
+    # 4. Yöntem (kısa saç, kulak yanakla tek parça): kulağın hemen üstündeki satırlarda yüz teninin arka sınırı
+    # (favori / saç çizgisi) belirgindir; o çizginin ARKASINDA kalan ten kulaktır.
+    return _detect_ear_behind_sideburn(skin_all[y0:y1, x0:x1], flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up,
+                                       A_flame)
+
+
+def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up, A_flame):
+    x0, y0, _, _ = win_box
+    fy, fx = np.nonzero(flame_mask)
+    if len(fx) < 20:
+        return None
+    da = np.asarray(d_ant, np.float64)
+    du = np.asarray(d_up, np.float64)
+    da = da / max(np.linalg.norm(da), 1e-9)
+    du = du / max(np.linalg.norm(du), 1e-9)
+
+    def coords(xs, ys):
+        px = xs + x0 - cu_flame
+        py = ys + y0 - cv_flame
+        return px * da[0] + py * da[1], px * du[0] + py * du[1]
+
+    fa, fb = coords(fx.astype(np.float64), fy.astype(np.float64))
+    a_lo, a_hi = np.percentile(fa, [3, 97])
+    b_lo, b_hi = np.percentile(fb, [3, 97])
+    h = b_hi - b_lo
+    if h < 8:
+        return None
+    sy, sx = np.nonzero(skin_win)
+    if len(sx) < 50:
+        return None
+    sa, sb = coords(sx.astype(np.float64), sy.astype(np.float64))
+    band = (sb > b_hi + 0.05 * h) & (sb < b_hi + 0.6 * h)
+    if band.sum() < 30:
+        return None
+    a_line = float(np.percentile(sa[band], 3))            # favori çizgisi (yüz teninin arka sınırı)
+    cand = (sa < a_line - 0.04 * h) & (sb > b_lo - 0.5 * h) & (sb < b_hi + 0.3 * h)
+    if cand.sum() < 30:
+        return None
+    m = np.zeros(skin_win.shape, np.uint8)
+    m[sy[cand], sx[cand]] = 1
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if n <= 1:
+        return None
+    big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    ly, lx = np.nonzero(lab == big)
+    la, lb = coords(lx.astype(np.float64), ly.astype(np.float64))
+    # Kulak kökü favori çizgisine dayanır: tespit kutusu = [arka kenar, çizgi] × [alt, üst]
+    da0, da1 = float(np.percentile(la, 3)), a_line
+    db0, db1 = float(np.percentile(lb, 3)), float(np.percentile(lb, 97))
+    bw_d, bh_d = da1 - da0, db1 - db0
+    bw_f, bh_f = a_hi - a_lo, h
+    if bw_d <= 2 or bh_d <= 2:
+        return None
+    ratio = (bw_d * bh_d) / max(bw_f * bh_f, 1e-6)
+    if not (0.45 <= ratio <= 2.0):
+        return None
+    ca, cb = 0.5 * (da0 + da1) - 0.5 * (a_lo + a_hi), 0.5 * (db0 + db1) - 0.5 * (b_lo + b_hi)
+    # Kaydırma = tespit kutusu merkezi − FLAME kulak kutusu merkezi (ikisi de aynı kutu ölçüsüyle)
+    cu = cu_flame + ca * da[0] + cb * du[0]
+    cv = cv_flame + ca * da[1] + cb * du[1]
+    return float(cu), float(cv), float(A_flame * ratio)
 
 
 def _fit_single_ear(

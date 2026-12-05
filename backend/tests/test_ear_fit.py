@@ -306,3 +306,21 @@ def test_never_raises_on_invalid_inputs():
     out3, info3 = fit_ears(v, np.zeros((0, 3), dtype=np.int64), [bad_view], {"left90": _cam(90.0)}, masks, log=None)
     assert info3["left"]["ok"] is False and info3["right"]["ok"] is False
     assert np.array_equal(out3, v)
+
+
+def test_sideburn_detection_on_connected_ear():
+    """Kulak yanakla tek parça (kısa saç): favori çizgisinin arkasındaki ten kulak olarak bulunmalı."""
+    import numpy as np
+    from nose3d.ear_fit import _detect_ear_behind_sideburn
+    H = W = 200
+    skin = np.zeros((H, W), np.uint8)
+    skin[40:200, 120:200] = 1          # yüz teni (burun sağda → ön = +x), favori çizgisi x=120
+    skin[100:150, 80:125] = 1          # kulak: çizginin arkasında, yanakla bitişik
+    flame = np.zeros((H, W), np.uint8)
+    flame[90:140, 85:130] = 1          # FLAME kulağı 10 px yukarıda
+    fy, fx = np.nonzero(flame)
+    det = _detect_ear_behind_sideburn(skin.astype(bool), flame, (0, 0, W, H), float(fx.mean()), float(fy.mean()),
+                                      np.array([1.0, 0.0]), np.array([0.0, -1.0]), float(flame.sum()))
+    assert det is not None
+    cu, cv, _ = det
+    assert abs((cv - fy.mean()) - 10) < 4      # aşağı kayma ≈ 10 px
