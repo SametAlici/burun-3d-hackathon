@@ -80,7 +80,7 @@ function Slider({ def, value, active, onFocusTool, onChange, onCommit }: {
 }) {
   const fill = ((value - def.min) / (def.max - def.min)) * 100;
   return (
-    <label className={`block rounded-xl px-2.5 py-2 transition ${active ? "bg-teal-light/70" : "hover:bg-mist"}`} title={def.hint}>
+    <label className="tool-slider block rounded-xl px-2.5 py-2" data-active={active} title={def.hint}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="label leading-tight">{def.label}</span>
         <span className="font-semibold tabular-nums text-[17px] text-ink whitespace-nowrap">{formatValue(value, def.unit)}</span>

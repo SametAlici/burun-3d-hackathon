@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-05T18:50:21.008389+00:00",
+  "generatedAt": "2026-12-05T19:18:13.565646+00:00",
   "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
     "colorMeta": {
@@ -103,7 +103,7 @@
       {
         "name": "workbench-drawer",
         "value": "0 12px 45px -22px #315c4b36",
-        "purpose": "Model sahnesinin altında kendi alanını ayıran cam araç çekmecesi."
+        "purpose": "Açıkken 224px, mobilde 252px sabit alan ayıran alt cam çekmece; kategori değişiminde görüntüleyici boyutu korunur. Kontrol gövdesi içten kayar, alt bilgi sabit kalır. Kapalı çekmece otomatik yüksekliktedir; araç etiketleri seçili ve hover durumlarında da saydamdır."
       }
     ],
     "motion": [
