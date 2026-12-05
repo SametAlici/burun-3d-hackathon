@@ -116,10 +116,13 @@ class Engine:
         vmap = export_glb(job_dir / "head.glb", fit.verts, self.flame.faces.cpu().numpy(), uv=self.uv,
                           texture=texture)
         (job_dir / "vmap.json").write_text(json.dumps(vmap.tolist()))
+        # Burun bölgesi: elle hazırlanmış dosya varsa o, yoksa FLAME'in "nose" maskesi (arayüz araçları bunu kullanır)
+        regions: dict = {}
         if config.REGIONS_FILE.exists():
-            shutil.copy(config.REGIONS_FILE, job_dir / "regions.json")
-        else:
-            (job_dir / "regions.json").write_text("{}")
+            regions = json.loads(config.REGIONS_FILE.read_text())
+        if "nose_mask" not in regions and "nose" in self.masks:
+            regions["nose_mask"] = self.masks["nose"].tolist()
+        (job_dir / "regions.json").write_text(json.dumps(regions))
         timings["export"] = time.time() - t
 
         if save_overlays:

@@ -83,3 +83,21 @@ Kullanıcıya söyle: Mac'in tarayıcısından `http://<o IP>:8000/health` açı
 yönetici PowerShell ile şu iki komutu çalıştırması gerekir:
 `New-NetFirewallRule -DisplayName nose-api -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow` ve
 `Set-NetFirewallHyperVVMSetting -Name '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -DefaultInboundAction Allow`.
+
+---
+
+## İş 7 — Sunucuyu yeni kodla yeniden başlat (doku + yeni arayüz) · BEKLIYOR
+
+```bash
+cd ~/nose && git pull --rebase
+# Sunucu nose-api.service olarak çalışıyorsa:
+wsl_restart() { sudo -n systemctl restart nose-api 2>/dev/null || { pkill -f "uvicorn app:app"; cd ~/nose/backend && nohup uvicorn app:app --host 0.0.0.0 --port 8000 > ../out/server.log 2>&1 & }; }
+wsl_restart; sleep 25
+curl -s localhost:8000/health
+curl -s localhost:8000/ | head -c 300
+```
+(sudo şifre isterse servisi root olarak yeniden başlat: Windows'ta `wsl -d Ubuntu-22.04 -u root -- systemctl restart nose-api`.)
+Beklenen: `/health` içinde `"uv": true`, kök adres HTML döndürür (arayüz). Laptopta tarayıcıda `http://localhost:8000` açılıp
+"Demo kafayla dene" ile araçlar, "Ölçüm çizgileri" ve "Pafta PNG" denenebilmeli — kullanıcıya söyle.
+Fotoğraflar `samples/` altına geldiyse İş 4 ve İş 5'i (artık dokulu) de çalıştır; İş 5 özetinde `textured: true` ve
+`texture_coverage` değerlerini kaydet, kullanıcıya `out/run/<kişi>/texture.png` ve `head.glb` dosyalarına bakmasını söyle.
