@@ -92,6 +92,15 @@ function nearest(pos: Float32Array, n: number, target: Vec3, ok: (i: number) => 
 
 // ------------------------------------------------------------------ çapa noktaları (geometriden)
 
+/** Float32Array ön diliminin medyanını yerinde sıralayarak hesaplar. */
+function medianOf(buf: Float32Array, len: number): number {
+  if (len <= 0) return 0;
+  const sub = buf.subarray(0, len);
+  sub.sort();
+  const mid = len >> 1;
+  return len % 2 === 1 ? sub[mid] : (sub[mid - 1] + sub[mid]) / 2;
+}
+
 /**
  * Burun çapa noktalarını kanonik kafadan geometriyle bulur. `noseMask` (FLAME_masks "nose") varsa onu kullanır;
  * yoksa uca 35 mm'den yakın ve yeterince öndeki vertex'leri burun sayar.
@@ -101,17 +110,48 @@ export function computeAnchors(pos: Float32Array, noseMask?: ArrayLike<number> |
   let mask = new Uint8Array(n);
   if (noseMask && noseMask.length > 0) for (let k = 0; k < noseMask.length; k++) mask[noseMask[k]] = 1;
 
-  // Yüz orta düzlemi: burun ucundan değil, burun dışı kafa/yüz simetri çapalarından hesaplanır.
+  // Öne bakan yüz noktalarını ayırmak için tüm kafanın z-medyanı (kulaklar ve yan/arka saçlar dışlanır).
+  const zBuf = new Float32Array(n);
+  let zLen = 0, zMin = Infinity, zMax = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const z = pos[3 * i + 2];
+    if (!Number.isFinite(z)) continue;
+    zBuf[zLen++] = z;
+    if (z < zMin) zMin = z;
+    if (z > zMax) zMax = z;
+  }
+  const zMedian = medianOf(zBuf, zLen);
+  // z = zMedian ekvatorundaki kayan nokta asimetrisini ve kulak şeridini geçmek için küçük ileri pay
+  const zCut = zMedian + (Number.isFinite(zMax - zMin) ? (zMax - zMin) * 0.05 : 0);
+
+  // Dayanıklı yüz orta düzlemi: (min+max)/2 yerine öne bakan burun dışı noktaların x-medyanı.
+  // Kulak hizalama (15 mm'ye kadar) veya asimetrik saç hacmi uçlarda kaldığı için orta hattı kaydırmaz.
   const hasMask = Boolean(noseMask && noseMask.length > 0);
+  const xBuf = new Float32Array(n);
   const headCenter = (excludeMask: boolean) => {
-    let mn = Infinity, mx = -Infinity;
+    let xLen = 0;
     for (let i = 0; i < n; i++) {
       if (excludeMask && mask[i] === 1) continue;
       const x = pos[3 * i];
-      if (x < mn) mn = x;
-      if (x > mx) mx = x;
+      const z = pos[3 * i + 2];
+      if (Number.isFinite(x) && Number.isFinite(z) && z > zCut) xBuf[xLen++] = x;
     }
-    return Number.isFinite(mn) && Number.isFinite(mx) ? (mn + mx) / 2 : 0;
+    if (xLen === 0) {
+      for (let i = 0; i < n; i++) {
+        if (excludeMask && mask[i] === 1) continue;
+        const x = pos[3 * i];
+        const z = pos[3 * i + 2];
+        if (Number.isFinite(x) && Number.isFinite(z) && z > zMedian) xBuf[xLen++] = x;
+      }
+    }
+    if (xLen === 0) {
+      for (let i = 0; i < n; i++) {
+        if (excludeMask && mask[i] === 1) continue;
+        const x = pos[3 * i];
+        if (Number.isFinite(x)) xBuf[xLen++] = x;
+      }
+    }
+    return medianOf(xBuf, xLen);
   };
   let headMidX = headCenter(hasMask);
   // Uç: maskede (yoksa yüz orta hattı çevresinde) en öndeki nokta

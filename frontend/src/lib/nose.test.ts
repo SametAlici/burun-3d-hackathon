@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeDemoHead } from "./demoHead";
-import { applyTools, buildRig, measuredEffect, TOOLS, zeroValues, formatValue } from "./nose";
+import { applyTools, buildRig, computeAnchors, measuredEffect, TOOLS, zeroValues, formatValue } from "./nose";
 
 const demo = makeDemoHead();
 const rig = buildRig(demo.positions, demo.noseMask, demo.index);
@@ -146,6 +146,33 @@ describe("davranış kuralları", () => {
     const subRig = buildRig(flameLike.positions, flameLike.noseMask, { parents });
     expect(subRig.smoothGraph).not.toBeNull();
     expect(subRig.smoothGraph!.activeCount).toBe(flameRig.smoothGraph!.activeCount);
+  });
+
+  it("dayanıklı orta hat: bir kulak kümesi 15 mm yana kayınca midX < 0,3 mm oynar", () => {
+    const shifted = demo.positions.slice();
+    const earShift = 0.015; // +15 mm yanal kulak kayması
+    let moved = 0;
+    for (let i = 0; i < shifted.length / 3; i++) {
+      const px = shifted[3 * i];
+      const py = shifted[3 * i + 1];
+      const pz = shifted[3 * i + 2];
+      // Tek taraflı (+x) kulak bölgesi kümesi
+      if (px > 0.06 && Math.abs(py) < 0.03 && pz > -0.03 && pz < 0.03) {
+        shifted[3 * i] = px + earShift;
+        moved++;
+      }
+    }
+    expect(moved).toBeGreaterThan(20);
+
+    // Maskeli ve maskesiz durumda yüz orta hattı < 0,3 mm sapmalı
+    const withMask = computeAnchors(shifted, demo.noseMask).anchors;
+    expect(Math.abs(withMask.midX - A.midX)).toBeLessThan(0.0003);
+    expect(Math.abs(shifted[3 * withMask.nasion] - A.midX)).toBeLessThan(0.0015);
+    expect(Math.abs(shifted[3 * withMask.subnasale] - A.midX)).toBeLessThan(0.0015);
+
+    const noMaskRef = computeAnchors(demo.positions, null).anchors;
+    const noMaskShifted = computeAnchors(shifted, null).anchors;
+    expect(Math.abs(noMaskShifted.midX - noMaskRef.midX)).toBeLessThan(0.0003);
   });
 
   it("biçimlendirme Türkçe ondalık virgül", () => {

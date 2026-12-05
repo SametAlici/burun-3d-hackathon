@@ -27,6 +27,129 @@ export interface EditorProps {
 
 type CompareMode = "side" | "curtain";
 
+export interface HistorySnapshot {
+  past: ToolValues[];
+  present: ToolValues;
+  future: ToolValues[];
+}
+
+export const HISTORY_LIMIT = 50;
+
+/** İki araç değeri kümesinin tüm kaydırıcılarda eşit olup olmadığını kontrol eder. */
+export function areToolValuesEqual(a: ToolValues, b: ToolValues): boolean {
+  return TOOLS.every((t) => a[t.id] === b[t.id]);
+}
+
+/** Tek bir kaydırıcıyı sıfırlayıp yeni durumu üretir (çift tıklama sıfırlaması için). */
+export function resetSingleTool(values: ToolValues, id: ToolDef["id"]): ToolValues {
+  return { ...values, [id]: 0 };
+}
+
+/** Yeni değeri geri alma geçmişine kaydeder; değişiklik yoksa geçmişi değiştirmez. */
+export function commitHistory(state: HistorySnapshot, next: ToolValues): HistorySnapshot {
+  if (areToolValuesEqual(state.present, next)) return state;
+  return {
+    past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.present],
+    present: { ...next },
+    future: [],
+  };
+}
+
+/** Bir önceki kaydedilmiş duruma döner. */
+export function undoHistory(state: HistorySnapshot): HistorySnapshot {
+  if (!state.past.length) return state;
+  const prev = state.past[state.past.length - 1];
+  return {
+    past: state.past.slice(0, -1),
+    present: prev,
+    future: [state.present, ...state.future],
+  };
+}
+
+/** Geri alınmış bir sonraki duruma ilerler. */
+export function redoHistory(state: HistorySnapshot): HistorySnapshot {
+  if (!state.future.length) return state;
+  const next = state.future[0];
+  return {
+    past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.present],
+    present: next,
+    future: state.future.slice(1),
+  };
+}
+
+// Backend boru hattı aşama sırası ve Türkçe etiketleri (bilinmeyen anahtarlar ham gösterilir)
+const TIMING_PIPELINE_ORDER: readonly string[] = [
+  "load",
+  "landmarks",
+  "video",
+  "fit",
+  "segment",
+  "refine",
+  "segment_all",
+  "ears",
+  "hair",
+  "texture",
+  "export",
+];
+
+const TIMING_LABELS: Record<string, string> = {
+  load: "Yükleme",
+  landmarks: "Yüz noktaları",
+  video: "Video",
+  fit: "Model uydurma",
+  segment: "Profil ayrımı",
+  refine: "Profil ince ayar",
+  segment_all: "Bölümleme",
+  ears: "Kulak",
+  hair: "Saç",
+  texture: "Doku",
+  export: "Dışa aktarma",
+  total: "Toplam",
+};
+
+export interface TimingRow {
+  key: string;
+  label: string;
+  seconds: number;
+  formatted: string;
+}
+
+/** Saniye değerini tek ondalık basamakla Türkçe biçimlendirir (ör. "1,2"). */
+export function formatSecondsTr(seconds: number): string {
+  return seconds.toFixed(1).replace(".", ",");
+}
+
+/** Backend mode_used değerini kısa Türkçe etikete çevirir ("tam" / "hızlı"). */
+export function formatModeUsed(mode?: "full" | "fast" | null): "tam" | "hızlı" | null {
+  if (mode === "full") return "tam";
+  if (mode === "fast") return "hızlı";
+  return null;
+}
+
+/**
+ * resp.timings nesnesini boru hattı sırasına göre sıralar ve Türkçe etiketlerle döner.
+ * Bilinmeyen anahtarlar export sonrasında ham adıyla yer alır; "total" her zaman en sondadır.
+ */
+export function buildTimingBreakdown(timings?: Record<string, number> | null): TimingRow[] {
+  if (!timings) return [];
+  const entries = Object.entries(timings).filter(
+    ([, sec]) => typeof sec === "number" && Number.isFinite(sec) && sec >= 0,
+  );
+  const rank = (key: string): number => {
+    if (key === "total") return TIMING_PIPELINE_ORDER.length + 1;
+    const idx = TIMING_PIPELINE_ORDER.indexOf(key);
+    return idx === -1 ? TIMING_PIPELINE_ORDER.length : idx;
+  };
+  return entries
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([key, seconds]) => ({
+      key,
+      label: TIMING_LABELS[key] ?? key,
+      seconds,
+      formatted: `${formatSecondsTr(seconds)} sn`,
+    }));
+}
+
 // 0 mm gri → 1,5 mm teal → 3+ mm turuncu
 function diffColor(mm: number, out: number[]) {
   const stops: [number, [number, number, number]][] = [
@@ -39,9 +162,12 @@ function diffColor(mm: number, out: number[]) {
   out[0] = ca[0] + (cb[0] - ca[0]) * t; out[1] = ca[1] + (cb[1] - ca[1]) * t; out[2] = ca[2] + (cb[2] - ca[2]) * t;
 }
 
-function Slider({ def, value, active, onFocusTool, onChange, onCommit }: {
+function Slider({ def, value, active, onFocusTool, onChange, onCommit, onReset }: {
   def: ToolDef; value: number; active: boolean;
-  onFocusTool: (d: ToolDef) => void; onChange: (v: number) => void; onCommit: () => void;
+  onFocusTool: (d: ToolDef) => void;
+  onChange: (v: number) => void;
+  onCommit: () => void;
+  onReset: () => void;
 }) {
   const fill = ((value - def.min) / (def.max - def.min)) * 100;
   return (
@@ -62,9 +188,9 @@ function Slider({ def, value, active, onFocusTool, onChange, onCommit }: {
         onPointerDown={() => onFocusTool(def)}
         onFocus={() => onFocusTool(def)}
         onChange={(e) => onChange(Number(e.target.value))}
-        onPointerUp={onCommit}
-        onKeyUp={onCommit}
-        onDoubleClick={() => { onChange(0); onCommit(); }}
+        onPointerUp={() => onCommit()}
+        onKeyUp={() => onCommit()}
+        onDoubleClick={onReset}
       />
       <div className="flex justify-between font-mono text-[10px] text-slate-400 -mt-0.5">
         <span>{formatValue(def.min, def.unit)}</span>
@@ -97,9 +223,12 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const afterPos = useMemo(() => applyTools(rig, values), [rig, values]);
   const mAfter = useMemo(() => computeMeasurements(afterPos, rig.anchors, extraAnchors), [afterPos, rig, extraAnchors]);
   const [showMeasure, setShowMeasure] = useState(false);
-  const [past, setPast] = useState<ToolValues[]>([]);
-  const [future, setFuture] = useState<ToolValues[]>([]);
-  const committed = useRef<ToolValues>(zeroValues());
+  const [history, setHistory] = useState<HistorySnapshot>(() => ({
+    past: [],
+    present: zeroValues(),
+    future: [],
+  }));
+  const { past, future } = history;
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [view, setView] = useState<ViewId>("right45");
   const [mode, setMode] = useState<CompareMode>("side");
@@ -145,34 +274,25 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     if (d.view !== view) selectView(d.view);
   };
 
-  const commit = () => {
-    const prev = committed.current;
-    if (TOOLS.every((t) => prev[t.id] === values[t.id])) return;
-    setPast((p) => [...p.slice(-49), prev]);
-    setFuture([]);
-    committed.current = { ...values };
+  const commit = (next: ToolValues = values) => {
+    setHistory((h) => commitHistory(h, next));
   };
   const undo = () => {
-    if (!past.length) return;
-    const prev = past[past.length - 1];
-    setPast(past.slice(0, -1));
-    setFuture((f) => [committed.current, ...f]);
-    committed.current = prev;
-    setValues(prev);
+    const next = undoHistory(history);
+    if (next === history) return;
+    setHistory(next);
+    setValues(next.present);
   };
   const redo = () => {
-    if (!future.length) return;
-    const next = future[0];
-    setFuture(future.slice(1));
-    setPast((p) => [...p, committed.current]);
-    committed.current = next;
-    setValues(next);
+    const next = redoHistory(history);
+    if (next === history) return;
+    setHistory(next);
+    setValues(next.present);
   };
   const reset = () => {
-    setPast((p) => [...p, committed.current]);
-    setFuture([]);
-    committed.current = zeroValues();
-    setValues(zeroValues());
+    const next = zeroValues();
+    setValues(next);
+    commit(next);
   };
 
   useEffect(() => {
@@ -214,11 +334,30 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     e.preventDefault();
   };
 
+  const timingBreakdown = useMemo(
+    () => buildTimingBreakdown(head.resp?.timings),
+    [head.resp?.timings],
+  );
+  const modeUsedLabel = formatModeUsed(head.resp?.mode_used);
+
   const basic = TOOLS.filter((t) => t.basic);
   const extra = TOOLS.filter((t) => !t.basic);
   const renderSlider = (t: ToolDef) => (
-    <Slider key={t.id} def={t} value={values[t.id]} active={activeTool === t.id} onFocusTool={focusTool}
-      onChange={(v) => setValues((s) => ({ ...s, [t.id]: v }))} onCommit={commit} />
+    <Slider
+      key={t.id}
+      def={t}
+      value={values[t.id]}
+      active={activeTool === t.id}
+      onFocusTool={focusTool}
+      onChange={(v) => setValues((s) => ({ ...s, [t.id]: v }))}
+      onCommit={() => commit()}
+      onReset={() => {
+        // Çift tıklamada stale closure'a düşmemek için sıfırlanan değer doğrudan commit edilir
+        const next = resetSingleTool(values, t.id);
+        setValues(next);
+        commit(next);
+      }}
+    />
   );
 
   return (
@@ -235,7 +374,46 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
         <div className="flex flex-wrap items-center gap-2 lg:justify-end">
           {timing && (
             <span className="pill !bg-teal-light !border-teal/30 !text-teal-dark">
-              Yüklemeden modele: {(timing.totalMs / 1000).toFixed(1).replace(".", ",")} sn
+              Yüklemeden modele: {formatSecondsTr(timing.totalMs / 1000)} sn
+            </span>
+          )}
+          {timingBreakdown.length > 0 && (
+            <details className="group relative">
+              <summary className="pill cursor-pointer select-none list-none inline-flex items-center gap-1 hover:border-teal hover:text-teal">
+                <span>Süre detayı</span>
+                {modeUsedLabel && <span className="text-slate-400">({modeUsedLabel})</span>}
+                <span className="text-slate-400 group-open:rotate-180 transition-transform" aria-hidden="true">▾</span>
+              </summary>
+              <div className="absolute left-0 lg:left-auto lg:right-0 mt-1.5 z-30 w-64 rounded-2xl border border-line bg-white/95 backdrop-blur p-3 shadow-lg text-xs">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-line">
+                  <span className="label">Aşama süreleri</span>
+                  {modeUsedLabel && (
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-teal-light text-teal-dark">
+                      mod: {modeUsedLabel}
+                    </span>
+                  )}
+                </div>
+                <dl className="space-y-1">
+                  {timingBreakdown.map((item) => (
+                    <div
+                      key={item.key}
+                      className={`flex items-center justify-between gap-3 ${
+                        item.key === "total"
+                          ? "pt-1.5 mt-1.5 border-t border-line font-semibold text-ink"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      <dt className="truncate" title={item.key}>{item.label}</dt>
+                      <dd className="font-mono tabular-nums text-ink whitespace-nowrap">{item.formatted}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </details>
+          )}
+          {head.resp?.fallback_notice && (
+            <span role="status" className="pill !bg-amber-50 !border-amber-200 !text-amber-900">
+              {head.resp.fallback_notice}
             </span>
           )}
           <span className="pill">{head.source === "demo" ? "Demo kafa" : `İş ${head.resp?.job_id ?? ""} · ${head.resp?.mode_used === "full" ? "tam kalite" : "hızlı mod"}`}</span>

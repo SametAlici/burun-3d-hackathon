@@ -13,6 +13,7 @@ import {
   SLOT_LABELS,
   getApiBase,
   health,
+  isServerError,
   reconstruct,
   setApiBase,
   type ReconResponse,
@@ -39,6 +40,34 @@ interface ErrorState {
 }
 
 const PHOTO_SLOT_ORDER: Slot[] = ["front", "right45", "left45", "right90", "left90"];
+
+export const FAST_FALLBACK_NOTICE = "Tam kalite başarısız oldu, hızlı modla üretildi";
+export const FAST_FALLBACK_RETRYING_NOTICE = "Tam kalite başarısız oldu, hızlı modla yeniden deneniyor…";
+
+/**
+ * Tam kalite isteği 5xx sunucu hatası verirse hızlı modla bir kez yeniden dener.
+ * Ağ hataları, 4xx hataları, iptal sinyali ve zaten hızlı moddaki istekler yeniden denenmez.
+ */
+export async function reconstructWithFallback(
+  runner: typeof reconstruct,
+  base: string,
+  files: Partial<Record<Slot, File>>,
+  mode: ReconMode,
+  signal?: AbortSignal,
+  onFallbackStart?: () => void,
+): Promise<{ resp: ReconResponse; fellBack: boolean }> {
+  try {
+    const resp = await runner(base, files, mode, signal);
+    return { resp, fellBack: false };
+  } catch (err) {
+    if (signal?.aborted || mode !== "full" || !isServerError(err)) {
+      throw err;
+    }
+    onFallbackStart?.();
+    const resp = await runner(base, files, "fast", signal);
+    return { resp, fellBack: true };
+  }
+}
 
 function normalizeBase(url: string): string {
   return url.trim().replace(/\/+$/, "");
@@ -467,17 +496,31 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
     }, 100);
 
     try {
-      const resp = await reconstruct(cleanBase, files, mode, controller.signal);
+      const { resp, fellBack } = await reconstructWithFallback(
+        reconstruct,
+        cleanBase,
+        files,
+        mode,
+        controller.signal,
+        () => setNotice(FAST_FALLBACK_RETRYING_NOTICE),
+      );
       const totalElapsed = Math.round(performance.now() - startedAt);
       stopTimer();
       abortRef.current = null;
       setElapsedMs(totalElapsed);
       setIsGenerating(false);
-      props.onResult(resp, cleanBase, totalElapsed);
+      if (fellBack) {
+        setNotice(FAST_FALLBACK_NOTICE);
+      }
+      const finalResp = fellBack
+        ? { ...resp, fallback_notice: FAST_FALLBACK_NOTICE }
+        : resp;
+      props.onResult(finalResp, cleanBase, totalElapsed);
     } catch (err) {
       stopTimer();
       abortRef.current = null;
       setIsGenerating(false);
+      setNotice(null);
 
       const isAbort =
         controller.signal.aborted ||
@@ -609,7 +652,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
             </span>
           </div>
 
-          {notice && (
+          {notice && !isGenerating && (
             <div
               role="status"
               className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs sm:text-sm text-amber-900"
@@ -813,6 +856,15 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
                 }}
               />
             </div>
+
+            {notice && (
+              <p
+                role="status"
+                className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-900"
+              >
+                {notice}
+              </p>
+            )}
           </section>
         )}
 

@@ -10,6 +10,8 @@ export interface ReconResponse {
   timings: Record<string, number>;
   warnings: string[];
   errors_px: Record<string, number>;
+  /** Tam kalite 5xx hatası sonrası hızlı moda düşüldüğünde istemci tarafında eklenir. */
+  fallback_notice?: string;
 }
 
 export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "bottom" | "video";
@@ -29,10 +31,20 @@ export const OPTIONAL_SLOTS: Slot[] = ["right90", "left90", "bottom", "video"];
 
 export class ApiError extends Error {
   warnings: string[];
-  constructor(message: string, warnings: string[] = []) {
+  status?: number;
+  constructor(message: string, warnings: string[] = [], status?: number) {
     super(message);
+    this.name = "ApiError";
     this.warnings = warnings;
+    this.status = status;
   }
+}
+
+/** Hatanın 5xx sunucu hatası olup olmadığını döndürür (ağ ve 4xx hataları hariç). */
+export function isServerError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  if (typeof err.status === "number") return err.status >= 500 && err.status < 600;
+  return /(?:sunucu hatası|HTTP|status)\s*[:(]?\s*5\d{2}\b/i.test(err.message);
 }
 
 const KEY = "burun3d.apiBase";
@@ -63,7 +75,7 @@ export function absUrl(base: string, path: string): string {
 
 export async function health(base: string): Promise<{ ok: boolean; gpu?: string; device?: string }> {
   const r = await fetch(`${base}/health`, { cache: "no-store" });
-  if (!r.ok) throw new ApiError(`Sunucu yanıt vermedi (${r.status})`);
+  if (!r.ok) throw new ApiError(`Sunucu yanıt vermedi (${r.status})`, [], r.status);
   return r.json();
 }
 
@@ -84,8 +96,8 @@ export async function reconstruct(
   }
   if (r.status === 422) {
     const body = await r.json().catch(() => ({}));
-    throw new ApiError(body.error ?? "Fotoğraflar işlenemedi.", body.warnings ?? []);
+    throw new ApiError(body.error ?? "Fotoğraflar işlenemedi.", body.warnings ?? [], r.status);
   }
-  if (!r.ok) throw new ApiError(`Model oluşturulamadı (sunucu hatası ${r.status}).`);
+  if (!r.ok) throw new ApiError(`Model oluşturulamadı (sunucu hatası ${r.status}).`, [], r.status);
   return r.json();
 }
