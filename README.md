@@ -31,7 +31,8 @@ FLAME dosyaları lisans gereği repoda yoktur: https://flame.is.tue.mpg.de/ adre
 | --- | --- | --- |
 | [FLAME 2023 Open](https://flame.is.tue.mpg.de/) | Kafa şablonu, sabit topoloji | CC-BY-4.0 |
 | FLAME texture/UV, vertex maskeleri, MediaPipe embedding | UV, burun bölgesi, landmark eşlemesi | FLAME lisansı (araştırma) |
-| [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker) | 478 yüz noktası, poz | Apache 2.0 |
+| [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker) | 478 yüz noktası, poz, iris (ölçek kontrolü) | Apache 2.0 |
+| [MediaPipe Image Segmenter (selfie_multiclass)](https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter) | Profil fotoğraflarında kişi/saç/cilt ayrımı → profil çizgisi | Apache 2.0 |
 | [face-parsing (SegFormer)](https://huggingface.co/jonathandinu/face-parsing) | Yüz/ten maskesi | Ticari olmayan araştırma ⚠️ |
 | [MICA](https://github.com/Zielon/MICA) | Metrik şekil başlangıcı | Ticari olmayan araştırma ⚠️ |
 | [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | Türevlenebilir render | NVIDIA Source Code License (ticari olmayan) ⚠️ |
