@@ -4,6 +4,7 @@ Laptop ajanı her görevden sonra en üste yeni bir satır ekler (en yeni en üs
 
 | Zaman | Görev | Durum | Süreler / ölçümler | Not / sorun |
 | --- | --- | --- | --- | --- |
+| 2026-12-05 17:06 | Çalıştırma kuyruğu: İş 1, 2, 3, 6 | TAMAM (İş 4–5 bekliyor) | pytest 6 passed (3.78s); template.glb 0.22 MB; Engine startup 0.3 sn; /health OK | `libgles2` kuruldu (MediaPipe); `nose-api.service` açık (`0.0.0.0:8000`); İş 4–5 için `samples/` fotoğraf bekliyor; dış IP erişimi için Windows firewall kuralları gerekiyor |
 | 2026-12-05 16:46 | Kurulum (WSL2, CUDA 12.8, PyTorch cu128, nvdiffrast, FLAME, Claude Code) | Kurulum tamam | matmul 157 ms; nvdiffrast 1024x1024: 0.71 ms/kare (kaplama %32) | 5 FLAME dosyası backend/assets/flame/ içinde; Claude Code 2.1.337 kurulu; C:\nose_foto bulunamadı (samples/ boş) |
 | — | — | Başlamadı | — | — |
 
@@ -11,4 +12,4 @@ Laptop ajanı her görevden sonra en üste yeni bir satır ekler (en yeni en üs
 
 - Laptop IP (hotspot / ağ): `10.7.216.117`
 - API adresi: `http://10.7.216.117:8000`
-- GPU / sürücü / PyTorch / CUDA: NVIDIA GeForce RTX 5060 Laptop GPU (8.0 GB, compute capability 12.0 / sm_120) / Sürücü 591.86 / PyTorch 2.11.0+cu128 / CUDA 12.8 (`nvcc 12.8.93`) / `nvdiffrast 0.4.0` (`0.71 ms/kare` @ 1024x1024)
+- GPU / sürücü / PyTorch / CUDA: NVIDIA GeForce RTX 5060 Laptop GPU (8.0 GB, compute capability 12.0 / sm_120) / Sürücü 591.86 / PyTorch 2.11.0+cu128 / CUDA 12.8 (`nvcc 12.8.93`) / `nvdiffrast 0.4.0` (`0.71–0.80 ms/kare` @ 1024x1024)

@@ -10,7 +10,7 @@ cd ~/nose && git pull --rebase && source ~/miniforge3/etc/profile.d/conda.sh && 
 
 ---
 
-## İş 1 — Ortam doğrulaması ve envanter · BEKLIYOR
+## İş 1 — Ortam doğrulaması ve envanter · TAMAM
 
 ```bash
 python setup/check_gpu.py
@@ -23,7 +23,7 @@ Kayda yaz: tüm çıktılar. Ayrıca `docs/LAPTOP_DURUM.md` "Bağlantı bilgisi"
 
 ---
 
-## İş 2 — Backend testleri (GPU'da) · BEKLIYOR
+## İş 2 — Backend testleri (GPU'da) · TAMAM
 
 ```bash
 cd ~/nose/backend
@@ -33,7 +33,7 @@ python -m pytest -q tests
 Beklenen: `6 passed`. İlk çalıştırmada MediaPipe modeli `backend/assets/weights/` altına indirilir (commit edilmez).
 Kayda yaz: pytest çıktısının tamamı.
 
-## İş 3 — FLAME dosyalarını doğrula, şablon GLB · BEKLIYOR
+## İş 3 — FLAME dosyalarını doğrula, şablon GLB · TAMAM
 
 Ön koşul: FLAME dosyaları `backend/assets/flame/` içinde. Yoksa bu işi HATA yap ve "FLAME dosyaları eksik" yaz.
 ```bash
@@ -66,7 +66,7 @@ Kayda yaz: her kişi için çıktıdaki JSON özeti (timings, errors_px, yaw, wa
 Kullanıcıya `out/run/<kişi>/overlays/` görüntülerine (mavi mesh çizgileri yüze oturuyor mu) ve
 `out/run/<kişi>/head.glb` dosyasına bakmasını söyle. Hiçbirini commit etme.
 
-## İş 6 — API sunucusu (Mac arayüzü buna bağlanacak) · BEKLIYOR
+## İş 6 — API sunucusu (Mac arayüzü buna bağlanacak) · TAMAM
 
 ```bash
 cd ~/nose/backend
