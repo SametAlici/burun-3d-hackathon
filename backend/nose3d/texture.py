@@ -200,31 +200,61 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     tex[vi_idx[sn, 0], vi_idx[sn, 1]] = bl[sn]
     known[vi_idx[sn, 0], vi_idx[sn, 1]] = True
 
-    # Görülmeyen bölgeler: önce makul bir taban renk (görülen ten ortancası), sonra kenarlardan yumuşak geçiş
-    if known.any():
-        base_col = np.median(tex[known], axis=0)
-    else:
-        base_col = np.array([0.8, 0.65, 0.55], np.float32)
+    # Görülmeyen bölgeler (kafa arkası, çene altı): rengi UV haritasında değil MESH üzerinde yay.
+    # UV dikişinin iki yanı mesh'te komşu olduğundan sonuç dikişte kesintisiz olur (UV'de inpaint zikzak bırakıyordu).
     unknown_valid = valid & ~known
-    tex[unknown_valid] = base_col
-    small = 256
-    t8 = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
-    hole = (unknown_valid).astype(np.uint8) * 255
-    t_small = cv2.resize(t8, (small, small), interpolation=cv2.INTER_AREA)
-    h_small = cv2.resize(hole, (small, small), interpolation=cv2.INTER_NEAREST)
-    filled_small = cv2.inpaint(t_small, h_small, 6, cv2.INPAINT_TELEA)
-    filled = cv2.resize(filled_small, (S, S), interpolation=cv2.INTER_LINEAR)
-    out = t8.copy()
-    out[unknown_valid] = filled[unknown_valid]
-    # Görülen–görülmeyen sınırını yumuşat
-    k = cv2.GaussianBlur(known.astype(np.float32), (0, 0), 3)
-    mix = np.clip(k, 0, 1)[..., None]
-    out = (out.astype(np.float32) * np.where(known[..., None], 1.0, 1 - mix) +
-           t8.astype(np.float32) * np.where(known[..., None], 0.0, mix)).astype(np.uint8)
-    out[known] = t8[known]
+    if unknown_valid.any():
+        tex = _fill_unseen_on_mesh(tex, known, unknown_valid, raster, np.asarray(faces), len(verts))
+    out = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
     # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
     out = _dilate(out, valid, iters=8)
     return TextureResult(image=out, coverage=coverage, seconds=time.time() - t0)
+
+
+def _fill_unseen_on_mesh(tex: np.ndarray, known: np.ndarray, unknown: np.ndarray, raster: UVRaster,
+                         faces: np.ndarray, n_verts: int, iters: int = 400) -> np.ndarray:
+    """Görülen texel'lerden vertex renkleri → bilinmeyen vertex'lere mesh komşuluğuyla yayılım → görülmeyen
+    texel'ler barisentrik vertex rengiyle doldurulur."""
+    import scipy.sparse as sp
+
+    tex = tex.copy()
+    fk, bk, ck = raster.face_id[known], raster.bary[known], tex[known]
+    vsum = np.zeros((n_verts, 3))
+    vw = np.zeros(n_verts)
+    for j in range(3):
+        idx = faces[fk, j]
+        w = bk[:, j].astype(np.float64)
+        vw += np.bincount(idx, weights=w, minlength=n_verts)
+        for ch in range(3):
+            vsum[:, ch] += np.bincount(idx, weights=w * ck[:, ch], minlength=n_verts)
+    vknown = vw > 0.5
+    col = np.zeros((n_verts, 3))
+    col[vknown] = vsum[vknown] / vw[vknown, None]
+    e = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    e = np.unique(np.sort(e, 1), axis=0)
+    A = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])),
+                      shape=(n_verts, n_verts)).tocsr()
+    have = vknown.copy()
+    for _ in range(iters):
+        if have.all():
+            break
+        s_ = A @ (col * have[:, None])
+        cnt = A @ have.astype(np.float64)
+        upd = (~have) & (cnt > 0)
+        if not upd.any():
+            break
+        col[upd] = s_[upd] / cnt[upd, None]
+        have |= upd
+    if not have.all():
+        col[~have] = np.median(col[have], axis=0) if have.any() else 0.6
+    # Bilinmeyen vertex renklerini yumuşat (ani lekeler olmasın)
+    deg = np.asarray(A.sum(1)).reshape(-1)
+    for _ in range(25):
+        avg = (A @ col) / np.maximum(deg, 1)[:, None]
+        col[~vknown] = 0.5 * col[~vknown] + 0.5 * avg[~vknown]
+    fu, bu = raster.face_id[unknown], raster.bary[unknown]
+    tex[unknown] = (col[faces[fu]] * bu[..., None]).sum(1)
+    return tex
 
 
 def _dilate(img: np.ndarray, valid: np.ndarray, iters: int = 8) -> np.ndarray:
