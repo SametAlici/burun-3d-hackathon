@@ -19,10 +19,10 @@ from PIL import Image, ImageOps
 
 from . import config
 
-SLOTS = ["front", "right45", "left45", "right90", "left90"]
+SLOTS = ["front", "right45", "left45", "right90", "left90", "bottom"]
 REQUIRED = ["front", "right45", "left45"]
 SLOT_TR = {"front": "Ön fotoğraf", "right45": "Sağ çapraz", "left45": "Sol çapraz",
-           "right90": "Sağ profil", "left90": "Sol profil"}
+           "right90": "Sağ profil", "left90": "Sol profil", "bottom": "Alttan"}
 EXPECTED_YAW = {"front": 0.0, "right45": 45.0, "left45": -45.0, "right90": 90.0, "left90": -90.0}
 
 BLUR_MIN = float(__import__("os").environ.get("NOSE_BLUR_MIN", 25.0))

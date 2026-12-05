@@ -55,6 +55,9 @@ def main():
     lefts = [(p, v) for p, v in usable if 15 <= v.yaw <= 70]
     if lefts:
         chosen["left45"] = min(lefts, key=lambda pv: abs(pv[1].yaw - 45))[0]
+    bottoms = [(p, v) for p, v in rows if v.lmk is not None and v.pitch < -25]
+    if bottoms:
+        chosen["bottom"] = min(bottoms, key=lambda pv: pv[1].pitch)[0]
     for slot, p in chosen.items():
         shutil.copy(p, dst / f"{slot}{p.suffix.lower() if p.suffix.lower() != '.jpeg' else '.jpg'}")
         print(f"→ {slot:8s} = {p.name}")

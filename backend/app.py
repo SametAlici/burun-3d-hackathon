@@ -57,6 +57,7 @@ async def reconstruct(
     left45: UploadFile | None = File(None),
     right90: UploadFile | None = File(None),
     left90: UploadFile | None = File(None),
+    bottom: UploadFile | None = File(None),       # alttan (çene altı / burun delikleri) — isteğe bağlı
     video: UploadFile | None = File(None),
 ):
     if ENGINE is None:
@@ -68,7 +69,7 @@ async def reconstruct(
     try:
         inputs = {}
         for slot, up in (("front", front), ("right45", right45), ("left45", left45),
-                         ("right90", right90), ("left90", left90)):
+                         ("right90", right90), ("left90", left90), ("bottom", bottom)):
             p = await _save(up, in_dir / slot)
             if p is not None:
                 inputs[slot] = p

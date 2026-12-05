@@ -12,7 +12,7 @@ export interface ReconResponse {
   errors_px: Record<string, number>;
 }
 
-export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "video";
+export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "bottom" | "video";
 
 export const SLOT_LABELS: Record<Slot, string> = {
   front: "Ön",
@@ -20,11 +20,12 @@ export const SLOT_LABELS: Record<Slot, string> = {
   left45: "Sol çapraz (~45°)",
   right90: "Sağ profil (90°)",
   left90: "Sol profil (90°)",
+  bottom: "Alttan (çene altı)",
   video: "Kısa video (5–10 sn)",
 };
 
 export const REQUIRED_SLOTS: Slot[] = ["front", "right45", "left45"];
-export const OPTIONAL_SLOTS: Slot[] = ["right90", "left90", "video"];
+export const OPTIONAL_SLOTS: Slot[] = ["right90", "left90", "bottom", "video"];
 
 export class ApiError extends Error {
   warnings: string[];

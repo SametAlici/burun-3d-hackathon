@@ -26,7 +26,8 @@ def iris_scale(views, cameras: dict, verts: np.ndarray, masks: dict[str, np.ndar
         return {"iris_mm": None, "scale": 1.0, "n": 0}
     est = []
     for v in views:
-        if getattr(v, "lmk", None) is None or v.lmk.shape[0] < 478 or abs(v.yaw) > 20 or v.slot not in cameras:
+        if (getattr(v, "lmk", None) is None or v.lmk.shape[0] < 478 or abs(v.yaw) > 20 or abs(v.pitch) > 20
+                or v.slot not in cameras):
             continue
         cam = cameras[v.slot]
         R, t, f = np.asarray(cam["R"]), np.asarray(cam["t"]), cam["f"]

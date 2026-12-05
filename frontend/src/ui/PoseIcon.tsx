@@ -74,6 +74,21 @@ export default function PoseIcon({ slot, className = "w-16 h-16" }: PoseIconProp
         </g>
       )}
 
+      {slot === "bottom" && (
+        <g>
+          {/* Alttan bakış: çene altı, burun delikleri yukarıda */}
+          <path d="M16 22c2 14 8 26 16 26s14-12 16-26" />
+          <path d="M22 44c3 3.5 6.5 5 10 5s7-1.5 10-5" />
+          <ellipse cx="28.5" cy="21" rx="2.6" ry="1.6" />
+          <ellipse cx="35.5" cy="21" rx="2.6" ry="1.6" />
+          <path d="M25 17c2-4 12-4 14 0" />
+          <path d="M26.5 30c3 1.6 8 1.6 11 0" />
+          {/* Yukarı bakış oku */}
+          <path d="M32 62v-8" />
+          <path d="M29 57l3-3 3 3" />
+        </g>
+      )}
+
       {slot === "video" && (
         <g>
           {/* Curved sweeping arrow above camera */}

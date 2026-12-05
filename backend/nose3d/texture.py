@@ -124,6 +124,23 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     N = torch.nn.functional.normalize((VN[tri] * bar[..., None]).sum(1), dim=-1)
     T = P.shape[0]
 
+    # Boyun + çene altı: göz hizasındaki fotoğraflar buraları çok yatık görür; gölge ve sakal sınırı yüzeye gerilerek
+    # dikey çizgiler / "çift çene" yapar. Bu texel'lerde yalnız yüzeye neredeyse dik bakan görünümler (alttan foto,
+    # ön) kullanılır; gerisi yumuşak dolgudan gelir ve en sonda bölge yumuşatılır.
+    strict = torch.zeros(T, dtype=torch.bool, device=dev)
+    if masks:
+        nv = len(verts)
+        sel = np.zeros(nv, bool)
+        for k in ("neck", "boundary"):
+            if k in masks:
+                sel[masks[k]] = True
+        if "lips" in masks and len(masks["lips"]):
+            lip_y = float(verts[masks["lips"], 1].min())
+            vn_np = VN.cpu().numpy()
+            sel |= (vn_np[:, 1] < -0.35) & (verts[:, 1] < lip_y - 0.01)   # çene altı (aşağı bakan yüzey)
+        face_strict = torch.as_tensor(sel[np.asarray(faces)].sum(1) >= 2, device=dev)
+        strict = face_strict[fid]
+
     colors, weights, slots = [], [], []
     for view in views:
         cam = cameras.get(view.slot)
@@ -159,6 +176,9 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         # Görüntü kenarına yaklaşınca ağırlık azalsın
         edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
         w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
+        if strict.any():
+            k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
+            w = torch.where(strict, w * k_s * k_s * (3 - 2 * k_s), w)
         seg = getattr(view, "seg", None)
         if seg is not None:
             # Arka planı (duvar) dokuya sızdırma: kişi maskesini 3 px daralt, dışında kalan örnekleri at
@@ -215,6 +235,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                                    views, cameras)
         except Exception as e:  # ayrıntı eklenemezse düz dolgu kalır
             print("SAÇ AYRINTISI HATASI:", repr(e))
+    # Boyun/çene altı bölgesini yumuşat (kalan çizgi ve lekeler gitsin); yalnız bölge içinde normalize bulanıklık
+    st = np.zeros((S, S), np.float32)
+    st[vi_idx[:, 0], vi_idx[:, 1]] = strict.cpu().numpy().astype(np.float32)
+    if st.any():
+        st_soft = cv2.GaussianBlur(st, (0, 0), 3)
+        num = cv2.GaussianBlur(tex * st[..., None], (0, 0), 7)
+        den = cv2.GaussianBlur(st, (0, 0), 7)[..., None]
+        smooth_col = num / np.maximum(den, 1e-6)
+        a = np.clip(st_soft, 0, 1)[..., None] * 0.85
+        tex = np.where(valid[..., None], tex * (1 - a) + smooth_col * a, tex)
     out = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
     # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
     out = _dilate(out, valid, iters=8)
