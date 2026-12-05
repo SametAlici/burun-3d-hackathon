@@ -143,7 +143,7 @@ class Engine:
                     v = views.get(slot)
                     if v is None or v.lmk is not None:
                         continue
-                    edge = profile_edge(v.image)
+                    edge = profile_edge(v.image, image_hi=v.image_hi)
                     if edge is None:
                         warnings.append(f"{SLOT_TR[slot]}: Profil çizgisi çıkarılamadı; bu fotoğraf kullanılmadı.")
                         continue

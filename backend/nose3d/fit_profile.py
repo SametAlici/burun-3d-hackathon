@@ -910,10 +910,24 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
     with torch.no_grad():
         verts = current_verts()
         cams = dict(fit.cameras)
+        errs = dict(fit.errors_px)
         Rl = batch_rodrigues(rvec_lm) @ C
+        fl = torch.exp(log_f) * longs_lm
         for i, v in enumerate(lmv):
             cams[v.slot] = {"R": Rl[i].cpu().numpy().tolist(), "t": tvec_lm[i].cpu().numpy().tolist(),
-                            "f": float(torch.exp(log_f) * longs_lm[i]), "cx": float(cxy_lm[i, 0]), "cy": float(cxy_lm[i, 1])}
+                            "f": float(fl[i]), "cx": float(cxy_lm[i, 0]), "cy": float(cxy_lm[i, 1])}
+        if len(lmv):
+            # İyileştirilmiş vertex ve kameralarla landmark hatalarını yeniden hesapla (fit_fast görünürlük ağırlığı)
+            lm3d = landmarks_3d(verts[None], faces, face_idx, bary)[0]
+            Xc = torch.einsum("nij,lj->nli", Rl, lm3d) + tvec_lm[:, None]
+            uv = Xc[..., :2] / Xc[..., 2:3].clamp(min=1e-3) * fl[:, None, None] + cxy_lm[:, None]
+            vn = vertex_normals(verts[None], faces)[0]
+            n = (vn[faces[face_idx]] * bary[..., None]).sum(1)
+            cos = -torch.einsum("nij,lj->nli", Rl, n)[..., 2]
+            vis = ((cos - 0.05) / 0.3).clamp(0, 1)
+            err = ((uv - tgt_lm).norm(dim=-1) * vis).sum(1) / vis.sum(1).clamp(min=1)
+            for i, v in enumerate(lmv):
+                errs[v.slot] = float(err[i])
         perr = {}
         for k, pv in enumerate(profiles):
             R = batch_rodrigues(rvec_pr[k][None])[0] @ C
@@ -926,7 +940,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         contour_after = sil_loss_all(verts, include_pr=has_pr, return_errs=True) if (use_face_sil and not sil_failed) else {}
     new_fit = FitResult(shape=shape.detach().cpu().numpy()[0], expr=expr.detach().cpu().numpy()[0],
                         jaw=jaw.detach().cpu().numpy()[0], verts=verts.cpu().numpy(), cameras=cams,
-                        errors_px=fit.errors_px, losses=fit.losses + losses, seconds=fit.seconds)
+                        errors_px=errs, losses=fit.losses + losses, seconds=fit.seconds)
     secs = time.time() - t0
     sil_msg = ""
     if contour_before or contour_after:

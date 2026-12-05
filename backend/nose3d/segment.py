@@ -68,7 +68,120 @@ class ProfileEdge:
     mask: np.ndarray       # sınıf maskesi
 
 
-def profile_edge(image: np.ndarray, cat: np.ndarray | None = None) -> ProfileEdge | None:
+def snap_profile_points(
+    pts: np.ndarray,
+    facing: int,
+    image: np.ndarray,
+    image_hi: np.ndarray | None = None,
+    grad_thresh: float = 8.0,
+) -> np.ndarray:
+    """Profil kenar noktalarını cilt→arka plan yönündeki en güçlü yatay görüntü gradyanına oturtur.
+
+    256×256 MediaPipe maskesi görüntü boyutuna büyütüldüğünde 3–5 px yumuşak kalır; bu adım her noktayı
+    ±max(6 px, 0.006×uzun kenar) penceresi içinde yüksek çözünürlüklü (varsa) görüntünün Sobel-x
+    tepesine kaydırır. Gradyan eşiği aşılmazsa orijinal maske noktası korunur.
+    """
+    out = np.asarray(pts, dtype=np.float32).copy()
+    if len(out) == 0 or image is None or image.size == 0:
+        return out
+
+    H, W = image.shape[:2]
+    src = image_hi if (image_hi is not None and image_hi.size > 0) else image
+    H_s, W_s = src.shape[:2]
+    if H < 2 or W < 2 or H_s < 3 or W_s < 3:
+        return out
+
+    gray = cv2.cvtColor(src, cv2.COLOR_RGB2GRAY) if src.ndim == 3 else src
+    gray_blur = cv2.GaussianBlur(gray.astype(np.float32), (3, 3), 0.8)
+    # Sobel-x (ksize=3) dikey [1,2,1] toplamı 4'tür → 0.25 ölçeğiyle piksel-başı kontrast birimine çevir
+    gx = cv2.Sobel(gray_blur, cv2.CV_32F, 1, 0, ksize=3) * 0.25
+
+    sx = W_s / float(W)
+    sy = H_s / float(H)
+    # Arama yarıçapı: fit görüntüsünde en az ±6 px; büyük görüntülerde 0.006×uzun kenar ile ölçeklenir
+    radius_img = max(6.0, 0.006 * max(H, W))
+    radius_s = max(1, min(int(round(radius_img * sx)), max(1, W_s // 4)))
+    span_in = max(6, radius_s)
+    span_out = max(10, 2 * radius_s)
+
+    ys_s = np.clip(np.round(out[:, 1] * sy - 0.5).astype(np.int32), 0, H_s - 1)
+    xs_s_f = out[:, 0] * sx - 0.5
+    xs_c = np.clip(np.round(xs_s_f).astype(np.int32), 0, W_s - 1)
+
+    # 1. geçiş: her satır için cilt–arka plan parlaklık farkı (beklenen gradyan işareti için)
+    diffs = np.zeros(len(out), dtype=np.float32)
+    has_diff = np.zeros(len(out), dtype=bool)
+    for i in range(len(out)):
+        y_s = int(ys_s[i])
+        x_c = int(xs_c[i])
+        lo = max(1, x_c - radius_s)
+        hi = min(W_s - 2, x_c + radius_s)
+        if lo > hi:
+            continue
+        if facing > 0:
+            in_lo, in_hi = max(0, lo - span_in), lo
+            out_lo, out_hi = hi + 1, min(W_s, hi + 1 + span_out)
+        else:
+            in_lo, in_hi = hi + 1, min(W_s, hi + 1 + span_in)
+            out_lo, out_hi = max(0, lo - span_out), lo
+        if in_hi <= in_lo or out_hi <= out_lo:
+            continue
+        skin_val = float(np.median(gray_blur[y_s, in_lo:in_hi]))
+        bg_val = float(np.median(gray_blur[y_s, out_lo:out_hi]))
+        diffs[i] = bg_val - skin_val
+        has_diff[i] = True
+
+    valid_diffs = diffs[has_diff & (np.abs(diffs) >= 5.0)]
+    global_diff = float(np.median(valid_diffs)) if len(valid_diffs) else 0.0
+
+    # 2. geçiş: cilt→arka plan işaretli, maske kenarına yakın en güçlü yatay gradyana oturt
+    sigma_d = float(radius_s)
+    for i in range(len(out)):
+        d = float(diffs[i]) if has_diff[i] and abs(float(diffs[i])) >= 5.0 else global_diff
+        if abs(d) < 5.0:
+            continue
+        expected_sign = 1.0 if (facing * d) > 0.0 else -1.0
+
+        y_s = int(ys_s[i])
+        x_c = int(xs_c[i])
+        lo = max(1, x_c - radius_s)
+        hi = min(W_s - 2, x_c + radius_s)
+        if lo > hi:
+            continue
+
+        row_gx = gx[y_s]
+        g_win = row_gx[lo:hi + 1] * expected_sign
+        ok = g_win > grad_thresh
+        if not np.any(ok):
+            continue
+
+        # Benzer güçteki iki gradyanda maske kenarına daha yakın olanı yeğle (arka plan gürültüsüne dayanıklı)
+        xs = np.arange(lo, hi + 1, dtype=np.float32)
+        prox = np.exp(-0.5 * ((xs - float(xs_s_f[i])) / sigma_d) ** 2)
+        scores = np.where(ok, g_win * prox, -1.0)
+        best_k = lo + int(np.argmax(scores))
+
+        # Yerel tepede parabolik alt-piksel iyileştirme
+        gm = float(row_gx[best_k - 1] * expected_sign)
+        g0 = float(row_gx[best_k] * expected_sign)
+        gp = float(row_gx[best_k + 1] * expected_sign)
+        denom = gm - 2.0 * g0 + gp
+        if g0 >= gm and g0 >= gp and denom < -1e-6:
+            delta = float(np.clip(0.5 * (gm - gp) / denom, -0.5, 0.5))
+        else:
+            delta = 0.0
+
+        x_s_new = best_k + delta + 0.5
+        out[i, 0] = float(np.clip(x_s_new / sx, 0.5, W - 0.5))
+
+    return out
+
+
+def profile_edge(
+    image: np.ndarray,
+    cat: np.ndarray | None = None,
+    image_hi: np.ndarray | None = None,
+) -> ProfileEdge | None:
     cat = segment(image) if cat is None else cat
     person = (cat != BG).astype(np.uint8)
     # En büyük bileşen (kişi) — gürültüyü at
@@ -109,6 +222,9 @@ def profile_edge(image: np.ndarray, cat: np.ndarray | None = None) -> ProfileEdg
         xm = cv2.medianBlur(pts[:, 0].reshape(-1, 1).astype(np.float32), 5).reshape(-1)
         keep = np.abs(pts[:, 0] - xm) < 0.02 * W
         pts = pts[keep]
+    # 256×256 maske kenarını yüksek çözünürlüklü görüntü gradyanına oturt (burun sırtı/kemeri netleşir)
+    if len(pts) > 0:
+        pts = snap_profile_points(pts, facing, image, image_hi=image_hi)
     return ProfileEdge(points=pts, facing=facing, face_top=top, face_bottom=bottom, mask=cat)
 
 
