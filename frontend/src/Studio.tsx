@@ -10,8 +10,14 @@ type Screen =
   | { kind: "editor"; head: HeadData; totalMs: number | null; warnings: string[] }
   | { kind: "error"; message: string };
 
-export default function Studio() {
+export default function Studio({ initialDemo = false }: { initialDemo?: boolean }) {
   const [screen, setScreen] = useState<Screen>({ kind: "upload" });
+  useEffect(() => {
+    if (!initialDemo || new URLSearchParams(window.location.search).has("job")) return;
+    setScreen({ kind: "loading", label: "Demo kafa hazırlanıyor…" });
+    const timer = window.setTimeout(() => setScreen({ kind: "editor", head: demoHead(), totalMs: null, warnings: [] }), 30);
+    return () => window.clearTimeout(timer);
+  }, [initialDemo]);
 
   const onResult = async (resp: ReconResponse, apiBase: string, elapsedMs: number) => {
     const t0 = performance.now();

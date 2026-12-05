@@ -32,7 +32,7 @@ export default function App() {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); navigate("/");
   };
-  if (!studio) return <LandingPage onStudio={() => navigate("/#/studio")} />;
+  if (!studio) return <LandingPage onStudio={(demo = false) => navigate(demo ? "/?demo=1#/studio" : "/#/studio")} />;
   return (
     <div className={`studio-page ${ambientMotion ? "studio-motion" : "studio-still"}`}>
       <div className="studio-atmosphere" aria-hidden="true"><i /><i /><i /><span /></div>
@@ -46,7 +46,7 @@ export default function App() {
         </div>
       </header>
       <div className="studio-content">
-        <Suspense fallback={<div className="studio-loading" role="status">Stüdyo hazırlanıyor…</div>}><Studio /></Suspense>
+        <Suspense fallback={<div className="studio-loading" role="status">Stüdyo hazırlanıyor…</div>}><Studio initialDemo={new URLSearchParams(window.location.search).get("demo") === "1"} /></Suspense>
       </div>
     </div>
   );
