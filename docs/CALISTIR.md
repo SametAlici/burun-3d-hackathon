@@ -86,7 +86,7 @@ yönetici PowerShell ile şu iki komutu çalıştırması gerekir:
 
 ---
 
-## İş 7 — Sunucuyu yeni kodla yeniden başlat (doku + yeni arayüz) · BEKLIYOR
+## İş 7 — Sunucuyu yeni kodla yeniden başlat (doku + yeni arayüz) · TAMAM
 
 ```bash
 cd ~/nose && git pull --rebase
