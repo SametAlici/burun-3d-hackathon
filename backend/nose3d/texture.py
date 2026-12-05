@@ -493,9 +493,17 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             ao_t = (torch.as_tensor(ao, device=dev)[tri] * bar).sum(1).cpu().numpy()
             aog = np.ones((S, S), np.float32)
             aog[vi_idx[:, 0], vi_idx[:, 1]] = ao_t
-            k = np.clip((0.72 - aog) / (0.72 - 0.22), 0, 1)
+            # Burun maskesi içinde (delik tabanı sığ ve aşağı açık → ao ~0.5–0.8) daha geniş eşik; dışında yalnız derin
+            nm = np.zeros(len(verts), np.float32)
+            nm[masks["nose"]] = 1.0
+            nm_t = (torch.as_tensor(nm, device=dev)[tri] * bar).sum(1).cpu().numpy()
+            nmg = np.zeros((S, S), np.float32)
+            nmg[vi_idx[:, 0], vi_idx[:, 1]] = nm_t
+            hi = 0.72 + 0.16 * nmg
+            lo = 0.22 + 0.23 * nmg
+            k = np.clip((hi - aog) / (hi - lo), 0, 1)
             k = k * k * (3 - 2 * k)
-            shade = 1.0 - 0.82 * k
+            shade = 1.0 - 0.85 * k
             shade = cv2.GaussianBlur(shade, (0, 0), 2)
             tex = tex * shade[..., None]
         except Exception as e:  # gölge eklenemezse doku olduğu gibi kalır
