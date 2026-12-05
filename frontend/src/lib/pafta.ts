@@ -3,7 +3,7 @@ import { jsPDF } from "jspdf";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { download } from "./exporter";
-import type { HeadData } from "./head";
+import { createStudioBackgroundTexture, STUDIO_BG_CENTER, type HeadData } from "./head";
 import {
   computeMeasurements,
   findExtraAnchors,
@@ -289,6 +289,7 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
   let afterMesh: THREE.Mesh | null = null;
   let envTex: THREE.Texture | null = null;
   let roomEnv: RoomEnvironment | null = null;
+  let bgTex: THREE.CanvasTexture | null = null;
 
   try {
     const sheet = document.createElement("canvas");
@@ -367,7 +368,8 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
     renderer.setClearColor(0xffffff, 1);
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color("#ffffff");
+    bgTex = createStudioBackgroundTexture();
+    scene.background = bgTex ?? new THREE.Color(STUDIO_BG_CENTER);
 
     // Stüdyo modunda HeadCanvas ile birebir aynı RoomEnvironment ortam ışığı (yoğunluk 0.35);
     // fotoğraf modu kendi gölgelemeli malzemesini (photoMaterial) kullandığı için ortam ışığı gerekmez.
@@ -510,9 +512,11 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
   } finally {
     if (scene) {
       scene.environment = null;
+      scene.background = null;
       if (beforeMesh) scene.remove(beforeMesh);
       if (afterMesh) scene.remove(afterMesh);
     }
+    if (bgTex) bgTex.dispose();
     if (envTex) envTex.dispose();
     if (roomEnv) roomEnv.dispose();
     if (renderer) {

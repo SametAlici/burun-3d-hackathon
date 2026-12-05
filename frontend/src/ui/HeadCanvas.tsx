@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { createStudioBackgroundTexture, STUDIO_BG_CENTER } from "../lib/head";
 import { FOV, lerpPose, type CamPose } from "../lib/views";
 
 export interface CamState {
@@ -81,6 +82,20 @@ function CamSync({ cam, id, keyIntensity }: { cam: MutableRefObject<CamState>; i
 
 export type Look = "photo" | "studio";
 
+/** Çok hafif radyal stüdyo arka planı (merkez #ffffff → kenarlar #eef2f6), tuval opak kalır. */
+function StudioBackground() {
+  const { scene } = useThree();
+  useEffect(() => {
+    const tex = createStudioBackgroundTexture();
+    scene.background = tex ?? new THREE.Color(STUDIO_BG_CENTER);
+    return () => {
+      if (scene.background === tex) scene.background = null;
+      tex?.dispose();
+    };
+  }, [scene]);
+  return null;
+}
+
 /** Işık/ton ayarı: "photo" = doku fotoğraftaki gibi (ton eşleme yok, ışık hafif), "studio" = klasik 3D aydınlatma. */
 function LookSetup({ look }: { look: Look }) {
   const { gl, scene } = useThree();
@@ -152,7 +167,7 @@ export default function HeadCanvas({
         onCreated?.(gl);
       }}
     >
-      <color attach="background" args={["#ffffff"]} />
+      <StudioBackground />
       <LookSetup look={look} />
       <hemisphereLight args={["#ffffff", "#cbbcb2", 0.55 * k]} />
       <directionalLight position={[-0.6, 0.2, 0.6]} intensity={0.45 * k} />

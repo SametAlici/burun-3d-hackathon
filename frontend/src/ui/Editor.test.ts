@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { zeroValues } from "../lib/nose";
+import { TOOL_BY_ID, zeroValues } from "../lib/nose";
 import {
+  buildPresetValues,
   buildTimingBreakdown,
+  CLINICAL_PRESETS,
   commitHistory,
   formatModeUsed,
   HISTORY_LIMIT,
@@ -139,5 +141,58 @@ describe("Editor süre dökümü ve mod etiketi", () => {
     expect(formatModeUsed("full")).toBe("tam");
     expect(formatModeUsed("fast")).toBe("hızlı");
     expect(formatModeUsed(undefined)).toBeNull();
+  });
+});
+
+describe("Editor tek tık klinik ön ayarlar", () => {
+  it("tüm ön ayar araç kimlikleri nose.ts içinde tanımlıdır ve değerleri aralık içindedir", () => {
+    expect(CLINICAL_PRESETS.map((p) => p.label)).toEqual([
+      "Doğal kemer düzeltme",
+      "Uç şekillendirme",
+      "Hafif kalkık uç",
+    ]);
+
+    for (const preset of CLINICAL_PRESETS) {
+      for (const [id, val] of Object.entries(preset.values)) {
+        const def = TOOL_BY_ID[id];
+        expect(def).toBeDefined();
+        expect(val).toBeGreaterThanOrEqual(def.min);
+        expect(val).toBeLessThanOrEqual(def.max);
+      }
+    }
+
+    const byLabel = Object.fromEntries(CLINICAL_PRESETS.map((p) => [p.label, buildPresetValues(p)]));
+    expect(byLabel["Doğal kemer düzeltme"].hump).toBe(-2);
+    expect(byLabel["Doğal kemer düzeltme"].dorsumWidth).toBe(-0.5);
+    expect(byLabel["Uç şekillendirme"].tipWidth).toBe(-1);
+    expect(byLabel["Uç şekillendirme"].tipProjection).toBe(1);
+    expect(byLabel["Hafif kalkık uç"].tipRotation).toBe(6);
+  });
+
+  it("ön ayar uygulama ve ardından kaydırıcı düzenlemesi geri al / ileri al ile tam uyumludur", () => {
+    let state = initialHistory();
+    const humpPreset = buildPresetValues(CLINICAL_PRESETS[0]);
+    state = commitHistory(state, humpPreset);
+    expect(state.present.hump).toBe(-2);
+    expect(state.present.dorsumWidth).toBe(-0.5);
+
+    // Ön ayar sonrası kaydırıcı düzenlenebilir
+    state = commitHistory(state, { ...state.present, tipRotation: 4 });
+    expect(state.present.tipRotation).toBe(4);
+    expect(state.present.hump).toBe(-2);
+
+    // Geri al → ön ayar haline, bir daha geri al → başlangıca döner
+    state = undoHistory(state);
+    expect(state.present.tipRotation).toBe(0);
+    expect(state.present.hump).toBe(-2);
+
+    state = undoHistory(state);
+    expect(state.present.hump).toBe(0);
+    expect(state.present.dorsumWidth).toBe(0);
+
+    // İleri al → ön ayar geri gelir
+    state = redoHistory(state);
+    expect(state.present.hump).toBe(-2);
+    expect(state.present.dorsumWidth).toBe(-0.5);
   });
 });

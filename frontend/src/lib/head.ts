@@ -26,14 +26,63 @@ export function skinMaterial(vertexColors = false): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color: vertexColors ? 0xffffff : 0xd9b4a2, vertexColors, roughness: 0.72, metalness: 0 });
 }
 
+export interface PhotoMaterialOptions {
+  /** Model uzayında (metre, y yukarı) boyun alt sınırı; verilmezse boyun geçişi devre dışı kalır. */
+  neckMinY?: number;
+  /** Boyun yumuşak geçiş yüksekliği (metre; varsayılan ~1,8 cm). */
+  neckFadeHeight?: number;
+  /** Boyun geçişinin eriyeceği stüdyo arka plan rengi. */
+  neckFadeColor?: THREE.ColorRepresentation;
+}
+
+export const STUDIO_BG_CENTER = "#ffffff";
+export const STUDIO_BG_EDGE = "#eef2f6";
+export const NECK_FADE_DEFAULT_COLOR = "#f6f8fa";
+export const NECK_FADE_DEFAULT_HEIGHT = 0.018;
+
+/** Geometrinin model uzayındaki en düşük y koordinatını (metre) döndürür. */
+export function geometryMinY(geometry: THREE.BufferGeometry): number {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const y = geometry.boundingBox?.min.y;
+  return typeof y === "number" && Number.isFinite(y) ? y : -1e6;
+}
+
+/** Stüdyo radyal arka plan dokusu üretir (merkez #ffffff → kenarlar #eef2f6). */
+export function createStudioBackgroundTexture(size = 256): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const cx = size * 0.5;
+  const cy = size * 0.48;
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.08, cx, cy, size * 0.72);
+  grad.addColorStop(0, STUDIO_BG_CENTER);
+  grad.addColorStop(0.55, "#f9fbfd");
+  grad.addColorStop(1, STUDIO_BG_EDGE);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * "Fotoğraf + derinlik" malzemesi. Doku fotoğrafın kendi ışığını taşır; ışıksız (emissive) gösterilince kamera
  * dönse de yüzeyde gölge değişmez ve yandan "karton maske" gibi görünür. Burada sahne ışıkları yok sayılır;
- * renk = doku × kameraya bağlı yumuşak anahtar ışık (sol üstten, sarmalı Lambert) × kenar kararması.
- * Kameraya bakan yüzeylerde çarpan ≈ 1 → önden renk fotoğraftaki gibi kalır; yanak, çene, burun yan duvarı
- * gibi yatık yüzeylerde gölge oluşur → hacim okunur. `depth` 0 = eski düz görünüm, 1 = varsayılan.
+ * renk = doku × RGB sarmalı sıcak anahtar ışık (ön-bütünleşik SSS yaklaşımı) × sıcak kenar kararması
+ * + çok hafif siluet kenar ışığı (rim) + alt ~1,8 cm boyun geçişi.
+ * Kameraya bakan yüzeylerde parlaklık ≈ eski değerle aynı kalır (~%2 içinde); yatık ve gölgeli yüzeylerde
+ * gri yerine sıcak cilt tonu oluşur. `depth` 0 = eski düz görünüm, 1 = varsayılan.
  */
-export function photoMaterial(src: THREE.MeshStandardMaterial, depth = 1, gain = 1.18): THREE.MeshStandardMaterial {
+export function photoMaterial(
+  src: THREE.MeshStandardMaterial,
+  depth = 1,
+  gain = 1.18,
+  options: PhotoMaterialOptions = {},
+): THREE.MeshStandardMaterial {
   const m = src.clone();
   m.emissive = new THREE.Color(0, 0, 0);
   m.emissiveMap = null;
@@ -41,12 +90,48 @@ export function photoMaterial(src: THREE.MeshStandardMaterial, depth = 1, gain =
   m.metalness = 0;
   const uDepth = { value: depth };
   const uGain = { value: gain };
+  const uNeckMinY = {
+    value: typeof options.neckMinY === "number" && Number.isFinite(options.neckMinY) ? options.neckMinY : -1e6,
+  };
+  const uNeckFadeHeight = { value: options.neckFadeHeight ?? NECK_FADE_DEFAULT_HEIGHT };
+  const uNeckFadeColor = { value: new THREE.Color(options.neckFadeColor ?? NECK_FADE_DEFAULT_COLOR) };
+
+  // Düzenleyici veya klonlar geometri değişimi sonrası uniform değerlerini güncelleyebilsin diye userData'da saklanır
   m.userData.photoDepth = uDepth;
+  m.userData.photoGain = uGain;
+  m.userData.neckMinY = uNeckMinY;
+  m.userData.neckFadeHeight = uNeckFadeHeight;
+  m.userData.neckFadeColor = uNeckFadeColor;
+  m.userData.photoUniforms = {
+    uPhotoDepth: uDepth,
+    uPhotoGain: uGain,
+    uNeckMinY,
+    uNeckFadeHeight,
+    uNeckFadeColor,
+  };
+
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uPhotoDepth = uDepth;
     sh.uniforms.uPhotoGain = uGain;
+    sh.uniforms.uNeckMinY = uNeckMinY;
+    sh.uniforms.uNeckFadeHeight = uNeckFadeHeight;
+    sh.uniforms.uNeckFadeColor = uNeckFadeColor;
+
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vPhotoLocalY;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPhotoLocalY = position.y;");
+
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uPhotoDepth;\nuniform float uPhotoGain;")
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uPhotoDepth;
+uniform float uPhotoGain;
+uniform float uNeckMinY;
+uniform float uNeckFadeHeight;
+uniform vec3 uNeckFadeColor;
+varying float vPhotoLocalY;`,
+      )
       .replace(
         "#include <opaque_fragment>",
         `{
@@ -54,19 +139,37 @@ export function photoMaterial(src: THREE.MeshStandardMaterial, depth = 1, gain =
           vec3 pv = normalize(vViewPosition);
           float ndv = clamp(dot(pn, pv), 0.0, 1.0);
           vec3 pl = normalize(vec3(-0.45, 0.55, 0.70));
-          float wrap = clamp((dot(pn, pl) + 0.35) / 1.35, 0.0, 1.0);
-          float key = mix(1.0, 0.70 + 0.38 * wrap, uPhotoDepth);
+          float ndl = dot(pn, pl);
+          // RGB sarmalı gölgeleme (ön-bütünleşik SSS yaklaşımı): gölgeler gri yerine sıcak kırmızımsı tona gider
+          vec3 wrapOff = vec3(0.50, 0.32, 0.20);
+          vec3 wrapRgb = clamp((vec3(ndl) + wrapOff) / (vec3(1.0) + wrapOff), 0.0, 1.0);
+          // Kameraya bakan yüzeyin parlaklığını önceki kalibrasyonla aynı tutacak şekilde yeniden normalize et
+          vec3 wrapFront = clamp((vec3(pl.z) + wrapOff) / (vec3(1.0) + wrapOff), 0.0, 1.0);
+          vec3 keyFrontRgb = vec3(0.70) + 0.38 * wrapFront;
+          float frontLum = dot(keyFrontRgb, vec3(0.2126, 0.7152, 0.0722));
+          float refKey = 0.70 + 0.38 * clamp((pl.z + 0.35) / 1.35, 0.0, 1.0);
+          vec3 keyRgb = (vec3(0.70) + 0.38 * wrapRgb) * (refKey / max(frontLum, 1e-4));
+          vec3 key = mix(vec3(1.0), keyRgb, uPhotoDepth);
+          // Sıcak kenar kararması (gri 0.78 yerine sıcak ten gölgesi)
           float side = 1.0 - smoothstep(0.20, 0.85, ndv);
-          float edge = mix(1.0, 0.78, side * uPhotoDepth);
-          outgoingLight = diffuseColor.rgb * uPhotoGain * key * edge;
+          vec3 edge = mix(vec3(1.0), vec3(0.82, 0.78, 0.76), side * uPhotoDepth);
+          // Siluette çok hafif kenar (rim) ışığı: profili arka plandan ayırır, yukarı bakan yüzeyde biraz daha güçlü
+          float upBias = mix(0.85, 1.25, clamp(pn.y * 0.5 + 0.5, 0.0, 1.0));
+          float rim = pow(max(1.0 - ndv, 1e-4), 3.0) * 0.05 * upBias * uPhotoDepth;
+          outgoingLight = diffuseColor.rgb * uPhotoGain * key * edge + vec3(rim);
           // Yumuşak üst sınır: 0.8 üstü tonlar sıkıştırılır → açık ten / parlak alın beyaza patlamaz
           vec3 hiPart = max(outgoingLight - 0.8, 0.0);
           outgoingLight = min(outgoingLight, vec3(0.8)) + hiPart / (1.0 + hiPart / 0.2);
+          // Boyun yumuşak geçişi: en alt ~1,8 cm stüdyo arka planına erir (kesilmiş kenar yerine büst görünümü)
+          float neckFade = uNeckFadeHeight > 0.0
+            ? smoothstep(uNeckMinY, uNeckMinY + uNeckFadeHeight, vPhotoLocalY)
+            : 1.0;
+          outgoingLight = mix(uNeckFadeColor, outgoingLight, neckFade);
         }
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => "photo-depth-v1";
+  m.customProgramCacheKey = () => "photo-depth-v2";
   return m;
 }
 
@@ -213,4 +316,116 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
   };
   writeToGeometry(head, geometry, base);
   return head;
+}
+
+// ------------------------------------------------------------------ son yüklenen kişiler (localStorage)
+
+export interface RecentPerson {
+  jobId: string;
+  apiBase: string;
+  createdAt: number;
+  label: string;
+}
+
+export const RECENT_PERSONS_KEY = "burun3d.recentPersons";
+export const MAX_RECENT_PERSONS = 6;
+
+function normalizeBase(base: string): string {
+  return base.trim().replace(/\/+$/, "");
+}
+
+function nextPersonLabel(list: readonly RecentPerson[]): string {
+  let maxNum = 0;
+  for (const item of list) {
+    const m = /^Kişi\s+(\d+)$/i.exec(item.label.trim());
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `Kişi ${maxNum + 1}`;
+}
+
+/** Kayıtlı son kişileri localStorage'dan okur (en yeni en sonda, en fazla 6). */
+export function loadRecentPersons(storage?: Pick<Storage, "getItem"> | null): RecentPerson[] {
+  try {
+    const s = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    if (!s) return [];
+    const raw = s.getItem(RECENT_PERSONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid: RecentPerson[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const jobId = typeof item.jobId === "string" ? item.jobId.trim() : "";
+      if (!jobId || seen.has(jobId)) continue;
+      seen.add(jobId);
+      const apiBase = typeof item.apiBase === "string" ? normalizeBase(item.apiBase) : "";
+      const createdAt = typeof item.createdAt === "number" && Number.isFinite(item.createdAt) ? item.createdAt : 0;
+      const label =
+        typeof item.label === "string" && item.label.trim() ? item.label.trim() : `Kişi ${valid.length + 1}`;
+      valid.push({ jobId, apiBase, createdAt, label });
+    }
+    return valid.slice(-MAX_RECENT_PERSONS);
+  } catch {
+    return [];
+  }
+}
+
+/** Son kişileri localStorage'a kaydeder (hataları sessizce yutar). */
+export function saveRecentPersons(
+  list: readonly RecentPerson[],
+  storage?: Pick<Storage, "setItem"> | null,
+): void {
+  try {
+    const s = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    if (!s) return;
+    s.setItem(RECENT_PERSONS_KEY, JSON.stringify(list.slice(-MAX_RECENT_PERSONS)));
+  } catch {
+    /* gizli sekme veya kota sınırı */
+  }
+}
+
+/**
+ * Başarıyla yüklenen bir işi listeye ekler veya günceller (en fazla 6, en yeni en sonda).
+ * Aynı job_id zaten varsa konumu ve kullanıcı etiketi korunur.
+ */
+export function upsertRecentPerson(
+  list: readonly RecentPerson[],
+  entry: { jobId: string; apiBase: string; createdAt?: number },
+): RecentPerson[] {
+  const jobId = entry.jobId.trim();
+  if (!jobId) return [...list];
+  const apiBase = normalizeBase(entry.apiBase);
+  const idx = list.findIndex((p) => p.jobId === jobId);
+  if (idx >= 0) {
+    const next = list.slice();
+    next[idx] = { ...next[idx], apiBase };
+    return next;
+  }
+  const created: RecentPerson = {
+    jobId,
+    apiBase,
+    createdAt: entry.createdAt ?? Date.now(),
+    label: nextPersonLabel(list),
+  };
+  return [...list, created].slice(-MAX_RECENT_PERSONS);
+}
+
+/** Kişi etiketini günceller; boş metin verilirse listeyi değiştirmez. */
+export function renameRecentPerson(
+  list: readonly RecentPerson[],
+  jobId: string,
+  newLabel: string,
+): RecentPerson[] {
+  const trimmed = newLabel.trim();
+  if (!trimmed) return [...list];
+  return list.map((p) => (p.jobId === jobId ? { ...p, label: trimmed } : p));
+}
+
+/** Verilen job_id kaydını listeden kaldırır. */
+export function removeRecentPerson(list: readonly RecentPerson[], jobId: string): RecentPerson[] {
+  return list.filter((p) => p.jobId !== jobId);
 }

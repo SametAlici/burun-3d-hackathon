@@ -2,7 +2,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { exportZip } from "../lib/exporter";
-import { photoMaterial, subScalar, writeToGeometry, type HeadData } from "../lib/head";
+import {
+  geometryMinY,
+  photoMaterial,
+  subScalar,
+  writeToGeometry,
+  type HeadData,
+  type RecentPerson,
+} from "../lib/head";
 import {
   applyTools, buildRig, changeList, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
   type ToolDef, type ToolValues, type ViewId,
@@ -23,6 +30,44 @@ export interface EditorProps {
   timing?: { totalMs: number } | null;
   warnings?: string[];
   onNew: () => void;
+  recentPersons?: RecentPerson[];
+  onSelectPerson?: (person: RecentPerson) => void;
+  onRenamePerson?: (jobId: string, label: string) => void;
+  onRemovePerson?: (jobId: string) => void;
+}
+
+export interface ClinicalPreset {
+  id: string;
+  label: string;
+  values: Record<string, number>;
+  view?: ViewId;
+}
+
+/** Tek tıkla uygulanabilen klinik ön ayarlar (araç kimlikleri src/lib/nose.ts ile birebir). */
+export const CLINICAL_PRESETS: readonly ClinicalPreset[] = [
+  {
+    id: "natural-hump",
+    label: "Doğal kemer düzeltme",
+    values: { hump: -2, dorsumWidth: -0.5 },
+    view: "right90",
+  },
+  {
+    id: "tip-shaping",
+    label: "Uç şekillendirme",
+    values: { tipWidth: -1, tipProjection: 1 },
+    view: "right45",
+  },
+  {
+    id: "subtle-upturn",
+    label: "Hafif kalkık uç",
+    values: { tipRotation: 6 },
+    view: "right90",
+  },
+];
+
+/** Ön ayar değerlerini tüm araçları 0'dan başlatarak tam ToolValues nesnesine dönüştürür. */
+export function buildPresetValues(preset: ClinicalPreset): ToolValues {
+  return { ...zeroValues(), ...preset.values };
 }
 
 type CompareMode = "side" | "curtain";
@@ -200,7 +245,16 @@ function Slider({ def, value, active, onFocusTool, onChange, onCommit, onReset }
   );
 }
 
-export default function Editor({ head, timing, warnings = [], onNew }: EditorProps) {
+export default function Editor({
+  head,
+  timing,
+  warnings = [],
+  onNew,
+  recentPersons = [],
+  onSelectPerson,
+  onRenamePerson,
+  onRemovePerson,
+}: EditorProps) {
   const rig = useMemo(
     () => buildRig(head.base, head.noseMask, { index: head.subIndex, parents: head.parents }),
     [head],
@@ -213,8 +267,12 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const photoMat = useMemo(() => {
     const src = head.material as THREE.MeshStandardMaterial;
     if (!src.map) return head.material;
-    return photoMaterial(src);
+    return photoMaterial(src, 1, 1.18, { neckMinY: geometryMinY(head.geometry) });
   }, [head]);
+  useEffect(() => {
+    if (photoMat !== head.material) return () => photoMat.dispose();
+    return undefined;
+  }, [photoMat, head.material]);
   const baseMat = look === "photo" ? photoMat : head.material;
   const extraAnchors = useMemo(() => findExtraAnchors(head.base, rig.anchors), [head, rig]);
   const mBefore = useMemo(() => computeMeasurements(head.base, rig.anchors, extraAnchors), [head, rig, extraAnchors]);
@@ -294,6 +352,39 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     setValues(next);
     commit(next);
   };
+  const applyPreset = (preset: ClinicalPreset) => {
+    const next = buildPresetValues(preset);
+    setValues(next);
+    commit(next);
+    setActiveTool(null);
+    if (preset.view && preset.view !== view) selectView(preset.view);
+  };
+
+  // Kişi değiştiricide çift tıklamayla yeniden adlandırma tek tıklamayla çakışmasın
+  const personClickTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (personClickTimer.current !== null) window.clearTimeout(personClickTimer.current);
+  }, []);
+  const cancelPersonClick = () => {
+    if (personClickTimer.current !== null) {
+      window.clearTimeout(personClickTimer.current);
+      personClickTimer.current = null;
+    }
+  };
+  const handlePersonClick = (person: RecentPerson, isCurrent: boolean) => {
+    if (isCurrent || !onSelectPerson) return;
+    cancelPersonClick();
+    personClickTimer.current = window.setTimeout(() => {
+      personClickTimer.current = null;
+      onSelectPerson(person);
+    }, 220);
+  };
+  const handlePersonDoubleClick = (person: RecentPerson) => {
+    cancelPersonClick();
+    if (!onRenamePerson) return;
+    const next = window.prompt("Kişi adını düzenle:", person.label);
+    if (next && next.trim()) onRenamePerson(person.jobId, next.trim());
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -360,8 +451,66 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     />
   );
 
+  const currentJobId = head.resp?.job_id ?? null;
+
   return (
     <div className="min-h-full flex flex-col">
+      {recentPersons.length > 0 && (
+        <nav
+          aria-label="Son yüklenen kişiler"
+          className="border-b border-line bg-white/80 backdrop-blur px-5 lg:px-10 py-2 flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs"
+        >
+          <span className="label mr-1.5">Kişiler</span>
+          {recentPersons.map((person, idx) => {
+            const isCurrent = currentJobId === person.jobId;
+            return (
+              <span key={person.jobId} className="inline-flex items-center gap-1.5">
+                {idx > 0 && <span className="text-slate-300 select-none" aria-hidden="true">·</span>}
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-0.5 transition ${
+                    isCurrent
+                      ? "bg-teal-light border-teal/40 text-teal-dark font-semibold"
+                      : "bg-white border-line text-slate-600 hover:border-teal/60 hover:text-teal-dark"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handlePersonClick(person, isCurrent)}
+                    onDoubleClick={() => handlePersonDoubleClick(person)}
+                    aria-current={isCurrent ? "page" : undefined}
+                    title={
+                      isCurrent
+                        ? "Aktif kişi · yeniden adlandırmak için çift tıkla"
+                        : "Yüklemek için tıkla · yeniden adlandırmak için çift tıkla"
+                    }
+                    className="leading-tight focus:outline-none"
+                  >
+                    {person.label}
+                  </button>
+                  {onRemovePerson && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cancelPersonClick();
+                        onRemovePerson(person.jobId);
+                      }}
+                      aria-label={`${person.label} kaydını kaldır`}
+                      title="Listeden kaldır"
+                      className="w-4 h-4 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              </span>
+            );
+          })}
+          <span className="hidden sm:inline ml-auto text-[11px] text-slate-400">
+            Ad değiştirmek için çift tıkla
+          </span>
+        </nav>
+      )}
       <header className="px-5 lg:px-10 pt-6 pb-4 flex flex-col lg:flex-row lg:items-end gap-4 justify-between">
         <div>
           <div className="flex items-center gap-3 font-mono text-[12px] text-teal">
@@ -519,6 +668,38 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
                   {v.short}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="label">Hazır profiller</span>
+            <div className="flex flex-wrap gap-1.5">
+              {CLINICAL_PRESETS.map((preset) => {
+                const activePreset = areToolValuesEqual(values, buildPresetValues(preset));
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    aria-pressed={activePreset}
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium border transition ${
+                      activePreset
+                        ? "bg-teal text-white border-teal shadow-sm"
+                        : "bg-mist/80 text-slate-700 border-line hover:border-teal/60 hover:text-teal-dark"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={reset}
+                disabled={changes.length === 0}
+                className="px-2.5 py-1 rounded-full text-xs font-medium border border-line bg-white text-slate-600 hover:border-teal/60 hover:text-teal-dark transition disabled:opacity-40"
+              >
+                Sıfırla
+              </button>
             </div>
           </div>
 

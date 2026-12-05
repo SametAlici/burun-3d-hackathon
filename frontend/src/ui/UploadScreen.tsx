@@ -19,11 +19,16 @@ import {
   type ReconResponse,
   type Slot,
 } from "../lib/api";
+import type { RecentPerson } from "../lib/head";
 import PoseIcon from "./PoseIcon";
 
 export interface UploadScreenProps {
   onResult: (resp: ReconResponse, apiBase: string, elapsedMs: number) => void;
   onDemo: () => void;
+  recentPersons?: RecentPerson[];
+  onSelectPerson?: (person: RecentPerson) => void;
+  onRenamePerson?: (jobId: string, label: string) => void;
+  onRemovePerson?: (jobId: string) => void;
 }
 
 type ReconMode = "full" | "fast";
@@ -329,6 +334,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
   const bulkInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
+  const personClickTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -336,8 +342,33 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
       if (timerRef.current !== null) {
         window.clearInterval(timerRef.current);
       }
+      if (personClickTimerRef.current !== null) {
+        window.clearTimeout(personClickTimerRef.current);
+      }
     };
   }, []);
+
+  const recentPersons = props.recentPersons ?? [];
+  const cancelPersonClick = () => {
+    if (personClickTimerRef.current !== null) {
+      window.clearTimeout(personClickTimerRef.current);
+      personClickTimerRef.current = null;
+    }
+  };
+  const handlePersonClick = (person: RecentPerson) => {
+    if (isGenerating || !props.onSelectPerson) return;
+    cancelPersonClick();
+    personClickTimerRef.current = window.setTimeout(() => {
+      personClickTimerRef.current = null;
+      props.onSelectPerson?.(person);
+    }, 220);
+  };
+  const handlePersonDoubleClick = (person: RecentPerson) => {
+    cancelPersonClick();
+    if (!props.onRenamePerson) return;
+    const next = window.prompt("Kişi adını düzenle:", person.label);
+    if (next && next.trim()) props.onRenamePerson(person.jobId, next.trim());
+  };
 
   // Ön fotoğraf yoksa video yüklendiğinde ön kare backend tarafından videodan alınır
   const hasFrontOrVideo = Boolean(files.front || files.video);
@@ -569,6 +600,47 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
       `}</style>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+        {recentPersons.length > 0 && (
+          <nav
+            aria-label="Son yüklenen kişiler"
+            className="card px-4 py-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs"
+          >
+            <span className="label mr-1.5">Son kişiler</span>
+            {recentPersons.map((person, idx) => (
+              <span key={person.jobId} className="inline-flex items-center gap-1.5">
+                {idx > 0 && <span className="text-slate-300 select-none" aria-hidden="true">·</span>}
+                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-mist/60 pl-2.5 pr-1 py-0.5 text-slate-700 hover:border-teal/60 hover:text-teal-dark transition">
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => handlePersonClick(person)}
+                    onDoubleClick={() => handlePersonDoubleClick(person)}
+                    title="Yüklemek için tıkla · yeniden adlandırmak için çift tıkla"
+                    className="leading-tight focus:outline-none disabled:opacity-50"
+                  >
+                    {person.label}
+                  </button>
+                  {props.onRemovePerson && (
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cancelPersonClick();
+                        props.onRemovePerson?.(person.jobId);
+                      }}
+                      aria-label={`${person.label} kaydını kaldır`}
+                      title="Listeden kaldır"
+                      className="w-4 h-4 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition disabled:opacity-40"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              </span>
+            ))}
+          </nav>
+        )}
         {/* Header */}
         <header className="space-y-3">
           <p className="label">01 — Fotoğraf yükleme</p>
