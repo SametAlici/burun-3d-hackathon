@@ -29,6 +29,11 @@
 .studio-header-actions { display: flex; align-items: center; gap: 12px; }
 .studio-navigation .studio-home-button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px; padding: 0 18px; border: 1px solid #b8ccbf; border-radius: 24px; background: #ffffffd9; color: #305e54; font-size: 13px; font-weight: 550; transition: background .2s, border-color .2s; }
 .studio-navigation .studio-home-button:hover { background: #e1ece4; border-color: #7a9e88; }
+.studio-page .studio-navigation { margin: 12px 16px 0; width: calc(100% - 32px); min-height: 70px; flex: 0 0 70px; border-radius: 34px; top: 12px; border: 1px solid #ffffffc9; box-shadow: 0 8px 30px -18px #305e5440; display: grid; grid-template-columns: 1fr auto 1fr; padding: 0 26px; }
+.studio-navigation .studio-logo { gap: 10px; color: #305e54; width: fit-content; }
+.studio-navigation .studio-brand { color: #243b3b; }
+.studio-header-actions { justify-content: end; }
+.studio-workspace { background: none; padding: 0; font-size: 17px; white-space: nowrap; color: #305e54; }
 .ambient-toggle { display: flex; align-items: center; justify-content: center; gap: 9px; background: #ffffffa6; padding: 10px 15px; border-radius: 22px; border: 0; color: #53695b; font-size: 12px; cursor: pointer; }
 .ambient-toggle > span { width: 13px; font-size: 14px; }
 .studio-page .studio-content { position: relative; z-index: 1; }
@@ -118,6 +123,12 @@
   .studio-navigation .studio-home-button { min-height: 38px; padding: 0 13px; font-size: 12px; }
   .ambient-toggle { font-size: 0; width: 34px; height: 34px; padding: 0; flex-shrink: 0; }
   .ambient-toggle > span { font-size: 14px; }
+  .studio-page .studio-navigation { width: calc(100% - 20px); margin: 10px 10px 0; min-height: 64px; flex: 0 0 64px; padding: 0 14px; display: flex; flex-wrap: nowrap; }
+  .studio-logo svg { width: 23px; height: 29px; }
+  .studio-navigation .studio-logo { gap: 5px; }
+  .studio-header-actions:has(.workbench-export) .studio-home-button { font-size: 0; width: 34px; padding: 0; }
+  .studio-header-actions:has(.workbench-export) { gap: 5px; }
+  .studio-header-actions:has(.workbench-export) .ambient-toggle { width: 30px; height: 32px; }
   .upload-workspace { padding: 28px 18px 32px; gap: 19px; }
   .upload-intro { flex-direction: column; align-items: start; gap: 25px; }
   .upload-intro h1 { font-size: 31px; }

@@ -24,6 +24,8 @@ colors:
   studio-orb-green: "#afd6c0"
   studio-orb-blue: "#b8d8e7"
   studio-orb-sage: "#d4dec1"
+  workbench-glass: "#ffffffcc"
+  workbench-slider-track: "#d9e4dd"
 typography:
   display:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -54,15 +56,16 @@ rounded:
   pill: "28px"
   navigation-item: "24px"
   angle-item: "15px"
-  studio-mobile-panel: "19px"
-  studio-field: "14px"
+  studio-header: "34px"
+  workbench-drawer: "30px"
+  workbench-drawer-mobile: "24px"
 spacing:
   card: "23px"
   card-mobile: "17px"
   header-inline: "44px"
   mobile-grid-gap: "13px"
-  studio-tools: "22px"
-  studio-tools-mobile: "17px"
+  workbench-drawer: "24px 26px 13px"
+  workbench-drawer-mobile: "20px 13px 12px"
 components:
   button-primary:
     backgroundColor: "{colors.accent}"
@@ -91,10 +94,14 @@ components:
     backgroundColor: "{colors.studio-glass}"
     textColor: "{colors.ink}"
     rounded: "{rounded.card}"
-    padding: "{spacing.studio-tools}"
-  studio-panel-mobile:
-    rounded: "{rounded.studio-mobile-panel}"
-    padding: "{spacing.studio-tools-mobile}"
+  workbench-drawer:
+    backgroundColor: "{colors.workbench-glass}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.workbench-drawer}"
+    padding: "{spacing.workbench-drawer}"
+  workbench-drawer-mobile:
+    rounded: "{rounded.workbench-drawer-mobile}"
+    padding: "{spacing.workbench-drawer-mobile}"
 ---
 
 # Design System: Burun 3D — Anasayfa ve Stüdyo
@@ -135,7 +142,7 @@ Renkler beyaz ve serin nötrlerin çevresinde, düşük doygunluklu yeşil-gri v
 - **Alt bilgi zemini (`footer`)**: Sayfanın kapanışını hafif ton farkıyla belirtir.
 - **Odak yeşili (`focus`)**: Klavye odağını açık yüzeyler üzerinde görünür kılar.
 
-Stüdyoda `studio-muted` açıklama ve etiketleri daha koyu tutar; `studio-glass` çalışma panellerinin daha opak cam yüzeyidir. `slider-fill` ve `slider-track` ayar çubuğunun dolu ve boş bölümlerini ayırır. Ortak `page`, `ink`, `accent` ve `focus` değerleri aynen kullanılır.
+Stüdyoda `studio-muted` açıklama ve etiketleri daha koyu tutar; `studio-glass` çalışma panellerinin daha opak cam yüzeyidir. `slider-fill` dolu ayar çubuğudur; güncel düzenleyicide boş bölüm `workbench-slider-track` kullanır. `workbench-glass` alt araç çekmecesinin yüzeyidir. Ortak `page`, `ink`, `accent` ve `focus` değerleri aynen kullanılır.
 
 ## Typography
 
@@ -149,7 +156,7 @@ Sıkı harf aralıklı, orta ağırlıklı başlıklar temiz ve sakin bir ton ve
 - **Body:** Ana açıklama; mobilde (14px, satır yüksekliği `1.7`). Kart açıklamaları (13px, masaüstünde `1.65`, mobilde `1.6`). Süreç açıklamalarında azami satır uzunluğu (60ch).
 - **Label:** Navigasyon ve kısa açıklamalar. Model yönergesi, alt bilgi ve kart etiketleri (13px).
 
-Stüdyo da aynı sistem ailesini kullanır; çalışma ekranındaki mono sınıflar aileyi miras alır. Yükleme başlığı (`clamp(32px,3.4vw,46px)`, ağırlık `550`, satır yüksekliği `1.13`), düzenleyici başlığı (`clamp(28px,2.5vw,36px)`, `550`, `1.15`) ile sıkıdır. Mobilde bunlar sırasıyla (31px) ve (29px) olur. Stüdyo etiketleri (12px); değerler (16px, `550`) ve tabular rakamlarla okunur.
+Stüdyo da aynı sistem ailesini kullanır; çalışma ekranındaki mono sınıflar aileyi miras alır. Yükleme başlığı (`clamp(32px,3.4vw,46px)`, ağırlık `550`, satır yüksekliği `1.13`), mobilde (31px) olur. Güncel düzenleyicinin başlığı ekran okuyucular için bulunur; görünür hiyerarşiyi kamera ve kategori kontrolleri kurar. Düzenleyici etiketleri (13px), mobilde (10px); değerler (17px), mobilde (13px) ve tabular rakamlarla okunur.
 
 ## Layout
 
@@ -159,19 +166,21 @@ Başlık en çok (1320px), ana deneyim (1440px), kafa ve kart sahnesi (1190px), 
 
 (1550px) ve üzerinde başlık ve model sahnesi büyür. Dar ekranda sürükleme dikey sayfa kaydırmasını engellemez (`touch-action: pan-y`).
 
-Stüdyonun yapışkan markalı üst çubuğu (82px), mobilde (70px) yüksektir. Yükleme alanı en çok (1200px), düzenleyici (1440px) genişliğindedir. (1024px) ve üzerinde görüntüleyici / araç paneli oranı (`1.45fr / 1fr`); altında tek sütundur. (640px) ve altında fotoğraf alanları iki sütuna geçer, aralık (12px) olur. Mobil görüntüleyici (510px) yüksektir; alt kontrol alanı `flex-shrink: 0` ile korunur. Araç paneli ardından kaydırılarak erişilir. Masaüstü görüntüleyici yapışkan konumda (105px) üst boşluk kullanır.
+Stüdyo gezinmesi kenarlardan ayrılan yüzer bir cam çubuktur: masaüstünde (70px) yükseklik, (12px 16px 0) dış boşluk ve (34px) köşe; mobilde (64px) yükseklik ve (10px) yan boşluk. Yükleme alanı en çok (1200px) genişliğindedir; (640px) ve altında fotoğraf alanları iki sütuna geçer, aralık (12px) olur.
+
+Düzenleyici yatay, eşit iki öncesi / sonrası görüntüleme alanını ekran genişliğine yayar. Yükseklik (`calc(100dvh - 100px)`), en az (620px); mobilde (`calc(100dvh - 86px)`), en az (650px) olur. Alt cam araç çekmecesi kendi yüksekliğini normal flex akışında ayırır; modelin üzerine binmez. Gizleme görüntüleyiciyi büyütür. Sahne masaüstünde üstten (45px), alttan (46px); mobilde (90px / 48px) kontrol boşluğu bırakır. Alt çekmece masaüstünde (16px), mobilde (10px) yan boşluk kullanır. Kategori araçları üç sütun; tüm araçlar mobilde iki sütun ve en çok (225px) kaydırılabilir alandır. Altı kamera üst ortada, Yan yana / Perde seçimi alt ortada kalır.
 
 ## Elevation & Depth
 
 Derinlik hafif cam katmanları, bulanık yeşil hale ve zemin gölgesiyle kurulur. Kartlar arka plan bulanıklığı (`blur(24px) saturate(135%)`) ve beyaz iç ışık kullanır. Bu materyal kullanıcının açık tercihidir. Kartların ortak gölgesi (`0 15px 45px -15px rgba(47, 76, 69, .14), inset 0 1px 0 rgba(255,255,255,.95)`) yüzerlik sağlar. Ana eylemin gölgesi (`0 8px 20px -8px #254e4c55`) daha küçüktür. Seçili gezinme ve açı kontrollerinde küçük yerel gölgeler vardır.
 
-Stüdyo panelleri (`blur(18px)`) arka plan bulanıklığı, açık kenarlık ve (`0 12px 38px -24px #36594438`) gölge kullanır. Yapışkan başlık (`blur(22px)`) ile arkadaki içeriği yumuşatır. Üç geniş atmosfer lekesi `studio-orb-green`, `studio-orb-blue` ve `studio-orb-sage` renklerinde (48px) bulanıklık ve (`.6`) opaklıkla arka planda kalır; mobilde bulanıklık (32px), opaklık (`.5`) olur.
+Yükleme ekranının stüdyo panelleri (`blur(18px)`) arka plan bulanıklığı, açık kenarlık ve (`0 12px 38px -24px #36594438`) gölge kullanır. Yapışkan başlık (`blur(22px)`) ile arkadaki içeriği yumuşatır. Üç geniş atmosfer lekesi `studio-orb-green`, `studio-orb-blue` ve `studio-orb-sage` renklerinde (48px) bulanıklık ve (`.6`) opaklıkla arka planda kalır; mobilde bulanıklık (32px), opaklık (`.5`) olur.
 
 ## Shapes
 
 Cam kartlar yumuşak köşeli; eylem ve gezinme kapsül biçimindedir. Kart köşeleri mobilde küçülür. Döndürme düğmesi dairedir. Üç fotoğraf minyatürü ve karşılaştırma çizimi daha küçük yuvarlatılmış yuvalarda bulunur. Masaüstündeki hafif kart eğimleri mobilde küçülür; okunabilir içerik yerleşimi önceliklidir.
 
-Stüdyo panelleri ortak kart köşesini sürdürür; mobil düzenleyici paneli (19px), yükleme kutuları (18px) köşelidir. Ayar etiketlerinin arka plan yuvaları (14px) köşe kullanır.
+Yükleme panelleri ortak kart köşesini sürdürür; mobil yükleme kutuları (18px) köşelidir. Güncel düzenleyicide alt çekmece (30px), mobilde (24px) köşe kullanır; kamera ve karşılaştırma kapsülleri ortak yuvarlak dili korur.
 
 ## Components
 
@@ -195,11 +204,15 @@ Lee Perry-Smith taraması açık yüzey ve yarı saydam tel kafesle işlenir; fo
 
 ### Studio workspace
 
-Markalı yapışkan başlıkta logo ayrı bir anasayfa bağlantısıdır; sağ üstteki kenarlıklı Anasayfa kapsül bağlantısı mobilde de görünür. Bağlantı yüksekliği masaüstünde (42px), mobilde (38px); mobilde stüdyo adı rozeti gizlenir. Atmosfer duraklatma düğmesi yanında kalır. Üç bulanık leke (12s / 17s / 15s) sürelerle `translate3d(-6vw,-4vh,0) scale(.9)` ile `translate3d(18vw,14vh,0) scale(1.18)` arasında hareket eder; ikinci leke ters yönde başlar. Arka plan halkası (14s) süreyle ayrı hareket eder. `studio-still` her iki hareketi kapatır. Azaltılmış hareket tercihi başlangıç hareketini kapatır; tercih değişikliği izlenir ve CSS atmosfer animasyonunu devre dışı bırakır. Duraklatma yalnızca dekoratif arka planı yönetir.
+Yüzer cam başlıkta anasayfanın özgün SVG yüz ikonu ve burun 3D yazısı korunur; logo ayrı bir anasayfa bağlantısıdır. Sağ üstteki kenarlıklı Anasayfa kapsül bağlantısı mobilde de erişilir; dışa aktarma menüsü varken mobilde yalnızca ok ikonu gösterilir. Bağlantı yüksekliği masaüstünde (42px), mobilde (38px); mobilde stüdyo adı rozeti gizlenir. Atmosfer duraklatma düğmesi yanında kalır. Üç bulanık leke (12s / 17s / 15s) sürelerle `translate3d(-6vw,-4vh,0) scale(.9)` ile `translate3d(18vw,14vh,0) scale(1.18)` arasında hareket eder; ikinci leke ters yönde başlar. Arka plan halkası (14s) süreyle ayrı hareket eder. `studio-still` her iki hareketi kapatır. Azaltılmış hareket tercihi başlangıç hareketini kapatır; tercih değişikliği izlenir ve CSS atmosfer animasyonunu devre dışı bırakır. Duraklatma yalnızca dekoratif arka planı yönetir.
 
 Yükleme ekranı örnek model girişini, üç adımlı ilerlemeyi, gerekli / isteğe bağlı fotoğraf kutularını ve açılır sunucu bağlantısını aynı cam dünyasında sunar. Fotoğraf kutuları klavye odağı, sürükleme ve dosya seçimini korur. Cam panellerde sınır ve hover rengi ayırt edilir; stüdyo odağı (2px) yeşil çerçeve ve (4px) dış boşluk kullanır.
 
-Düzenleyicide karşılaştırma alanı ve araç paneli cam yüzeylerdir. Mevcut görünüm seçimi, ölçümler, fark haritası, geri / ileri alma ve dışa aktarma denetimleri korunur. Yeşil aralık çubuğu (4px) kalınlık, beyaz tutamaç (15px) ve hafif gölgeyle çalışır. Görüntüleyicinin alt kontrolleri dar ekranda sıkışıp kaybolmamalıdır. Bu görsel uyarlama deformasyon hesapları veya dışa aktarma davranışını değiştirmez.
+Güncel düzenleyici kullanıcının seçtiği A düzenidir: varsayılan Yan yana karşılaştırma ve sağ 45° kamera; altta Burun sırtı / Burun ucu / Kanatlar / Ölçümler / Tüm araçlar sekmeleri olan cam çekmece bulunur. Tüm araçlar 12 aracı içerir. Çekmece açılıp kapanır, kategoriyi değiştirmek çekmeceyi açar. Yüz geometrisinin sınır merkezi kamera hedefini belirler ve kafa görünür alana sığdırılır. Kamera / karşılaştırma kontrolleri kafa için ayrılan sahnenin dışındadır.
+
+Çekmece (`blur(24px)`) bulanıklık ve (`0 12px 45px -22px #315c4b36`) gölge taşır. Yeşil aralık çubuğu (4px), beyaz tutamaç (17px) kullanır. Ölçümler sekmesi ölçüm çizgilerini, fark haritasını ve mevcutsa doku / stüdyo ışığı seçimini toplar. Perde karşılaştırmasında ölçüm katmanları da kendi model sarmalayıcısıyla kırpılır; perde sürükleme ve klavyeyle çalışır. Geri / ileri alma kaydedilen araç değerlerini geri getirir.
+
+Üst çubuktaki Dışa aktar menüsü üç mevcut çıktıyı sunar: 3D model + JSON, Pafta PNG ve Pafta PDF. Düzenleme çekmecesi modelin üzerine yerleştirilmez; görünümü sadeleştirmek için gizlenir. Mevcut deformasyon, ölçüm ve dışa aktarma hesapları korunur.
 
 ## Do's and Don'ts
 
@@ -208,7 +221,7 @@ Düzenleyicide karşılaştırma alanı ve araç paneli cam yüzeylerdir. Mevcut
 - **Do** Mobilde kafayı, model açıklamasını, kontrolleri ve kartları ayrı okunabilir alanlarda tutun.
 - **Do** Dönüşü durdurma, açı seçimi, klavye odağı ve azaltılmış hareket davranışlarını koruyun.
 - **Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun.
-- **Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve mobil görüntüleyici alt kontrollerini koruyun.
+- **Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve çekmecenin kendi alanını ve kamera / karşılaştırma kontrollerini koruyun.
 
 ### Don't:
 - **Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.

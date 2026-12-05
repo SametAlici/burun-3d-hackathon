@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-05T18:03:49.592299+00:00",
+  "generatedAt": "2026-12-05T18:50:21.008389+00:00",
   "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
     "colorMeta": {
@@ -47,6 +47,14 @@
       "studio-orb-sage": {
         "role": "neutral",
         "displayName": "Atmosfer adaçayı"
+      },
+      "workbench-glass": {
+        "role": "neutral",
+        "displayName": "Alt çekmece camı"
+      },
+      "workbench-slider-track": {
+        "role": "neutral",
+        "displayName": "Düzenleyici ayar yatağı"
       }
     },
     "typographyMeta": {
@@ -90,7 +98,12 @@
       {
         "name": "studio-panel",
         "value": "0 12px 38px -24px #36594438",
-        "purpose": "Yükleme ve düzenleme cam panelleri."
+        "purpose": "Yükleme ekranının cam panelleri."
+      },
+      {
+        "name": "workbench-drawer",
+        "value": "0 12px 45px -22px #315c4b36",
+        "purpose": "Model sahnesinin altında kendi alanını ayıran cam araç çekmecesi."
       }
     ],
     "motion": [
@@ -134,12 +147,12 @@
         "value": "760px"
       },
       {
-        "name": "studio-desktop-min",
-        "value": "1024px"
-      },
-      {
         "name": "studio-mobile-max",
         "value": "640px"
+      },
+      {
+        "name": "workbench-compact-max",
+        "value": "900px"
       }
     ]
   },
@@ -200,7 +213,7 @@
       "**Do** Mobilde kafayı, model açıklamasını, kontrolleri ve kartları ayrı okunabilir alanlarda tutun.",
       "**Do** Dönüşü durdurma, açı seçimi, klavye odağı ve azaltılmış hareket davranışlarını koruyun.",
       "**Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun.",
-      "**Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve mobil görüntüleyici alt kontrollerini koruyun."
+      "**Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve çekmecenin kendi alanını ve kamera / karşılaştırma kontrollerini koruyun."
     ],
     "donts": [
       "**Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.",

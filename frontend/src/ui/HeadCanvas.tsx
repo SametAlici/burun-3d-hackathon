@@ -98,9 +98,10 @@ export interface HeadCanvasProps {
   cam: MutableRefObject<CamState>;
   overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
   onCreated?: (gl: THREE.WebGLRenderer) => void;
+  transparent?: boolean;
 }
 
-export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated, look = "studio" }: HeadCanvasProps) {
+export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated, look = "studio", transparent = false }: HeadCanvasProps) {
   const k = look === "photo" ? 0.45 : 1;
   return (
     <Canvas
@@ -114,7 +115,7 @@ export default function HeadCanvas({ id, geometry, material, cam, overlay, onCre
         onCreated?.(gl);
       }}
     >
-      <color attach="background" args={["#ffffff"]} />
+      {!transparent && <color attach="background" args={["#ffffff"]} />}
       <LookSetup look={look} />
       <hemisphereLight args={["#ffffff", "#cbbcb2", 0.55 * k]} />
       <directionalLight position={[-0.6, 0.2, 0.6]} intensity={0.45 * k} />

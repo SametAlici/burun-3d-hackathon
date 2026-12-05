@@ -1,15 +1,18 @@
 // Düzenleme ekranı — organizasyonun "Araçlar" sayfasıyla aynı düzen (docs/ARAYUZ.md).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { createPortal } from "react-dom";
+
+import "./workbench.css";
 import { exportZip } from "../lib/exporter";
 import { subScalar, writeToGeometry, type HeadData } from "../lib/head";
 import {
-  applyTools, buildRig, changeList, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
+  applyTools, buildRig, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
   type ToolDef, type ToolValues, type ViewId,
 } from "../lib/nose";
 import { computeMeasurements, findExtraAnchors, type Measurements } from "../lib/measure";
 import { makePafta } from "../lib/pafta";
-import { VIEWS, viewPose } from "../lib/views";
+import { FOV, VIEWS, viewPose } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
 
@@ -129,6 +132,8 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const mBefore = useMemo(() => computeMeasurements(head.base, rig.anchors, extraAnchors), [head, rig, extraAnchors]);
 
   const [values, setValues] = useState<ToolValues>(zeroValues);
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
   const afterPos = useMemo(() => applyTools(rig, values), [rig, values]);
   const mAfter = useMemo(() => computeMeasurements(afterPos, rig.anchors, extraAnchors), [afterPos, rig, extraAnchors]);
   const [showMeasure, setShowMeasure] = useState(false);
@@ -142,7 +147,20 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const [showDiff, setShowDiff] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const cam = useRef(newCamState(viewPose("right45", head.base, rig.anchors)));
+  const poseForView = useCallback((next: ViewId) => {
+    const pose = viewPose(next, head.base, rig.anchors);
+    if (next !== "bottom") {
+      const bounds = new THREE.Box3().setFromBufferAttribute(head.geometry.getAttribute("position") as THREE.BufferAttribute);
+      const direction = pose.pos.clone().sub(pose.target);
+      const fitDistance = (bounds.max.y - bounds.min.y) * 1.2 / (2 * Math.tan(FOV * Math.PI / 360));
+      pose.target.copy(bounds.getCenter(new THREE.Vector3()));
+      pose.pos.copy(pose.target).add(direction.setLength(Math.max(direction.length(), fitDistance)));
+    }
+    return pose;
+  }, [head, rig]);
+  const cam = useRef(newCamState(poseForView("right45")));
+  const [tab, setTab] = useState<"bridge" | "tip" | "wings" | "all" | "measurements">("bridge");
+  const [drawerOpen, setDrawerOpen] = useState(true);
 
   // Deformasyonu uygula
   useEffect(() => {
@@ -171,8 +189,8 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
 
   const selectView = useCallback((v: ViewId) => {
     setView(v);
-    animateTo(cam.current, viewPose(v, head.base, rig.anchors));
-  }, [head, rig]);
+    animateTo(cam.current, poseForView(v));
+  }, [poseForView]);
 
   const focusTool = (d: ToolDef) => {
     setActiveTool(d.id);
@@ -181,29 +199,33 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
 
   const commit = () => {
     const prev = committed.current;
-    if (TOOLS.every((t) => prev[t.id] === values[t.id])) return;
+    const snapshot = valuesRef.current;
+    if (TOOLS.every((t) => prev[t.id] === snapshot[t.id])) return;
     setPast((p) => [...p.slice(-49), prev]);
     setFuture([]);
-    committed.current = { ...values };
+    committed.current = { ...snapshot };
   };
   const undo = () => {
     if (!past.length) return;
+    const current = committed.current;
     const prev = past[past.length - 1];
     setPast(past.slice(0, -1));
-    setFuture((f) => [committed.current, ...f]);
+    setFuture((f) => [current, ...f]);
     committed.current = prev;
     setValues(prev);
   };
   const redo = () => {
     if (!future.length) return;
+    const current = committed.current;
     const next = future[0];
     setFuture(future.slice(1));
-    setPast((p) => [...p, committed.current]);
+    setPast((p) => [...p, current]);
     committed.current = next;
     setValues(next);
   };
   const reset = () => {
-    setPast((p) => [...p, committed.current]);
+    const current = committed.current;
+    setPast((p) => [...p, current]);
     setFuture([]);
     committed.current = zeroValues();
     setValues(zeroValues());
@@ -217,7 +239,6 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const changes = changeList(values);
   const active = activeTool ? TOOLS.find((t) => t.id === activeTool) : null;
   const measured = active && active.kind !== "symmetry" ? measuredEffect(rig, active.id, values[active.id]) : null;
   const afterMat = showDiff ? diffMat : baseMat;
@@ -234,181 +255,56 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
     try { await makePafta({ head, before, after, rig, values }, fmt); } finally { setBusy(null); }
   };
 
-  const onCurtainDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
-    const move = (ev: PointerEvent) => setCurtain(Math.max(2, Math.min(98, ((ev.clientX - box.left) / box.width) * 100)));
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    e.preventDefault();
+  const groups = {
+    bridge: { label: "Burun sırtı", ids: ["hump", "dorsumWidth", "radix"] },
+    tip: { label: "Burun ucu", ids: ["tipProjection", "tipRotation", "tipWidth"] },
+    wings: { label: "Kanatlar", ids: ["alarBase", "alarFlare", "columella"] },
   };
-
-  const basic = TOOLS.filter((t) => t.basic);
-  const extra = TOOLS.filter((t) => !t.basic);
-  const renderSlider = (t: ToolDef) => (
-    <Slider key={t.id} def={t} value={values[t.id]} active={activeTool === t.id} onFocusTool={focusTool}
-      onChange={(v) => setValues((s) => ({ ...s, [t.id]: v }))} onCommit={commit} />
-  );
-
-  return (
-    <div className="studio-editor min-h-full flex flex-col">
-      <header className="px-5 lg:px-10 pt-6 pb-4 flex flex-col lg:flex-row lg:items-end gap-4 justify-between">
-        <div>
-          <h1 className="mt-2 text-3xl lg:text-[40px] font-extrabold tracking-tight leading-[1.05]">
-            Her detay,<br /><span className="text-teal">sizin kontrolünüzde.</span>
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-          {timing && (
-            <span className="pill !bg-teal-light !border-teal/30 !text-teal-dark">
-              Yüklemeden modele: {(timing.totalMs / 1000).toFixed(1).replace(".", ",")} sn
-            </span>
-          )}
-          <span className="pill">{head.source === "demo" ? "Demo kafa" : `İş ${head.resp?.job_id ?? ""} · ${head.resp?.mode_used === "full" ? "tam kalite" : "hızlı mod"}`}</span>
-          <button onClick={onNew} className="pill hover:border-teal hover:text-teal">Yeni fotoğraflar</button>
-        </div>
-      </header>
-
-      <main className="flex-1 px-5 lg:px-10 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Görünümler — yükseklik ekrana sabit, panel uzasa da tuval orantısı bozulmaz */}
-        <section className="editor-viewer lg:col-span-7 card overflow-hidden flex flex-col h-[62vh] min-h-[360px] lg:h-[calc(100vh-170px)] lg:sticky lg:top-4" aria-label="3D karşılaştırma alanı">
-          <div className="relative flex-1 min-h-0">
-            {mode === "side" ? (
-              <div className="absolute inset-0 grid grid-cols-2">
-                <div className="relative border-r border-line">
-                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
-                    overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
-                  <span className="pill absolute top-3 left-3">öncesi</span>
-                </div>
-                <div className="relative">
-                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
-                    overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} />
-                  <span className="pill absolute top-3 left-3 !text-teal-dark !border-teal/40">sonrası</span>
-                </div>
-              </div>
-            ) : (
-              <div className="absolute inset-0">
-                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
-                    overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
-                <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}>
-                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
-                    overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
-                </div>
-                <div className="absolute top-0 bottom-0 w-8 -ml-4 cursor-ew-resize flex justify-center z-10"
-                  style={{ left: `${curtain}%` }} onPointerDown={onCurtainDrag} role="slider" aria-label="Perde"
-                  aria-valuenow={Math.round(curtain)}>
-                  <div className="w-0.5 h-full bg-teal" />
-                  <div className="absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border-2 border-teal shadow flex items-center justify-center text-teal text-xs">⇆</div>
-                </div>
-                <span className="pill absolute top-3 left-3">öncesi</span>
-                <span className="pill absolute top-3 right-3 !text-teal-dark !border-teal/40">sonrası</span>
-              </div>
-            )}
-          </div>
-          <div className="border-t border-line px-4 py-2.5 flex flex-wrap items-center gap-2 justify-between">
-            <div className="flex gap-1 bg-mist rounded-full p-1">
-              {(["side", "curtain"] as CompareMode[]).map((m) => (
-                <button key={m} onClick={() => setMode(m)}
-                  className={`px-3 py-1 rounded-full text-sm ${mode === m ? "bg-teal text-white" : "text-slate-600"}`}>
-                  {m === "side" ? "Yan yana" : "Perde"}
-                </button>
-              ))}
-            </div>
-            {hasMap && (
-              <div className="flex gap-1 bg-mist rounded-full p-1" title="Fotoğraf: doku fotoğraftaki gibi; Stüdyo: 3D ışık">
-                {(["photo", "studio"] as Look[]).map((l) => (
-                  <button key={l} onClick={() => setLook(l)}
-                    className={`px-3 py-1 rounded-full text-sm ${look === l ? "bg-teal text-white" : "text-slate-600"}`}>
-                    {l === "photo" ? "Fotoğraf" : "Stüdyo"}
-                  </button>
-                ))}
-              </div>
-            )}
-            <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-              <input type="checkbox" checked={showMeasure} onChange={(e) => setShowMeasure(e.target.checked)} className="accent-teal" />
-              Ölçüm çizgileri
-            </label>
-            <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-              <input type="checkbox" checked={showDiff} onChange={(e) => setShowDiff(e.target.checked)} className="accent-teal" />
-              Fark haritası (mm)
-              {showDiff && (
-                <span className="ml-1 h-2 w-28 rounded-full" style={{ background: "linear-gradient(90deg,#e6eaec,#3b7a86 45%,#ed8c33 70%,#cc3326)" }} />
-              )}
-              {showDiff && <span className="font-mono text-[10px] text-slate-400">0 → 5 mm</span>}
-            </label>
-          </div>
-        </section>
-
-        {/* Panel */}
-        <aside className="editor-tools lg:col-span-5 card p-4 lg:p-5 flex flex-col gap-4" aria-label="Burun düzenleme araçları">
-          <div className="flex flex-col gap-2">
-            <span className="label">Referans görünüm</span>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-mist rounded-2xl p-1">
-              {VIEWS.map((v) => (
-                <button key={v.id} onClick={() => selectView(v.id)} aria-pressed={view === v.id}
-                  className={`px-2 py-1.5 rounded-xl text-sm font-medium transition ${view === v.id ? "bg-teal text-white shadow-sm" : "text-slate-600 hover:text-ink"}`}>
-                  {v.short}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-2 gap-y-1">{basic.map(renderSlider)}</div>
-
-          <details className="group border-t border-line pt-3" open>
-            <summary className="label cursor-pointer select-none list-none flex items-center justify-between">
-              <span>6 ek araç</span><span className="text-slate-400 group-open:rotate-180 transition">▾</span>
-            </summary>
-            <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2">{extra.map(renderSlider)}</div>
-          </details>
-
-          <div className="border-t border-line pt-3 text-sm">
-            {changes.length === 0 ? (
-              <p className="font-semibold">Başlangıç: kişinin kendi burnu. Öncesi ve sonrası aynı.</p>
-            ) : (
-              <p className="font-semibold leading-relaxed">
-                {changes.map((c) => `${c.label} ${formatValue(c.value, c.unit)}`).join(" · ")}
-              </p>
-            )}
-            {active && (
-              <p className="text-slate-500 mt-1">
-                {active.hint}
-                {measured !== null && (
-                  <span className="font-mono text-[11px] ml-1 text-teal-dark">
-                    (modelde ölçülen: {formatValue(measured, active.unit)})
-                  </span>
-                )}
-              </p>
-            )}
-          </div>
-
-          {showMeasure && (
-            <div className="border-t border-line pt-3">
-              <span className="label">Ölçümler (modelden) · NF nazofrontal · NL nazolabial · U uzunluk · UP uç projeksiyonu · KT kanat tabanı</span>
-              <div className="mt-1"><MeasureTable before={mBefore} after={mAfter} /></div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap gap-2 mt-auto">
-            <button onClick={undo} disabled={!past.length} className="pill disabled:opacity-40">↶ Geri al</button>
-            <button onClick={redo} disabled={!future.length} className="pill disabled:opacity-40">↷ İleri al</button>
-            <button onClick={reset} className="pill">Sıfırla</button>
-            <div className="flex-1" />
-            <button onClick={() => doPafta("png")} className="pill">Pafta PNG</button>
-            <button onClick={() => doPafta("pdf")} className="pill">Pafta PDF</button>
-            <button onClick={doExport} className="px-4 py-1.5 rounded-full bg-teal text-white text-sm font-semibold hover:bg-teal-dark">
-              Dışa aktar (GLB + JSON)
-            </button>
-          </div>
-          {busy && <p className="text-sm text-teal-dark">{busy}</p>}
-          {warnings.length > 0 && (
-            <details className="text-xs text-amber-700">
-              <summary className="cursor-pointer">{warnings.length} fotoğraf uyarısı</summary>
-              <ul className="list-disc ml-4 mt-1 space-y-0.5">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-            </details>
-          )}
-        </aside>
-      </main>
-    </div>
-  );
+  const renderSlider = (tool: ToolDef) => <Slider key={tool.id} def={tool} value={values[tool.id]} active={activeTool === tool.id}
+    onFocusTool={focusTool} onChange={value => { const next = { ...valuesRef.current, [tool.id]: value }; valuesRef.current = next; setValues(next); }} onCommit={commit} />;
+  const visibleTools = tab === "all" ? TOOLS : tab === "measurements" ? [] : TOOLS.filter(tool => groups[tab].ids.includes(tool.id));
+  const selectTab = (next: typeof tab) => { setTab(next); setDrawerOpen(true); };
+  const actionsHost = document.getElementById("studio-editor-actions");
+  const exportActions = <details className="workbench-export"><summary>Dışa aktar <span aria-hidden="true">↗</span></summary><div>
+    <button onClick={doExport} disabled={!!busy}>3D model + JSON</button><button onClick={() => doPafta("png")} disabled={!!busy}>Pafta PNG</button><button onClick={() => doPafta("pdf")} disabled={!!busy}>Pafta PDF</button>
+  </div></details>;
+  const updateCurtain = (event: React.PointerEvent<HTMLDivElement>) => {
+    const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
+    setCurtain(Math.max(0, Math.min(100, (event.clientX - bounds.left) / bounds.width * 100)));
+  };
+  return <main className="workbench" aria-label="Simülasyon düzenleyicisi">
+    <h1 className="sr-only">Simülasyon Stüdyosu — model düzenleme</h1>
+    {actionsHost ? createPortal(exportActions, actionsHost) : <div className="workbench-export-fallback">{exportActions}</div>}
+    <section className="workbench-viewer" aria-label="3D karşılaştırma alanı">
+      <div className="workbench-cameras" role="group" aria-label="Referans görünüm">{VIEWS.map(item => <button key={item.id} aria-pressed={view === item.id} onClick={() => selectView(item.id)}>{item.short}</button>)}</div>
+      <div className="workbench-stage">
+        {mode === "side" ? <div className="workbench-side">
+          <div><HeadCanvas transparent id="before" geometry={before} material={baseMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mBefore} /> : null} /></div>
+          <div><HeadCanvas transparent id="after" geometry={after} material={afterMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
+        </div> : <>
+          <div className="workbench-render workbench-after" style={{ "--curtain-position": `${curtain}%` } as React.CSSProperties}><HeadCanvas transparent id="after" geometry={after} material={afterMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
+          <div className="workbench-render" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}><HeadCanvas transparent id="before" geometry={before} material={baseMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mBefore} /> : null} /></div>
+          <div className="workbench-curtain" style={{ left: `${curtain}%` }} role="slider" tabIndex={0} aria-label="Öncesi sonrası perdesi" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(curtain)} aria-orientation="horizontal"
+            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); updateCurtain(event); }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateCurtain(event); }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)}
+            onKeyDown={event => { const delta = event.key === "ArrowLeft" ? -2 : event.key === "ArrowRight" ? 2 : 0; if (delta || event.key === "Home" || event.key === "End") { event.preventDefault(); setCurtain(value => event.key === "Home" ? 0 : event.key === "End" ? 100 : Math.max(0, Math.min(100, value + delta))); } }}><span /><i aria-hidden="true">‹ ›</i></div>
+        </>}
+      </div>
+      <span className="workbench-before">Öncesi</span><span className="workbench-after-label">Sonrası</span>
+      <div className="workbench-compare" role="group" aria-label="Karşılaştırma modu"><button aria-pressed={mode === "side"} onClick={() => setMode("side")}>Yan yana</button><button aria-pressed={mode === "curtain"} onClick={() => setMode("curtain")}>Perde</button></div>
+      <span className="workbench-source">{head.source === "demo" ? "Örnek model" : "Kişisel model"}{timing ? ` · ${(timing.totalMs / 1000).toFixed(1)} sn` : ""}</span>
+      <button className="workbench-new" onClick={onNew}>Yeni fotoğraflar</button>
+    </section>
+    <section className={`workbench-drawer ${drawerOpen ? "is-open" : "is-closed"}`} aria-label="Düzenleme araçları">
+      <span className="drawer-handle" aria-hidden="true" />
+      <div className="drawer-toolbar"><div className="drawer-tabs" role="group" aria-label="Araç kategorileri">
+        {(["bridge", "tip", "wings", "measurements", "all"] as const).map(key => <button key={key} aria-pressed={tab === key} onClick={() => selectTab(key)}>{key === "all" ? "Tüm araçlar" : key === "measurements" ? "Ölçümler" : groups[key].label}</button>)}
+      </div><button className="drawer-toggle" aria-expanded={drawerOpen} aria-controls="workbench-controls" onClick={() => setDrawerOpen(value => !value)}><svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ transform: drawerOpen ? "rotate(180deg)" : "none" }}><path d="m4 7 6 6 6-6" stroke="currentColor" strokeWidth="1.5" /></svg>{drawerOpen ? "Araçları gizle" : "Araçları göster"}</button></div>
+      <div id="workbench-controls" hidden={!drawerOpen}>
+        {tab === "measurements" ? <div className="drawer-measurements"><div className="drawer-measure-options"><label><input type="checkbox" checked={showMeasure} onChange={event => setShowMeasure(event.target.checked)} /> Ölçüm çizgileri</label><label><input type="checkbox" checked={showDiff} onChange={event => setShowDiff(event.target.checked)} /> Fark haritası (mm)</label>{hasMap && <button onClick={() => setLook(value => value === "photo" ? "studio" : "photo")}>{look === "photo" ? "Stüdyo ışığı" : "Fotoğraf dokusu"}</button>}</div><div className="drawer-table"><MeasureTable before={mBefore} after={mAfter} /></div>{showDiff && <p className="drawer-note">Fark haritası: gri 0 mm, yeşil 1,5 mm, turuncu 3 mm ve üzeri.</p>}</div>
+          : <div className={`drawer-sliders ${tab === "all" ? "all-tools" : ""}`}>{visibleTools.map(renderSlider)}</div>}
+        <footer className="drawer-footer"><p className="drawer-note" aria-live="polite">{busy || (active ? `${active.hint}${measured !== null ? ` Modelde: ${formatValue(measured, active.unit)}` : ""}` : "Bir aracı seçin; modeli her açıdan inceleyin.")}</p><div className="drawer-history"><button onClick={undo} disabled={!past.length}>↶ Geri al</button><button onClick={redo} disabled={!future.length}>↷ İleri al</button><button onClick={reset}>Sıfırla</button></div></footer>
+      </div>
+    </section>
+    {warnings.length > 0 && <details className="workbench-warnings"><summary>{warnings.length} fotoğraf uyarısı</summary><ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
+  </main>;
 }
