@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   ApiError,
+  MAX_EXTRA_FILES,
   OPTIONAL_SLOTS,
   REQUIRED_SLOTS,
   SLOT_LABELS,
@@ -60,16 +61,22 @@ export async function reconstructWithFallback(
   mode: ReconMode,
   signal?: AbortSignal,
   onFallbackStart?: () => void,
+  extra?: File[],
 ): Promise<{ resp: ReconResponse; fellBack: boolean }> {
+  const hasExtra = Boolean(extra && extra.length > 0);
   try {
-    const resp = await runner(base, files, mode, signal);
+    const resp = hasExtra
+      ? await runner(base, files, mode, signal, extra)
+      : await runner(base, files, mode, signal);
     return { resp, fellBack: false };
   } catch (err) {
     if (signal?.aborted || mode !== "full" || !isServerError(err)) {
       throw err;
     }
     onFallbackStart?.();
-    const resp = await runner(base, files, "fast", signal);
+    const resp = hasExtra
+      ? await runner(base, files, "fast", signal, extra)
+      : await runner(base, files, "fast", signal);
     return { resp, fellBack: true };
   }
 }
@@ -81,6 +88,18 @@ function normalizeBase(url: string): string {
 function isImageFile(file: File): boolean {
   if (file.type) return file.type.startsWith("image/");
   return /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(file.name);
+}
+
+/** Ek fotoğraflar alanı yalnızca JPG, PNG, HEIC ve WEBP görsellerini kabul eder. */
+function isExtraImageFile(file: File): boolean {
+  if (/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) return true;
+  return /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type);
+}
+
+interface ExtraPhotoItem {
+  id: string;
+  file: File;
+  previewUrl: string;
 }
 
 function isVideoFile(file: File): boolean {
@@ -320,11 +339,13 @@ function SlotTile({
 
 export default function UploadScreen(props: UploadScreenProps): JSX.Element {
   const [files, setFiles] = useState<Partial<Record<Slot, File>>>({});
+  const [extraPhotos, setExtraPhotos] = useState<ExtraPhotoItem[]>([]);
   const [mode, setMode] = useState<ReconMode>("full");
   const [apiBase, setApiBaseState] = useState<string>(() => getApiBase());
   const [healthState, setHealthState] = useState<HealthState>({ status: "idle" });
 
   const [isBulkDragging, setIsBulkDragging] = useState(false);
+  const [isExtraDragging, setIsExtraDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<ErrorState | null>(null);
 
@@ -332,9 +353,14 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
   const [elapsedMs, setElapsedMs] = useState(0);
 
   const bulkInputRef = useRef<HTMLInputElement | null>(null);
+  const extraInputRef = useRef<HTMLInputElement | null>(null);
+  const extraPhotosRef = useRef<ExtraPhotoItem[]>([]);
+  const extraIdSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
   const personClickTimerRef = useRef<number | null>(null);
+
+  extraPhotosRef.current = extraPhotos;
 
   useEffect(() => {
     return () => {
@@ -344,6 +370,9 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
       }
       if (personClickTimerRef.current !== null) {
         window.clearTimeout(personClickTimerRef.current);
+      }
+      for (const item of extraPhotosRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
       }
     };
   }, []);
@@ -466,6 +495,92 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
     e.target.value = "";
   };
 
+  // Ek fotoğraflar: birden çok görseli kabul eder, 12 fotoğraf sınırını korur
+  const handleAddExtraFiles = (incoming: File[]) => {
+    if (incoming.length === 0 || isGenerating) return;
+    const valid: File[] = [];
+    let unsupportedCount = 0;
+    for (const f of incoming) {
+      if (isExtraImageFile(f)) valid.push(f);
+      else unsupportedCount += 1;
+    }
+
+    const remaining = Math.max(0, MAX_EXTRA_FILES - extraPhotos.length);
+    const toAdd = valid.slice(0, remaining);
+    const overflowCount = valid.length - toAdd.length;
+
+    if (toAdd.length > 0) {
+      const items: ExtraPhotoItem[] = toAdd.map((file) => {
+        extraIdSeqRef.current += 1;
+        return {
+          id: `extra-${extraIdSeqRef.current}`,
+          file,
+          previewUrl: URL.createObjectURL(file),
+        };
+      });
+      setExtraPhotos((prev) => [...prev, ...items]);
+      setError(null);
+    }
+
+    if (unsupportedCount > 0 && toAdd.length === 0 && overflowCount === 0) {
+      setNotice("Ek fotoğraflar alanı yalnızca JPG, PNG, HEIC veya WEBP dosyalarını kabul eder.");
+    } else if (overflowCount > 0 && unsupportedCount > 0) {
+      setNotice(
+        `En fazla ${MAX_EXTRA_FILES} ek fotoğraf yüklenebilir; ${overflowCount} fazla görsel ve ${unsupportedCount} desteklenmeyen dosya eklenmedi.`
+      );
+    } else if (overflowCount > 0) {
+      setNotice(
+        `En fazla ${MAX_EXTRA_FILES} ek fotoğraf yüklenebilir; ${overflowCount} fazla görsel eklenmedi.`
+      );
+    } else if (unsupportedCount > 0) {
+      setNotice(`${unsupportedCount} desteklenmeyen dosya eklenmedi (JPG, PNG, HEIC, WEBP desteklenir).`);
+    } else {
+      setNotice(null);
+    }
+  };
+
+  const handleRemoveExtraPhoto = (id: string) => {
+    setExtraPhotos((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+    setNotice(null);
+  };
+
+  const handleClearExtraPhotos = () => {
+    setExtraPhotos((prev) => {
+      for (const item of prev) URL.revokeObjectURL(item.previewUrl);
+      return [];
+    });
+    setNotice(null);
+  };
+
+  const handleExtraDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (isGenerating) return;
+    e.dataTransfer.dropEffect = "copy";
+    if (!isExtraDragging) setIsExtraDragging(true);
+  };
+
+  const handleExtraDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsExtraDragging(false);
+    }
+  };
+
+  const handleExtraDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsExtraDragging(false);
+    if (isGenerating) return;
+    handleAddExtraFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const handleExtraInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    handleAddExtraFiles(Array.from(e.target.files ?? []));
+    e.target.value = "";
+  };
+
   const handleApiBaseBlur = () => {
     const clean = normalizeBase(apiBase);
     setApiBaseState(clean);
@@ -534,6 +649,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
         mode,
         controller.signal,
         () => setNotice(FAST_FALLBACK_RETRYING_NOTICE),
+        extraPhotos.map((item) => item.file),
       );
       const totalElapsed = Math.round(performance.now() - startedAt);
       stopTimer();
@@ -773,6 +889,127 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
           <p className="text-xs text-slate-500">
             Ön fotoğraf yoksa videodan alınır
           </p>
+        </section>
+
+        {/* Ek fotoğraflar (isteğe bağlı, birden çok) */}
+        <section
+          aria-label="Ek fotoğraflar (isteğe bağlı, birden çok)"
+          className="card p-4 sm:p-5 space-y-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">
+                Ek fotoğraflar (isteğe bağlı, birden çok)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Farklı açılardan fazladan fotoğraf ekleyerek şekil ve doku kalitesini artırabilirsiniz.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-mono text-[10px] uppercase tracking-[0.08em] px-2 py-0.5 rounded-full border bg-mist text-slate-500 border-line">
+                {extraPhotos.length} / {MAX_EXTRA_FILES}
+              </span>
+              {extraPhotos.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={handleClearExtraPhotos}
+                  className="text-xs font-medium text-slate-500 hover:text-red-600 px-2 py-0.5 rounded-md hover:bg-red-50 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Tümünü kaldır
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            role="button"
+            tabIndex={isGenerating ? -1 : 0}
+            aria-label="Ek fotoğraflar yükle (isteğe bağlı, birden çok)"
+            aria-disabled={isGenerating}
+            onClick={() => {
+              if (!isGenerating) extraInputRef.current?.click();
+            }}
+            onKeyDown={(e) => {
+              if (isGenerating) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                extraInputRef.current?.click();
+              }
+            }}
+            onDragOver={handleExtraDragOver}
+            onDragLeave={handleExtraDragLeave}
+            onDrop={handleExtraDrop}
+            className={[
+              "rounded-xl border border-dashed px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 transition-all outline-none",
+              isGenerating
+                ? "opacity-60 cursor-not-allowed border-line bg-mist/50"
+                : "cursor-pointer hover:border-teal/60 hover:bg-teal-light/20 focus-visible:ring-2 focus-visible:ring-teal",
+              isExtraDragging
+                ? "border-teal bg-teal-light/40"
+                : "border-line bg-mist/60",
+            ].join(" ")}
+          >
+            <input
+              ref={extraInputRef}
+              type="file"
+              accept=".jpg,.jpeg,.png,.heic,.heif,.webp,image/jpeg,image/png,image/heic,image/heif,image/webp"
+              multiple
+              disabled={isGenerating}
+              onChange={handleExtraInputChange}
+              className="hidden"
+              aria-label="Ek fotoğraf seçici"
+            />
+            <div className="text-center sm:text-left">
+              <p className="text-xs sm:text-sm font-medium text-ink">
+                Ek fotoğrafları sürükleyip bırakın veya seçin
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                JPG, PNG, HEIC, WEBP · En fazla {MAX_EXTRA_FILES} fotoğraf
+              </p>
+            </div>
+            <span className="pill shrink-0 text-teal-dark border-teal/30 bg-white">
+              Fotoğraf ekle
+            </span>
+          </div>
+
+          {extraPhotos.length > 0 && (
+            <ul
+              aria-label="Seçilen ek fotoğraflar"
+              className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5"
+            >
+              {extraPhotos.map((item) => (
+                <li
+                  key={item.id}
+                  className="group relative rounded-lg border border-line bg-mist/40 overflow-hidden"
+                >
+                  <div className="aspect-square w-full overflow-hidden bg-slate-900/5">
+                    <img
+                      src={item.previewUrl}
+                      alt={item.file.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    aria-label={`${item.file.name} ek fotoğrafını kaldır`}
+                    title="Kaldır"
+                    onClick={() => handleRemoveExtraPhoto(item.id)}
+                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/70 hover:bg-red-600 text-white text-xs leading-none inline-flex items-center justify-center transition-colors disabled:opacity-40"
+                  >
+                    ×
+                  </button>
+                  <p
+                    className="px-1.5 py-1 text-[10px] text-slate-600 truncate"
+                    title={item.file.name}
+                  >
+                    {item.file.name}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {/* Shooting tips collapsible box */}

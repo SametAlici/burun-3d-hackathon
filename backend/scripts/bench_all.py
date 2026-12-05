@@ -4,7 +4,7 @@ Kullanım:
     python3 backend/scripts/bench_all.py samples [--api http://127.0.0.1:8000] [--mode full]
 
 Senaryolar:
-  (a) tümü   : klasördeki tüm geçerli dosyalar (front, right45, left45, right90, left90, bottom, video)
+  (a) tümü   : klasördeki tüm geçerli dosyalar (front, right45, left45, right90, left90, bottom, video + ek fotoğraflar)
   (b) 3-foto : yalnızca front, right45, left45 (front yoksa ama video varsa video da gönderilir)
 """
 from __future__ import annotations
@@ -21,8 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PHOTO_SLOTS: tuple[str, ...] = ("front", "right45", "left45", "right90", "left90", "bottom")
+SLOT_STEMS: set[str] = set(PHOTO_SLOTS) | {"video"}
 PHOTO_EXTS: set[str] = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 VIDEO_EXTS: set[str] = {".mp4", ".mov", ".m4v", ".webm", ".3gp", ".avi", ".mkv"}
+
+FileMap = dict[str, Path | list[Path]]
 
 
 @dataclass
@@ -39,14 +42,16 @@ class BenchRow:
     error: str | None = None
 
 
-def discover_slot_files(folder: Path) -> dict[str, Path]:
-    """Klasördeki tanınan fotoğraf ve video slot dosyalarını bulur."""
-    found: dict[str, Path] = {}
+def discover_slot_files(folder: Path) -> FileMap:
+    """Klasördeki tanınan slot dosyalarını ve slot dışı ek görselleri ('extra') bulur."""
+    found: FileMap = {}
     if not folder.is_dir():
         return found
     by_stem: dict[str, list[Path]] = {}
+    entries: list[Path] = []
     for p in sorted(folder.iterdir()):
         if p.is_file() and not p.name.startswith("."):
+            entries.append(p)
             by_stem.setdefault(p.stem.lower(), []).append(p)
     for slot in PHOTO_SLOTS:
         for p in by_stem.get(slot, []):
@@ -57,38 +62,47 @@ def discover_slot_files(folder: Path) -> dict[str, Path]:
         if p.suffix.lower() in VIDEO_EXTS:
             found["video"] = p
             break
+    # Slot adlarından (front/right45/left45/right90/left90/bottom/video) farklı tüm görseller → extra
+    extras = [
+        p for p in entries
+        if p.suffix.lower() in PHOTO_EXTS and p.stem.lower() not in SLOT_STEMS
+    ]
+    if extras:
+        found["extra"] = extras
     return found
 
 
-def build_scenarios(files: dict[str, Path]) -> list[tuple[str, dict[str, Path]]]:
-    """Bir kişi klasörü için (a) tümü ve (b) 3-foto senaryolarını oluşturur."""
-    all_files = dict(files)
-    minimal: dict[str, Path] = {}
+def build_scenarios(files: FileMap) -> list[tuple[str, FileMap]]:
+    """Bir kişi klasörü için (a) tümü (ek fotoğraflar dahil) ve (b) 3-foto senaryolarını oluşturur."""
+    all_files: FileMap = {k: list(v) if isinstance(v, list) else v for k, v in files.items()}
+    minimal: FileMap = {}
     for slot in ("front", "right45", "left45"):
-        if slot in files:
+        if slot in files and isinstance(files[slot], Path):
             minimal[slot] = files[slot]
     label_b = "3-foto"
-    if "front" not in minimal and "video" in files:
+    if "front" not in minimal and "video" in files and isinstance(files["video"], Path):
         minimal["video"] = files["video"]
         label_b = "3-foto+video"
     return [("tümü", all_files), (label_b, minimal)]
 
 
-def encode_multipart(files: dict[str, Path]) -> tuple[bytes, str]:
-    """Yalnız standart kütüphane ile multipart/form-data gövdesi oluşturur."""
+def encode_multipart(files: FileMap) -> tuple[bytes, str]:
+    """Yalnız standart kütüphane ile multipart/form-data gövdesi oluşturur (tekrarlı alanları destekler)."""
     boundary = f"----Burun3DBench{uuid.uuid4().hex}"
     chunks: list[bytes] = []
-    for field_name, path in files.items():
-        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        safe_name = path.name.replace('"', "_")
-        header = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="{field_name}"; filename="{safe_name}"\r\n'
-            f"Content-Type: {mime}\r\n\r\n"
-        ).encode("utf-8")
-        chunks.append(header)
-        chunks.append(path.read_bytes())
-        chunks.append(b"\r\n")
+    for field_name, val in files.items():
+        paths = val if isinstance(val, list) else [val]
+        for path in paths:
+            mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            safe_name = path.name.replace('"', "_")
+            header = (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{field_name}"; filename="{safe_name}"\r\n'
+                f"Content-Type: {mime}\r\n\r\n"
+            ).encode("utf-8")
+            chunks.append(header)
+            chunks.append(path.read_bytes())
+            chunks.append(b"\r\n")
     chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
@@ -102,7 +116,7 @@ def fetch_json(url: str, timeout: float) -> dict | None:
         return None
 
 
-def post_reconstruct(api: str, mode: str, files: dict[str, Path], timeout: float) -> tuple[int, dict, float]:
+def post_reconstruct(api: str, mode: str, files: FileMap, timeout: float) -> tuple[int, dict, float]:
     """POST /reconstruct çağrısı yapar → (http_status, json_body, geçen_sn)."""
     body, content_type = encode_multipart(files)
     url = f"{api}/reconstruct?mode={mode}"
@@ -128,7 +142,7 @@ def post_reconstruct(api: str, mode: str, files: dict[str, Path], timeout: float
         return exc.code, payload, elapsed
 
 
-def run_case(api: str, mode: str, person: str, scenario: str, files: dict[str, Path], timeout: float) -> BenchRow:
+def run_case(api: str, mode: str, person: str, scenario: str, files: FileMap, timeout: float) -> BenchRow:
     row = BenchRow(person=person, scenario=scenario)
     if not files:
         row.mode_used = "ATLANDI"
@@ -239,18 +253,18 @@ def format_table(rows: list[BenchRow]) -> str:
     return "\n".join(lines)
 
 
-def find_person_folders(root: Path) -> list[tuple[str, dict[str, Path]]]:
+def find_person_folders(root: Path) -> list[tuple[str, FileMap]]:
     """Kök altındaki kişi klasörlerini bulur; kökün kendisi tek kişi klasörüyse onu kullanır."""
-    folders: list[tuple[str, dict[str, Path]]] = []
+    folders: list[tuple[str, FileMap]] = []
     for sub in sorted(root.iterdir()):
         if not sub.is_dir() or sub.name.startswith("."):
             continue
         files = discover_slot_files(sub)
-        if files:
+        if any(k != "extra" for k in files):
             folders.append((sub.name, files))
     if not folders:
         direct = discover_slot_files(root)
-        if direct:
+        if any(k != "extra" for k in direct):
             folders.append((root.name, direct))
     return folders
 
@@ -279,7 +293,10 @@ def main(argv: list[str] | None = None) -> int:
     rows: list[BenchRow] = []
     for person, files in persons:
         for scenario, chosen in build_scenarios(files):
-            slot_list = ", ".join(chosen.keys()) if chosen else "boş"
+            slot_list = ", ".join(
+                f"{k}({len(v)})" if isinstance(v, list) else k
+                for k, v in chosen.items()
+            ) if chosen else "boş"
             print(f"[{person} | {scenario}] gönderiliyor ({slot_list})...", flush=True)
             row = run_case(api, args.mode, person, scenario, chosen, args.timeout)
             rows.append(row)

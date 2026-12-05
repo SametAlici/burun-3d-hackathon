@@ -132,4 +132,30 @@ describe("UploadScreen 5xx hızlı mod yedekleme", () => {
     ).rejects.toBe(abortErr);
     expect(runner).toHaveBeenCalledTimes(2);
   });
+
+  it("ek fotoğrafları ilk tam kalite isteğinde ve 5xx hızlı mod denemesinde iletir", async () => {
+    const fastResp = makeResp("fast");
+    const extras = [
+      new File(["e1"], "ek1.jpg", { type: "image/jpeg" }),
+      new File(["e2"], "ek2.png", { type: "image/png" }),
+    ];
+    const runner = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError("Sunucu hatası", [], 500))
+      .mockResolvedValueOnce(fastResp);
+
+    const result = await reconstructWithFallback(
+      runner,
+      "http://localhost:8000",
+      {},
+      "full",
+      undefined,
+      undefined,
+      extras,
+    );
+
+    expect(result).toEqual({ resp: fastResp, fellBack: true });
+    expect(runner).toHaveBeenNthCalledWith(1, "http://localhost:8000", {}, "full", undefined, extras);
+    expect(runner).toHaveBeenNthCalledWith(2, "http://localhost:8000", {}, "fast", undefined, extras);
+  });
 });

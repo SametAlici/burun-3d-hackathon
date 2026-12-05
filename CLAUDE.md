@@ -34,7 +34,7 @@ ve `mode=full`. full 10 dakikayı aşarsa veya hata verirse otomatik fast'e dü�
 
 - `GET /health` → `{"ok": true, "gpu": "<ad>"}`
 - `POST /reconstruct?mode=full|fast` (multipart): `front`, `right45`, `left45` zorunlu;
-  `right90`, `left90`, `video` opsiyonel.
+  `right90`, `left90`, `bottom`, `video` ve tekrarlı `extra` (0–12 ek fotoğraf) opsiyonel.
   Yanıt: `{"job_id", "mode_used", "glb_url", "regions_url", "vmap_url", "timings": {"<aşama>": sn, "total": sn},
   "warnings": ["Türkçe metin"], "errors_px": {"<görünüm>": px}}`.
   Kullanıcı hatası (yüz yok, eksik foto): HTTP 422 `{"error": "Türkçe mesaj", "warnings": [...]}`.

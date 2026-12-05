@@ -4,6 +4,7 @@ Sözleşme: CLAUDE.md → "API sözleşmesi".
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import uuid
@@ -15,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from nose3d import config
-from nose3d.pipeline import Engine, UserError
+from nose3d.pipeline import Engine, MAX_EXTRA_VIEWS, UserError
 
 app = FastAPI(title="Burun 3D")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -71,13 +72,14 @@ async def reconstruct(
     mode: str = Query("full", pattern="^(full|fast)$"),
     debug: int = Query(0),
     photo: int = Query(-1),                       # fotometrik ince ayar: -1 = varsayılan ayar, 0 = kapalı, 1 = açık
-    front: UploadFile | None = File(None),       # zorunluluk pipeline'da kontrol edilir (video ön kareyi tamamlayabilir)
+    front: UploadFile | None = File(None),       # zorunluluk pipeline'da kontrol edilir (video/ek foto ön kareyi tamamlayabilir)
     right45: UploadFile | None = File(None),
     left45: UploadFile | None = File(None),
     right90: UploadFile | None = File(None),
     left90: UploadFile | None = File(None),
     bottom: UploadFile | None = File(None),       # alttan (çene altı / burun delikleri) — isteğe bağlı
     video: UploadFile | None = File(None),
+    extra: list[UploadFile] | None = File(None),  # tekrarlı ek fotoğraflar (0..12) — isteğe bağlı
 ):
     if ENGINE is None:
         raise HTTPException(503, "Sunucu henüz hazır değil")
@@ -85,8 +87,9 @@ async def reconstruct(
     job_dir = config.JOBS_DIR / job_id
     in_dir = job_dir / "in"
     in_dir.mkdir(parents=True, exist_ok=True)
+    extra_overflow = 0
     try:
-        inputs = {}
+        inputs: dict[str, Path | list[Path]] = {}
         for slot, up in (("front", front), ("right45", right45), ("left45", left45),
                          ("right90", right90), ("left90", left90), ("bottom", bottom)):
             p = await _save(up, in_dir / slot)
@@ -95,12 +98,30 @@ async def reconstruct(
         vp = await _save(video, in_dir / "video")
         if vp is not None:
             inputs["video"] = vp
+        if extra:
+            valid_extra = [up for up in extra if up is not None and up.filename]
+            if len(valid_extra) > MAX_EXTRA_VIEWS:
+                extra_overflow = len(valid_extra) - MAX_EXTRA_VIEWS
+                valid_extra = valid_extra[:MAX_EXTRA_VIEWS]
+            extra_paths: list[Path] = []
+            for idx, up in enumerate(valid_extra, start=1):
+                p = await _save(up, in_dir / f"extra_{idx}")
+                if p is not None:
+                    extra_paths.append(p)
+            if extra_paths:
+                inputs["extra"] = extra_paths
         if photo in (0, 1):
             ENGINE.photometric_override = photo
         try:
             meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode, bool(debug))
         finally:
             ENGINE.photometric_override = None
+        if extra_overflow > 0:
+            overflow_msg = f"En fazla {MAX_EXTRA_VIEWS} ek fotoğraf kullanılabilir; {extra_overflow} fotoğraf atlandı."
+            meta.setdefault("warnings", []).append(overflow_msg)
+            meta_file = job_dir / "meta.json"
+            if meta_file.exists():
+                meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=1))
     except UserError as e:
         shutil.rmtree(job_dir, ignore_errors=True)
         return JSONResponse(status_code=422, content={"error": e.messages[0], "warnings": e.messages})

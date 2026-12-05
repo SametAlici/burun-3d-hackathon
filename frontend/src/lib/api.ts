@@ -28,6 +28,7 @@ export const SLOT_LABELS: Record<Slot, string> = {
 
 export const REQUIRED_SLOTS: Slot[] = ["front", "right45", "left45"];
 export const OPTIONAL_SLOTS: Slot[] = ["right90", "left90", "bottom", "video"];
+export const MAX_EXTRA_FILES = 12;
 
 export class ApiError extends Error {
   warnings: string[];
@@ -79,14 +80,29 @@ export async function health(base: string): Promise<{ ok: boolean; gpu?: string;
   return r.json();
 }
 
+/** Sabit slotlar ve tekrarlı ek fotoğraflardan POST /reconstruct için FormData oluşturur. */
+export function buildReconstructFormData(
+  files: Partial<Record<Slot, File>>,
+  extra?: File[],
+): FormData {
+  const form = new FormData();
+  for (const [slot, file] of Object.entries(files)) if (file) form.append(slot, file, file.name);
+  if (extra) {
+    for (const file of extra) {
+      if (file) form.append("extra", file, file.name);
+    }
+  }
+  return form;
+}
+
 export async function reconstruct(
   base: string,
   files: Partial<Record<Slot, File>>,
   mode: "full" | "fast" = "full",
   signal?: AbortSignal,
+  extra?: File[],
 ): Promise<ReconResponse> {
-  const form = new FormData();
-  for (const [slot, file] of Object.entries(files)) if (file) form.append(slot, file, file.name);
+  const form = buildReconstructFormData(files, extra);
   let r: Response;
   try {
     r = await fetch(`${base}/reconstruct?mode=${mode}`, { method: "POST", body: form, signal });

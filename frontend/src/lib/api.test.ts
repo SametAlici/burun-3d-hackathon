@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, health, isServerError, reconstruct, type ReconResponse } from "./api";
+import {
+  ApiError,
+  buildReconstructFormData,
+  health,
+  isServerError,
+  reconstruct,
+  type ReconResponse,
+} from "./api";
 
 const SAMPLE_RESP: ReconResponse = {
   job_id: "abc123def456",
@@ -117,5 +124,49 @@ describe("reconstruct ve health durum kodları", () => {
       name: "ApiError",
       status: 502,
     });
+  });
+
+  it("reconstruct birden çok ek fotoğrafı tekrarlı 'extra' alanı olarak FormData'ya ekler", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(SAMPLE_RESP), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const front = new File(["f"], "front.jpg", { type: "image/jpeg" });
+    const right45 = new File(["r"], "right45.jpg", { type: "image/jpeg" });
+    const left45 = new File(["l"], "left45.jpg", { type: "image/jpeg" });
+    const extra1 = new File(["e1"], "ek1.jpg", { type: "image/jpeg" });
+    const extra2 = new File(["e2"], "ek2.heic", { type: "image/heic" });
+    const extra3 = new File(["e3"], "ek3.webp", { type: "image/webp" });
+
+    await reconstruct(
+      "http://localhost:8000",
+      { front, right45, left45 },
+      "full",
+      undefined,
+      [extra1, extra2, extra3],
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    const body = init.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body.get("front") as File).name).toBe("front.jpg");
+    expect((body.get("right45") as File).name).toBe("right45.jpg");
+    expect((body.get("left45") as File).name).toBe("left45.jpg");
+
+    const extras = body.getAll("extra") as File[];
+    expect(extras).toHaveLength(3);
+    expect(extras.map((f) => f.name)).toEqual(["ek1.jpg", "ek2.heic", "ek3.webp"]);
+  });
+
+  it("buildReconstructFormData ek fotoğraf verilmediğinde 'extra' alanı eklemez", () => {
+    const front = new File(["f"], "front.jpg", { type: "image/jpeg" });
+    const form = buildReconstructFormData({ front });
+    expect(form.getAll("extra")).toEqual([]);
+    expect((form.get("front") as File).name).toBe("front.jpg");
   });
 });

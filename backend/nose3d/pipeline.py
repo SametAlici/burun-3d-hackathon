@@ -5,7 +5,9 @@ import json
 import shutil
 import threading
 import time
+from dataclasses import replace as dc_replace
 from pathlib import Path
+from typing import Any, Callable
 
 import cv2
 import numpy as np
@@ -14,8 +16,155 @@ import torch
 from . import config
 from .fit_fast import fit_fast, project_points
 from .flame import FLAME, landmarks_3d, load_masks, load_mediapipe_embedding, load_model_arrays, load_uv
-from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, REQUIRED, SLOT_TR, analyze_set, draw_overlay, load_image
+from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, REQUIRED, SLOT_TR, View, analyze_set, draw_overlay, load_image
 from .mesh_io import export_glb
+
+MAX_EXTRA_VIEWS = 12
+EXTRA_DUP_DEG = 4.0
+EXTRA_FRONT_MAX_YAW = 15.0
+
+
+def _extra_label(slot: str) -> str:
+    """'extra_3' → 'Ek fotoğraf 3'."""
+    if slot.startswith("extra_"):
+        return f"Ek fotoğraf {slot.split('_', 1)[1]}"
+    return SLOT_TR.get(slot, slot)
+
+
+def _extra_sort_key(name: str) -> tuple[int, str]:
+    if name.startswith("extra_"):
+        tail = name.split("_", 1)[1]
+        if tail.isdigit():
+            return (int(tail), name)
+    return (10**9, name)
+
+
+def _format_extra_warnings(slot: str, view_warnings: list[str]) -> list[str]:
+    label = _extra_label(slot)
+    prefix = f"{slot}:"
+    return [f"{label}:{w[len(prefix):]}" if w.startswith(prefix) else w for w in view_warnings]
+
+
+def filter_duplicate_extra_views(
+    existing_views: list[View],
+    extra_views: list[View],
+    dup_deg: float = EXTRA_DUP_DEG,
+) -> list[View]:
+    """Mevcut landmark'lı bir görünüme yaw ve pitch ≤ dup_deg içinde ve netliği daha düşük/eşit ek fotoğrafları eler."""
+    base = [v for v in existing_views if v.lmk is not None]
+    indexed = [(i, v) for i, v in enumerate(extra_views) if v.lmk is not None]
+    # Aynı açıdaki iki ek fotoğraftan en neti kalsın diye yüksek netlikten düşüğe sırala
+    indexed.sort(key=lambda iv: (-float(iv[1].sharpness), iv[0]))
+    kept_indexed: list[tuple[int, View]] = []
+    for i, cand in indexed:
+        is_dup = False
+        for ref in base:
+            if (
+                abs(cand.yaw - ref.yaw) <= dup_deg
+                and abs(cand.pitch - ref.pitch) <= dup_deg
+                and cand.sharpness <= ref.sharpness
+            ):
+                is_dup = True
+                break
+        if not is_dup:
+            for _, ref in kept_indexed:
+                if (
+                    abs(cand.yaw - ref.yaw) <= dup_deg
+                    and abs(cand.pitch - ref.pitch) <= dup_deg
+                    and cand.sharpness <= ref.sharpness
+                ):
+                    is_dup = True
+                    break
+        if not is_dup:
+            kept_indexed.append((i, cand))
+    kept_indexed.sort(key=lambda iv: iv[0])
+    return [v for _, v in kept_indexed]
+
+
+def assign_extra_landmark_views(
+    slot_views: dict[str, View],
+    extra_views: list[View],
+    dup_deg: float = EXTRA_DUP_DEG,
+    front_max_yaw: float = EXTRA_FRONT_MAX_YAW,
+) -> tuple[View | None, list[View], list[View], list[dict[str, Any]], list[str]]:
+    """Ek fotoğrafların landmark'lı olanlarını ön-yedek veya ek fit görünümü olarak sınıflandırır.
+
+    Dönüş: (front_replacement, accepted_extra_lmk, faceless_extras, extra_meta, warnings)
+    """
+    lmk_extras = [v for v in extra_views if v.lmk is not None]
+    faceless_extras = [v for v in extra_views if v.lmk is None]
+    extra_meta: list[dict[str, Any]] = []
+    warnings: list[str] = []
+
+    front_replacement: View | None = None
+    front_orig_slot: str | None = None
+    cur_front = slot_views.get("front")
+    if cur_front is None or cur_front.lmk is None:
+        front_cands = [v for v in lmk_extras if abs(v.yaw) < front_max_yaw]
+        if front_cands:
+            best = max(front_cands, key=lambda v: float(v.sharpness) - 4.0 * abs(float(v.yaw)))
+            front_orig_slot = best.slot
+            front_replacement = dc_replace(best, slot="front", weight=1.0)
+            extra_meta.append({
+                "name": front_orig_slot,
+                "used_as": "front",
+                "yaw": round(float(best.yaw), 1),
+                "pitch": round(float(best.pitch), 1),
+            })
+            warnings.append(f"Ön fotoğraf ek fotoğraftan ({_extra_label(front_orig_slot)}) alındı.")
+            warnings.extend(_format_extra_warnings(front_orig_slot, best.warnings))
+
+    existing_lmk = [v for s, v in slot_views.items() if v.lmk is not None and not (front_replacement is not None and s == "front")]
+    if front_replacement is not None:
+        existing_lmk.append(front_replacement)
+
+    remaining_lmk = [v for v in lmk_extras if v.slot != front_orig_slot]
+    accepted_extra_lmk = filter_duplicate_extra_views(existing_lmk, remaining_lmk, dup_deg=dup_deg)
+    for v in accepted_extra_lmk:
+        extra_meta.append({
+            "name": v.slot,
+            "used_as": "fit",
+            "yaw": round(float(v.yaw), 1),
+            "pitch": round(float(v.pitch), 1),
+        })
+        warnings.extend(_format_extra_warnings(v.slot, v.warnings))
+
+    return front_replacement, accepted_extra_lmk, faceless_extras, extra_meta, warnings
+
+
+def assign_extra_profile_views(
+    faceless_extras: list[View],
+    occupied_profiles: set[str],
+    profile_edge_fn: Callable[..., Any],
+) -> tuple[list[tuple[str, View, Any]], list[dict[str, Any]], list[str]]:
+    """Yüz noktası bulunamayan ek fotoğrafları segmentasyon + profile_edge ile boş profil slotlarına atar.
+
+    facing > 0 → right90, facing < 0 → left90. Boş slot yoksa veya yön belirlenemezse uyarı verir.
+    """
+    occupied = set(occupied_profiles)
+    assigned: list[tuple[str, View, Any]] = []
+    extra_meta: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for v in faceless_extras:
+        edge = None
+        try:
+            edge = profile_edge_fn(v.image, image_hi=v.image_hi)
+        except Exception:
+            edge = None
+        facing = getattr(edge, "facing", 0) if edge is not None else 0
+        target_slot = "right90" if facing > 0 else "left90" if facing < 0 else None
+        if target_slot is not None and target_slot not in occupied:
+            occupied.add(target_slot)
+            assigned.append((target_slot, v, edge))
+            extra_meta.append({
+                "name": v.slot,
+                "used_as": target_slot,
+                "yaw": 90.0 if target_slot == "right90" else -90.0,
+                "pitch": 0.0,
+            })
+        else:
+            warnings.append(f"{_extra_label(v.slot)}: yüz bulunamadı; kullanılmadı.")
+    return assigned, extra_meta, warnings
 
 
 class UserError(Exception):
@@ -60,7 +209,7 @@ class Engine:
         except Exception as e:  # segmentasyon yoksa tam mod profil adımı atlanır
             print("Segmentasyon modeli yüklenemedi:", repr(e))
 
-    def reconstruct(self, inputs: dict[str, Path], job_dir: Path, mode: str = "full",
+    def reconstruct(self, inputs: dict[str, Path | list[Path]], job_dir: Path, mode: str = "full",
                     save_overlays: bool = False) -> dict:
         with self.lock:
             try:
@@ -85,9 +234,21 @@ class Engine:
         warnings: list[str] = []
 
         video_path = inputs.get("video")
+        raw_extra = inputs.get("extra")
+        if isinstance(raw_extra, (list, tuple)):
+            extra_paths: list[Path] = [p for p in raw_extra if p is not None]
+        elif raw_extra is not None:
+            extra_paths = [raw_extra]
+        else:
+            extra_paths = []
+        if len(extra_paths) > MAX_EXTRA_VIEWS:
+            dropped = len(extra_paths) - MAX_EXTRA_VIEWS
+            extra_paths = extra_paths[:MAX_EXTRA_VIEWS]
+            warnings.append(f"En fazla {MAX_EXTRA_VIEWS} ek fotoğraf kullanılabilir; {dropped} fotoğraf atlandı.")
+
         missing = [SLOT_TR[s] for s in REQUIRED if s not in inputs]
-        # Video varsa eksik ön fotoğrafı videodan tamamlayabiliriz; yoksa zorunlu üçlü şart
-        if missing and not (video_path and missing == [SLOT_TR["front"]]):
+        # Video veya ek fotoğraf varsa eksik ön fotoğrafı tamamlayabiliriz; yoksa zorunlu üçlü şart
+        if missing and not ((video_path or extra_paths) and missing == [SLOT_TR["front"]]):
             raise UserError([f"Eksik fotoğraf: {', '.join(missing)}."])
 
         images_hi = {}
@@ -98,6 +259,14 @@ class Engine:
                 images_hi[slot] = load_image(p, long_side=config.TEX_IMAGE_LONG_SIDE)
             except Exception:
                 raise UserError([f"{SLOT_TR[slot]}: Fotoğraf açılamadı. JPG veya PNG olarak yeniden yükleyin."])
+        extra_slots: list[str] = []
+        for idx, p in enumerate(extra_paths, start=1):
+            slot = f"extra_{idx}"
+            extra_slots.append(slot)
+            try:
+                images_hi[slot] = load_image(p, long_side=config.TEX_IMAGE_LONG_SIDE)
+            except Exception:
+                raise UserError([f"Ek fotoğraf {idx}: Fotoğraf açılamadı. JPG veya PNG olarak yeniden yükleyin."])
         images = {}
         for slot, im in images_hi.items():
             h, w = im.shape[:2]
@@ -106,13 +275,24 @@ class Engine:
         timings["load"] = time.time() - t0
 
         t = time.time()
-        views, notes = analyze_set(images)
-        for slot, v in views.items():
+        all_views, notes = analyze_set(images)
+        for slot, v in all_views.items():
             v.image_hi = images_hi.get(slot)
+        views = {s: v for s, v in all_views.items() if s in SLOT_TR}
+        extra_raw_views = [all_views[s] for s in extra_slots if s in all_views]
         timings["landmarks"] = time.time() - t
         warnings += notes
         for v in views.values():
             warnings += v.warnings
+
+        # Ek fotoğraflar: gerekirse ön yedek, yakın-kopya eleme, yüzsüzler profil denemesi için ayrılır
+        front_rep, extra_lmk_views, faceless_extras, extra_meta, extra_lmk_warn = assign_extra_landmark_views(
+            views, extra_raw_views
+        )
+        if front_rep is not None:
+            views["front"] = front_rep
+            warnings = [w for w in warnings if not w.startswith(SLOT_TR["front"])]
+        warnings += extra_lmk_warn
 
         # Video: ek açılar (+5 bonus) ve gerekirse ön kare
         video_views = []
@@ -121,7 +301,7 @@ class Engine:
             try:
                 from .video import select_video_views
 
-                photo_yaws = [v.yaw for v in views.values() if v.lmk is not None]
+                photo_yaws = [v.yaw for v in views.values() if v.lmk is not None] + [v.yaw for v in extra_lmk_views]
                 pick = select_video_views(video_path, photo_yaws)
                 video_views = pick.views
                 front = views.get("front")
@@ -143,7 +323,7 @@ class Engine:
         if no_face:
             raise UserError([f"{n}: Yüz bulunamadı. Yüzün net göründüğü, iyi ışıklı bir fotoğraf yükleyin."
                              for n in no_face])
-        fit_views = [v for v in views.values() if v.lmk is not None] + video_views
+        fit_views = [v for v in views.values() if v.lmk is not None] + extra_lmk_views + video_views
         if "bottom" in views and views["bottom"].lmk is None:
             warnings.append("Alttan fotoğrafta yüz bulunamadı; bu fotoğraf kullanılmadı (çeneyi biraz daha az kaldırın).")
 
@@ -169,8 +349,21 @@ class Engine:
                     if edge is None:
                         warnings.append(f"{SLOT_TR[slot]}: Profil çizgisi çıkarılamadı; bu fotoğraf kullanılmadı.")
                         continue
-                    pv = ProfileView(slot=slot, image=v.image, edge=edge)
+                    pv = ProfileView(slot=slot, image=v.image, edge=edge, f_ratio=v.f_ratio)
                     pv.image_hi = v.image_hi
+                    profile_views.append(pv)
+                # Yüz bulunamayan ek fotoğraflar: yön segmentasyonla belirlenip profil slotu boşsa kullan
+                occupied_profiles = {
+                    s for s in ("right90", "left90")
+                    if (views.get(s) is not None and views[s].lmk is not None)
+                    or any(pv.slot == s for pv in profile_views)
+                }
+                assigned_pr, extra_pr_meta, extra_pr_warn = assign_extra_profile_views(
+                    faceless_extras, occupied_profiles, profile_edge
+                )
+                for target_slot, ev, edge in assigned_pr:
+                    pv = ProfileView(slot=target_slot, image=ev.image, edge=edge, f_ratio=ev.f_ratio)
+                    pv.image_hi = ev.image_hi
                     profile_views.append(pv)
                 timings["segment"] = time.time() - t
                 # tam modda her zaman (profil yoksa da burun/göz kapağı ince ayarı landmark'larla yapılır)
@@ -179,6 +372,8 @@ class Engine:
                 fit = ref.fit
                 profile_err = ref.profile_err_px
                 mode_used = "full"
+                extra_meta.extend(extra_pr_meta)
+                warnings.extend(extra_pr_warn)
                 timings["refine"] = time.time() - t
             except Exception as e:  # tam mod başarısızsa hızlı mod sonucu teslim edilir
                 import traceback
@@ -186,6 +381,11 @@ class Engine:
                 traceback.print_exc()
                 print("TAM MOD HATASI:", repr(e))
                 profile_views = []
+                for ev in faceless_extras:
+                    warnings.append(f"{_extra_label(ev.slot)}: yüz bulunamadı; kullanılmadı.")
+        else:
+            for ev in faceless_extras:
+                warnings.append(f"{_extra_label(ev.slot)}: yüz bulunamadı; kullanılmadı.")
 
         # Metrik ölçek kontrolü (iris ~11,7 mm). Yalnız %10'dan büyük sapmada düzelt (iris ölçümü gürültülü)
         scale_info = {"iris_mm": None, "scale": 1.0, "n": 0, "applied": False}
@@ -349,6 +549,7 @@ class Engine:
         if save_overlays:
             self._save_overlays({v.slot: v for v in fit_views + profile_views}, fit, job_dir / "overlays")
 
+        extra_meta.sort(key=lambda item: _extra_sort_key(str(item["name"])))
         timings["total"] = time.time() - t0
         meta = {
             "mode_used": mode_used,
@@ -360,6 +561,7 @@ class Engine:
             "textured": texture is not None,
             "yaw": {v.slot: round(v.yaw, 1) for v in fit_views},
             "video_views": len(video_views),
+            "extra_views": extra_meta,
             "scale_check": scale_info,
             "hair": hair_info,
             "ears": ear_info,
