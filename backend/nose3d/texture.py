@@ -24,6 +24,9 @@ from .flame import UVLayout
 
 TEX_SIZE = int(__import__("os").environ.get("NOSE_TEX_SIZE", 2048))
 BLEND_POW = float(__import__("os").environ.get("NOSE_BLEND_POW", 4.0))
+MULTIBAND = int(__import__("os").environ.get("NOSE_MULTIBAND", 1))
+LOW_SIGMA = float(__import__("os").environ.get("NOSE_LOW_SIGMA", 5.0))      # texel — bant ayrımı
+WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 14.0))  # texel — düşük bant ağırlık yumuşatma
 
 
 @dataclass
@@ -80,6 +83,52 @@ def rasterize_uv(uv: UVLayout, size: int = TEX_SIZE, cache_dir: Path | None = No
     except OSError:
         pass
     return UVRaster(size, face_id, bary)
+
+
+def _gauss_blur(x: torch.Tensor, sigma: float) -> torch.Tensor:
+    """x (C,H,W) → ayrılabilir Gauss bulanıklığı (yansıtmalı kenar)."""
+    r = max(int(3 * sigma), 1)
+    k = torch.exp(-(torch.arange(-r, r + 1, device=x.device, dtype=x.dtype) ** 2) / (2 * sigma * sigma))
+    k = k / k.sum()
+    c = x.shape[0]
+    y = torch.nn.functional.pad(x[None], (r, r, 0, 0), mode="reflect")
+    y = torch.nn.functional.conv2d(y, k.view(1, 1, 1, -1).repeat(c, 1, 1, 1), groups=c)
+    y = torch.nn.functional.pad(y, (0, 0, r, r), mode="reflect")
+    y = torch.nn.functional.conv2d(y, k.view(1, 1, -1, 1).repeat(c, 1, 1, 1), groups=c)
+    return y[0]
+
+
+def _two_band_blend(C: torch.Tensor, Wt: torch.Tensor, vi_idx: np.ndarray, S: int, dev) -> tuple[np.ndarray, np.ndarray]:
+    """C (K,T,3) renkler, Wt (K,T) ağırlıklar → (S,S,3) doku ve görülen maskesi. Görünümler sırayla işlenir (bellek)."""
+    rows = torch.as_tensor(vi_idx[:, 0], device=dev)
+    cols = torch.as_tensor(vi_idx[:, 1], device=dev)
+    low_num = torch.zeros(3, S, S, device=dev)
+    low_den = torch.zeros(1, S, S, device=dev)
+    hi_num = torch.zeros(3, S, S, device=dev)
+    hi_den = torch.zeros(1, S, S, device=dev)
+    for k in range(C.shape[0]):
+        if float(Wt[k].max()) <= 0:
+            continue
+        Wk = torch.zeros(1, S, S, device=dev)
+        Wk[0, rows, cols] = Wt[k]
+        Ck = torch.zeros(3, S, S, device=dev)
+        Ck[:, rows, cols] = C[k].T
+        m = (Wk > 0).float()
+        # Bu görünümün düşük frekansı: yalnız gördüğü texel'lerden normalize bulanıklık (görmediği yer karışmaz)
+        low_k = _gauss_blur(Ck * m, LOW_SIGMA) / _gauss_blur(m, LOW_SIGMA).clamp(min=1e-6)
+        high_k = (Ck - low_k) * m
+        ws = _gauss_blur(Wk, WEIGHT_SIGMA) * m          # geniş, yumuşak ağırlık
+        low_num += ws * low_k
+        low_den += ws
+        wh = Wk ** BLEND_POW                               # keskin ağırlık (en iyi gören baskın)
+        hi_num += wh * high_k
+        hi_den += wh
+    seen = (low_den[0] > 1e-8)
+    out = low_num / low_den.clamp(min=1e-8) + hi_num / hi_den.clamp(min=1e-12)
+    out = out.clamp(0, 1).permute(1, 2, 0).cpu().numpy()
+    seen_np = seen.cpu().numpy()
+    out[~seen_np] = 0
+    return out.astype(np.float32), seen_np
 
 
 def _vertex_normals(v: torch.Tensor, f: torch.Tensor) -> torch.Tensor:
@@ -141,6 +190,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         face_strict = torch.as_tensor(sel[np.asarray(faces)].sum(1) >= 2, device=dev)
         strict = face_strict[fid]
 
+    # Alttan fotoğraf yalnız yüzün alt kısmına (burun altı, dudak, çene, boyun) katkı verir: kaş altını ve göz
+    # kapaklarını tavan ışığıyla çok yatık gördüğü için göz bölgesine turuncu şerit taşıyordu.
+    low_gate = None
+    if masks and "nose" in masks and len(masks["nose"]):
+        nidx = np.asarray(masks["nose"])
+        tip_y = float(verts[nidx[np.argmax(verts[nidx, 2])], 1])
+        y_cut = tip_y + 0.006
+        low_gate = ((y_cut - P[:, 1]) / 0.01).clamp(0, 1)
+        low_gate = low_gate * low_gate * (3 - 2 * low_gate)
+
     colors, weights, slots = [], [], []
     for view in views:
         cam = cameras.get(view.slot)
@@ -176,6 +235,8 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         # Görüntü kenarına yaklaşınca ağırlık azalsın
         edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
         w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
+        if view.slot == "bottom" and low_gate is not None:
+            w = w * low_gate
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
             w = torch.where(strict, w * k_s * k_s * (3 - 2 * k_s), w)
@@ -205,20 +266,25 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             gain = (C[ref][both].mean(0) + 1e-3) / (C[k][both].mean(0) + 1e-3)
             C[k] = (C[k] * gain.clamp(0.7, 1.4)).clamp(0, 1)
 
-    # Harmanlama: ağırlıkların yüksek kuvveti → her noktada en iyi gören fotoğraf baskın (bulanıklık/hayalet azalır)
-    W2 = Wt ** BLEND_POW
-    wsum = W2.sum(0)
-    blended = (C * W2[..., None]).sum(0) / wsum.clamp(min=1e-8)[..., None]
-    seen = wsum > 1e-6
     coverage = {s: float((Wt[k] > 0).float().mean()) for k, s in enumerate(slots)}
-
-    tex = np.zeros((S, S, 3), np.float32)
-    known = np.zeros((S, S), bool)
     vi_idx = np.argwhere(valid)
-    bl = blended.cpu().numpy()
-    sn = seen.cpu().numpy()
-    tex[vi_idx[sn, 0], vi_idx[sn, 1]] = bl[sn]
-    known[vi_idx[sn, 0], vi_idx[sn, 1]] = True
+    if MULTIBAND:
+        # İki bantlı harmanlama (Brown & Lowe): düşük frekans (renk/ışık tonu) geniş yumuşak ağırlıklarla → dikiş ve
+        # fotoğraflar arası renk sıçraması kaybolur; yüksek frekans (gözenek, kıl) en iyi gören fotoğraftan → netlik.
+        blended_grid, seen_grid = _two_band_blend(C, Wt, vi_idx, S, dev)
+        tex = blended_grid
+        known = seen_grid & valid
+    else:
+        W2 = Wt ** BLEND_POW
+        wsum = W2.sum(0)
+        blended = (C * W2[..., None]).sum(0) / wsum.clamp(min=1e-8)[..., None]
+        seen = wsum > 1e-6
+        tex = np.zeros((S, S, 3), np.float32)
+        known = np.zeros((S, S), bool)
+        bl = blended.cpu().numpy()
+        sn = seen.cpu().numpy()
+        tex[vi_idx[sn, 0], vi_idx[sn, 1]] = bl[sn]
+        known[vi_idx[sn, 0], vi_idx[sn, 1]] = True
 
     # Görülmeyen bölgeler (kafa arkası, çene altı): rengi UV haritasında değil MESH üzerinde yay.
     # UV dikişinin iki yanı mesh'te komşu olduğundan sonuç dikişte kesintisiz olur (UV'de inpaint zikzak bırakıyordu).
