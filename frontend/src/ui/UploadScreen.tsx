@@ -170,6 +170,8 @@ function SlotTile({
   return (
     <div
       role="button"
+      data-required={required}
+      data-slot={slot}
       tabIndex={disabled ? -1 : 0}
       aria-label={`${SLOT_LABELS[slot]} ${required ? "(Zorunlu)" : "(İsteğe bağlı)"} ${file ? "değiştir" : "yükle"}`}
       aria-disabled={disabled}
@@ -508,7 +510,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
         : "3 zorunlu fotoğraf hazır. Model oluşturabilirsiniz.";
 
   return (
-    <div className="min-h-full bg-mist text-ink">
+    <div className="studio-upload min-h-full text-ink">
       {/* Keyframes for smooth indeterminate progress bar */}
       <style>{`
         @keyframes burun3d-indeterminate {
@@ -517,17 +519,16 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
         }
       `}</style>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+      <main className="upload-workspace">
         {/* Header */}
-        <header className="space-y-3">
-          <p className="label">01 — Fotoğraf yükleme</p>
-          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-ink">
-            Üç fotoğraf, bir <span className="text-teal">dakika</span>.
+        <header className="upload-intro">
+          <div><h1>
+            Yeni bir perspektif,<br /><span>sizin fotoğraflarınızla.</span>
           </h1>
-          <p className="text-sm sm:text-base text-slate-600 max-w-3xl">
-            Ön, sağ çapraz ve sol çapraz fotoğrafları yükleyin. Profil fotoğrafları ve kısa video sonucu iyileştirir.
-          </p>
+          <p>Ön ve iki çapraz fotoğrafınızı ekleyin.<br />Size özel 3D modelinizi birlikte keşfedelim.</p></div>
+          <div className="studio-demo-invite"><span>Önce bir göz atmak ister misiniz?</span><button onClick={props.onDemo} disabled={isGenerating}>Örnek modeli aç <span aria-hidden="true">↗</span></button><small>Fotoğraf eklemeden araçları deneyin.</small></div>
         </header>
+        <ol className="studio-progress" aria-label="Simülasyon adımları"><li aria-current="step"><span>1</span> Fotoğraflarınız</li><li><span>2</span> 3D modeliniz</li><li><span>3</span> Keşif ve düzenleme</li></ol>
 
         {/* Bulk multi-image drop area */}
         <section aria-label="Toplu fotoğraf yükleme">
@@ -621,6 +622,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
 
         {/* Upload tiles grid: REQUIRED_SLOTS first, then OPTIONAL_SLOTS */}
         <section aria-label="Fotoğraf ve video alanları" className="space-y-4">
+          <div className="upload-section-title"><h2>Yüzünüzü tanıyalım.</h2><span>{REQUIRED_SLOTS.length - missingRequired.length} / 3 gerekli fotoğraf</span></div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {REQUIRED_SLOTS.map((slot) => (
               <SlotTile
@@ -683,7 +685,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
         </details>
 
         {/* Server address row */}
-        <section className="card p-5 space-y-3" aria-label="Sunucu bağlantısı">
+        <details className="connection-settings"><summary>Sunucu bağlantısı <span>Bağlantı ayarları ve durum</span></summary><section className="card p-5 space-y-3" aria-label="Sunucu bağlantısı">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <p className="label">Sunucu adresi</p>
@@ -731,7 +733,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
               {healthState.status === "testing" ? "Test ediliyor…" : "Bağlantıyı test et"}
             </button>
           </div>
-        </section>
+        </section></details>
 
         {/* Error card */}
         {error && (

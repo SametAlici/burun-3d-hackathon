@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-05T16:59:22.802422+00:00",
-  "title": "Design System: Burun 3D — Anasayfa",
+  "generatedAt": "2026-12-05T17:53:52.259861+00:00",
+  "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
     "colorMeta": {
       "accent": {
@@ -19,6 +19,22 @@
       "mesh-wire": {
         "role": "primary",
         "displayName": "Tarama yeşili"
+      },
+      "studio-muted": {
+        "role": "neutral",
+        "displayName": "Stüdyo açıklaması"
+      },
+      "studio-glass": {
+        "role": "neutral",
+        "displayName": "Çalışma camı"
+      },
+      "slider-fill": {
+        "role": "primary",
+        "displayName": "Yeşil ayar dolgusu"
+      },
+      "slider-track": {
+        "role": "neutral",
+        "displayName": "Ayar yatağı"
       }
     },
     "typographyMeta": {
@@ -58,6 +74,11 @@
         "name": "selected-navigation",
         "value": "0 2px 5px #294c3810",
         "purpose": "Aktif gezinme."
+      },
+      {
+        "name": "studio-panel",
+        "value": "0 12px 38px -24px #36594438",
+        "purpose": "Yükleme ve düzenleme cam panelleri."
       }
     ],
     "motion": [
@@ -75,6 +96,11 @@
         "name": "orbit-speed",
         "value": "0.72",
         "purpose": "Three.js OrbitControls autoRotateSpeed; azaltılmış harekette başlangıç dönüşü kapalıdır."
+      },
+      {
+        "name": "studio-drift",
+        "value": "24s ease-in-out infinite alternate",
+        "purpose": "Birinci atmosfer lekesi: translate3d(-20px,-25px,0) scale(.95) → translate3d(80px,65px,0) scale(1.12); ikinci 31s, üçüncü 28s. Elle duraklatılır; azaltılmış harekette kapalıdır."
       }
     ],
     "breakpoints": [
@@ -89,6 +115,14 @@
       {
         "name": "mobile-max",
         "value": "760px"
+      },
+      {
+        "name": "studio-desktop-min",
+        "value": "1024px"
+      },
+      {
+        "name": "studio-mobile-max",
+        "value": "640px"
       }
     ]
   },
@@ -135,22 +169,24 @@
   ],
   "narrative": {
     "northStar": "Yeni bir perspektif",
-    "overview": "Kullanıcının seçtiği dünya; serin açık zemin, beyaz hafif buzlu cam kutular ve yeşil-gri tel kafes insan kafasıdır. Apple'ın yeni materyal dilinden ilham alan hafiflik, sakin sistem yazısı ve bol boşlukla kurulur. Bu belge tamamlanmış anasayfanın mevcut değerlerini kaydeder; yeni bir görsel yön önermez.\n\nKafa gerçek bir 3D tarama geometrisidir ve etkileşimlidir. Bilgi kartları modelin çevresinde hafifçe eğilir; dar ekranda kafa ve kontrol alanının altına geçer. Malzeme derinliği içeriğin okunmasını destekler.\n\nBu kapsam `/` anasayfasıdır. `/#/studio` bağlantısı mevcut Simülasyon Stüdyosu'nu açar; `/studio` ve eski `?job` girişleri de korunur. Stüdyonun tasarımı sonraki işe bırakılmıştır; bu dünyanın tokenları mevcut stüdyo ekranlarına topluca uygulanmaz.",
+    "overview": "Kullanıcının seçtiği dünya; serin açık zemin, beyaz hafif buzlu cam kutular ve yeşil-gri tel kafes insan kafasıdır. Apple'ın yeni materyal dilinden ilham alan hafiflik, sakin sistem yazısı ve bol boşlukla kurulur. Bu belge tamamlanmış anasayfanın ve aynı görsel dünyaya uyarlanan stüdyonun mevcut değerlerini kaydeder; yeni bir görsel yön önermez.\n\nKafa gerçek bir 3D tarama geometrisidir ve etkileşimlidir. Bilgi kartları modelin çevresinde hafifçe eğilir; dar ekranda kafa ve kontrol alanının altına geçer. Malzeme derinliği içeriğin okunmasını destekler.\n\nKapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/studio` ve eski `?job` girişleri korunur. Stüdyo aynı açık zemin, yeşil vurgu ve cam yüzeyleri çalışma ekranlarına taşır; mevcut hesaplama ve dışa aktarma akışları korunur.",
     "keyCharacteristics": [
       "Serin açık zemin üzerinde hafif buzlu beyaz cam.",
       "Yeşil-gri gerçek tel kafes taraması ve sakin etkileşim.",
       "Koyu yeşil tek ana eylem; yumuşak ikincil başlıklar.",
-      "Mobilde modelin altında okunabilir kart ızgarası."
+      "Mobilde modelin altında okunabilir kart ızgarası.",
+      "Stüdyoda sakin atmosfer, okunabilir cam paneller ve yeşil düzenleme kontrolleri."
     ],
     "rules": [],
     "dos": [
       "**Do** Kullanıcının seçtiği serin açık, beyaz buzlu cam ve yeşil-gri tarama dünyasını koruyun.",
       "**Do** Mobilde kafayı, model açıklamasını, kontrolleri ve kartları ayrı okunabilir alanlarda tutun.",
       "**Do** Dönüşü durdurma, açı seçimi, klavye odağı ve azaltılmış hareket davranışlarını koruyun.",
-      "**Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun."
+      "**Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun.",
+      "**Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve mobil görüntüleyici alt kontrollerini koruyun."
     ],
     "donts": [
-      "**Don't** Bu anasayfa belgesini mevcut stüdyoyu yeniden tasarlama yetkisi olarak kullanmayın.",
+      "**Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.",
       "**Don't** Gerçek etkileşimli taramayı statik bir kafa görseliyle değiştirmeyin.",
       "**Don't** Mobilde kartları model açıklaması veya dönüş kontrollerinin üzerine bindirmeyin."
     ]

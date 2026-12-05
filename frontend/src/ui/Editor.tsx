@@ -251,14 +251,11 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   );
 
   return (
-    <div className="min-h-full flex flex-col">
+    <div className="studio-editor min-h-full flex flex-col">
       <header className="px-5 lg:px-10 pt-6 pb-4 flex flex-col lg:flex-row lg:items-end gap-4 justify-between">
         <div>
-          <div className="flex items-center gap-3 font-mono text-[12px] text-teal">
-            <span>02</span><span className="h-px w-8 bg-teal/50" /><span className="text-slate-500">Düzenleme araçları</span>
-          </div>
           <h1 className="mt-2 text-3xl lg:text-[40px] font-extrabold tracking-tight leading-[1.05]">
-            Kaydırıcıyı oynat,<br />burun <span className="text-teal">değişsin</span>.
+            Her detay,<br /><span className="text-teal">sizin kontrolünüzde.</span>
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:justify-end">
@@ -274,7 +271,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
 
       <main className="flex-1 px-5 lg:px-10 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Görünümler — yükseklik ekrana sabit, panel uzasa da tuval orantısı bozulmaz */}
-        <section className="lg:col-span-7 card overflow-hidden flex flex-col h-[62vh] min-h-[360px] lg:h-[calc(100vh-170px)] lg:sticky lg:top-4">
+        <section className="editor-viewer lg:col-span-7 card overflow-hidden flex flex-col h-[62vh] min-h-[360px] lg:h-[calc(100vh-170px)] lg:sticky lg:top-4" aria-label="3D karşılaştırma alanı">
           <div className="relative flex-1 min-h-0">
             {mode === "side" ? (
               <div className="absolute inset-0 grid grid-cols-2">
@@ -343,7 +340,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
         </section>
 
         {/* Panel */}
-        <aside className="lg:col-span-5 card p-4 lg:p-5 flex flex-col gap-4">
+        <aside className="editor-tools lg:col-span-5 card p-4 lg:p-5 flex flex-col gap-4" aria-label="Burun düzenleme araçları">
           <div className="flex flex-col gap-2">
             <span className="label">Referans görünüm</span>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-mist rounded-2xl p-1">

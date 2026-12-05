@@ -1,5 +1,5 @@
 ---
-name: Burun 3D — Anasayfa
+name: Burun 3D — Anasayfa ve Stüdyo
 description: Açık, serin ve buzlu cam yüzeylerle etkileşimli bir 3D perspektif.
 colors:
   page: "#f6f8f8"
@@ -17,6 +17,10 @@ colors:
   mesh-surface: "#e7efec"
   mesh-wire: "#658f88"
   footer: "#edf1ee"
+  studio-muted: "#586e63"
+  studio-glass: "rgba(255,255,255,.78)"
+  slider-fill: "#658d76"
+  slider-track: "#dce6df"
 typography:
   display:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -47,11 +51,15 @@ rounded:
   pill: "28px"
   navigation-item: "24px"
   angle-item: "15px"
+  studio-mobile-panel: "19px"
+  studio-field: "14px"
 spacing:
   card: "23px"
   card-mobile: "17px"
   header-inline: "44px"
   mobile-grid-gap: "13px"
+  studio-tools: "22px"
+  studio-tools-mobile: "17px"
 components:
   button-primary:
     backgroundColor: "{colors.accent}"
@@ -76,25 +84,34 @@ components:
   angle-control-selected:
     backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
+  studio-panel:
+    backgroundColor: "{colors.studio-glass}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: "{spacing.studio-tools}"
+  studio-panel-mobile:
+    rounded: "{rounded.studio-mobile-panel}"
+    padding: "{spacing.studio-tools-mobile}"
 ---
 
-# Design System: Burun 3D — Anasayfa
+# Design System: Burun 3D — Anasayfa ve Stüdyo
 
 ## Overview
 
 **Creative North Star: "Yeni bir perspektif"**
 
-Kullanıcının seçtiği dünya; serin açık zemin, beyaz hafif buzlu cam kutular ve yeşil-gri tel kafes insan kafasıdır. Apple'ın yeni materyal dilinden ilham alan hafiflik, sakin sistem yazısı ve bol boşlukla kurulur. Bu belge tamamlanmış anasayfanın mevcut değerlerini kaydeder; yeni bir görsel yön önermez.
+Kullanıcının seçtiği dünya; serin açık zemin, beyaz hafif buzlu cam kutular ve yeşil-gri tel kafes insan kafasıdır. Apple'ın yeni materyal dilinden ilham alan hafiflik, sakin sistem yazısı ve bol boşlukla kurulur. Bu belge tamamlanmış anasayfanın ve aynı görsel dünyaya uyarlanan stüdyonun mevcut değerlerini kaydeder; yeni bir görsel yön önermez.
 
 Kafa gerçek bir 3D tarama geometrisidir ve etkileşimlidir. Bilgi kartları modelin çevresinde hafifçe eğilir; dar ekranda kafa ve kontrol alanının altına geçer. Malzeme derinliği içeriğin okunmasını destekler.
 
-Bu kapsam `/` anasayfasıdır. `/#/studio` bağlantısı mevcut Simülasyon Stüdyosu'nu açar; `/studio` ve eski `?job` girişleri de korunur. Stüdyonun tasarımı sonraki işe bırakılmıştır; bu dünyanın tokenları mevcut stüdyo ekranlarına topluca uygulanmaz.
+Kapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/studio` ve eski `?job` girişleri korunur. Stüdyo aynı açık zemin, yeşil vurgu ve cam yüzeyleri çalışma ekranlarına taşır; mevcut hesaplama ve dışa aktarma akışları korunur.
 
 **Key Characteristics:**
 - Serin açık zemin üzerinde hafif buzlu beyaz cam.
 - Yeşil-gri gerçek tel kafes taraması ve sakin etkileşim.
 - Koyu yeşil tek ana eylem; yumuşak ikincil başlıklar.
 - Mobilde modelin altında okunabilir kart ızgarası.
+- Stüdyoda sakin atmosfer, okunabilir cam paneller ve yeşil düzenleme kontrolleri.
 
 ## Colors
 
@@ -115,6 +132,8 @@ Renkler beyaz ve serin nötrlerin çevresinde, düşük doygunluklu yeşil-gri v
 - **Alt bilgi zemini (`footer`)**: Sayfanın kapanışını hafif ton farkıyla belirtir.
 - **Odak yeşili (`focus`)**: Klavye odağını açık yüzeyler üzerinde görünür kılar.
 
+Stüdyoda `studio-muted` açıklama ve etiketleri daha koyu tutar; `studio-glass` çalışma panellerinin daha opak cam yüzeyidir. `slider-fill` ve `slider-track` ayar çubuğunun dolu ve boş bölümlerini ayırır. Ortak `page`, `ink`, `accent` ve `focus` değerleri aynen kullanılır.
+
 ## Typography
 
 **Display Font / Body Font:** Yerel sistem sans-serif ailesi; ön bilgilerdeki `display.fontFamily` tüm anasayfada miras alınır. Ayrı web fontu veya mono aile yoktur.
@@ -127,6 +146,8 @@ Sıkı harf aralıklı, orta ağırlıklı başlıklar temiz ve sakin bir ton ve
 - **Body:** Ana açıklama; mobilde (14px, satır yüksekliği `1.7`). Kart açıklamaları (13px, masaüstünde `1.65`, mobilde `1.6`). Süreç açıklamalarında azami satır uzunluğu (60ch).
 - **Label:** Navigasyon ve kısa açıklamalar. Model yönergesi, alt bilgi ve kart etiketleri (13px).
 
+Stüdyo da aynı sistem ailesini kullanır; çalışma ekranındaki mono sınıflar aileyi miras alır. Yükleme başlığı (`clamp(32px,3.4vw,46px)`, ağırlık `550`, satır yüksekliği `1.13`), düzenleyici başlığı (`clamp(28px,2.5vw,36px)`, `550`, `1.15`) ile sıkıdır. Mobilde bunlar sırasıyla (31px) ve (29px) olur. Stüdyo etiketleri (12px); değerler (16px, `550`) ve tabular rakamlarla okunur.
+
 ## Layout
 
 Başlık en çok (1320px), ana deneyim (1440px), kafa ve kart sahnesi (1190px), süreç bölümü (1150px) genişliğindedir. Masaüstünde ortalanmış başlık ve ana eylemin altında kafa bulunur; dört kart iki yana serbest yerleşir. Alt süreç üç sütunlu, aralıklı bir düzendir.
@@ -135,13 +156,19 @@ Başlık en çok (1320px), ana deneyim (1440px), kafa ve kart sahnesi (1190px), 
 
 (1550px) ve üzerinde başlık ve model sahnesi büyür. Dar ekranda sürükleme dikey sayfa kaydırmasını engellemez (`touch-action: pan-y`).
 
+Stüdyonun yapışkan markalı üst çubuğu (82px), mobilde (70px) yüksektir. Yükleme alanı en çok (1200px), düzenleyici (1440px) genişliğindedir. (1024px) ve üzerinde görüntüleyici / araç paneli oranı (`1.45fr / 1fr`); altında tek sütundur. (640px) ve altında fotoğraf alanları iki sütuna geçer, aralık (12px) olur. Mobil görüntüleyici (510px) yüksektir; alt kontrol alanı `flex-shrink: 0` ile korunur. Araç paneli ardından kaydırılarak erişilir. Masaüstü görüntüleyici yapışkan konumda (105px) üst boşluk kullanır.
+
 ## Elevation & Depth
 
 Derinlik hafif cam katmanları, bulanık yeşil hale ve zemin gölgesiyle kurulur. Kartlar arka plan bulanıklığı (`blur(24px) saturate(135%)`) ve beyaz iç ışık kullanır. Bu materyal kullanıcının açık tercihidir. Kartların ortak gölgesi (`0 15px 45px -15px rgba(47, 76, 69, .14), inset 0 1px 0 rgba(255,255,255,.95)`) yüzerlik sağlar. Ana eylemin gölgesi (`0 8px 20px -8px #254e4c55`) daha küçüktür. Seçili gezinme ve açı kontrollerinde küçük yerel gölgeler vardır.
 
+Stüdyo panelleri (`blur(18px)`) arka plan bulanıklığı, açık kenarlık ve (`0 12px 38px -24px #36594438`) gölge kullanır. Yapışkan başlık (`blur(22px)`) ile arkadaki içeriği yumuşatır. Üç geniş atmosfer lekesi (70px) bulanıklık ve (`.48`) opaklıkla arka planda kalır; mobilde bulanıklık (45px), opaklık (`.35`) olur.
+
 ## Shapes
 
 Cam kartlar yumuşak köşeli; eylem ve gezinme kapsül biçimindedir. Kart köşeleri mobilde küçülür. Döndürme düğmesi dairedir. Üç fotoğraf minyatürü ve karşılaştırma çizimi daha küçük yuvarlatılmış yuvalarda bulunur. Masaüstündeki hafif kart eğimleri mobilde küçülür; okunabilir içerik yerleşimi önceliklidir.
+
+Stüdyo panelleri ortak kart köşesini sürdürür; mobil düzenleyici paneli (19px), yükleme kutuları (18px) köşelidir. Ayar etiketlerinin arka plan yuvaları (14px) köşe kullanır.
 
 ## Components
 
@@ -163,6 +190,14 @@ Lee Perry-Smith taraması açık yüzey ve yarı saydam tel kafesle işlenir; fo
 
 Örnek model atfı alt bilgide ve yerel `/models/LeePerrySmith_License.txt` bağlantısında korunur: **Lee Perry-Smith · CC BY 3.0**. Bu tarama etkileşimli örnek model olarak etiketlenir.
 
+### Studio workspace
+
+Markalı yapışkan başlık anasayfaya dönüşü, stüdyo adını ve atmosfer hareketini durdurma düğmesini taşır. Üç bulanık leke (24s / 31s / 28s) sürelerle hafifçe yer değiştirir; `studio-still` hareketi kapatır. Azaltılmış hareket tercihi başlangıç hareketini kapatır; tercih değişikliği izlenir ve CSS atmosfer animasyonunu devre dışı bırakır. Duraklatma yalnızca dekoratif arka planı yönetir.
+
+Yükleme ekranı örnek model girişini, üç adımlı ilerlemeyi, gerekli / isteğe bağlı fotoğraf kutularını ve açılır sunucu bağlantısını aynı cam dünyasında sunar. Fotoğraf kutuları klavye odağı, sürükleme ve dosya seçimini korur. Cam panellerde sınır ve hover rengi ayırt edilir; stüdyo odağı (2px) yeşil çerçeve ve (4px) dış boşluk kullanır.
+
+Düzenleyicide karşılaştırma alanı ve araç paneli cam yüzeylerdir. Mevcut görünüm seçimi, ölçümler, fark haritası, geri / ileri alma ve dışa aktarma denetimleri korunur. Yeşil aralık çubuğu (4px) kalınlık, beyaz tutamaç (15px) ve hafif gölgeyle çalışır. Görüntüleyicinin alt kontrolleri dar ekranda sıkışıp kaybolmamalıdır. Bu görsel uyarlama deformasyon hesapları veya dışa aktarma davranışını değiştirmez.
+
 ## Do's and Don'ts
 
 ### Do:
@@ -170,8 +205,9 @@ Lee Perry-Smith taraması açık yüzey ve yarı saydam tel kafesle işlenir; fo
 - **Do** Mobilde kafayı, model açıklamasını, kontrolleri ve kartları ayrı okunabilir alanlarda tutun.
 - **Do** Dönüşü durdurma, açı seçimi, klavye odağı ve azaltılmış hareket davranışlarını koruyun.
 - **Do** Yerel örnek model lisansını ve görünür CC BY 3.0 atfını koruyun.
+- **Do** Stüdyonun atmosfer duraklatmasını, azaltılmış hareketi ve mobil görüntüleyici alt kontrollerini koruyun.
 
 ### Don't:
-- **Don't** Bu anasayfa belgesini mevcut stüdyoyu yeniden tasarlama yetkisi olarak kullanmayın.
+- **Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.
 - **Don't** Gerçek etkileşimli taramayı statik bir kafa görseliyle değiştirmeyin.
 - **Don't** Mobilde kartları model açıklaması veya dönüş kontrollerinin üzerine bindirmeyin.
