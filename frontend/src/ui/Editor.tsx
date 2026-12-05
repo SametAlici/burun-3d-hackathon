@@ -15,6 +15,7 @@ import { makePafta } from "../lib/pafta";
 import { FOV, VIEWS, viewPose } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
+import ResizableDrawer from "./ResizableDrawer";
 
 const fmtNum = (v: number, unit: string) => `${v.toFixed(1).replace(".", ",")} ${unit}`;
 
@@ -286,8 +287,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
       <span className="workbench-source">{head.source === "demo" ? "Örnek model" : "Kişisel model"}{timing ? ` · ${(timing.totalMs / 1000).toFixed(1)} sn` : ""}</span>
       <button className="workbench-new" onClick={onNew}>Yeni fotoğraflar</button>
     </section>
-    <section className={`workbench-drawer ${drawerOpen ? "is-open" : "is-closed"}`} aria-label="Düzenleme araçları">
-      <span className="drawer-handle" aria-hidden="true" />
+    <ResizableDrawer open={drawerOpen} onExpand={() => setDrawerOpen(true)}>
       <div className="drawer-toolbar"><div className="drawer-tabs" role="group" aria-label="Araç kategorileri">
         {(["bridge", "tip", "wings", "measurements", "all"] as const).map(key => <button key={key} aria-pressed={tab === key} onClick={() => selectTab(key)}>{key === "all" ? "Tüm araçlar" : key === "measurements" ? "Ölçümler" : groups[key].label}</button>)}
       </div><button className="drawer-toggle" aria-expanded={drawerOpen} aria-controls="workbench-controls" onClick={() => setDrawerOpen(value => !value)}><svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ transform: drawerOpen ? "rotate(180deg)" : "none" }}><path d="m4 7 6 6 6-6" stroke="currentColor" strokeWidth="1.5" /></svg>{drawerOpen ? "Araçları gizle" : "Araçları göster"}</button></div>
@@ -296,7 +296,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
           : <div className={`drawer-sliders ${tab === "all" ? "all-tools" : ""}`}>{visibleTools.map(renderSlider)}</div>}
         <footer className="drawer-footer"><p className="drawer-note" aria-live="polite">{busy || (active ? `${active.hint}${measured !== null ? ` Modelde: ${formatValue(measured, active.unit)}` : ""}` : "Bir aracı seçin; modeli her açıdan inceleyin.")}</p><div className="drawer-history"><button onClick={undo} disabled={!past.length}>↶ Geri al</button><button onClick={redo} disabled={!future.length}>↷ İleri al</button><button onClick={reset}>Sıfırla</button></div></footer>
       </div>
-    </section>
+    </ResizableDrawer>
     {warnings.length > 0 && <details className="workbench-warnings"><summary>{warnings.length} fotoğraf uyarısı</summary><ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
   </main>;
 }

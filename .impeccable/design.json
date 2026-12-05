@@ -154,7 +154,15 @@
         "name": "workbench-compact-max",
         "value": "900px"
       }
-    ]
+    ],
+    "drawerResize": {
+      "defaultDesktop": "224px",
+      "defaultMobile": "252px",
+      "viewerMinimumDesktop": "290px",
+      "viewerMinimumMobile": "270px",
+      "interaction": "pointer capture; ArrowUp/Down 24px, Shift 64px, Home/default, End/maximum, double-click/default",
+      "persistence": "current mounted editor only"
+    }
   },
   "components": [
     {

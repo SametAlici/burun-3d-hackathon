@@ -4,8 +4,8 @@
 .workbench-viewer { flex: 1 1 0; min-height: 290px; position: relative; }
 .workbench-stage { position: absolute; inset: 45px 0 46px; }
 .workbench-side, .workbench-render { position: absolute; inset: 0; }
-.workbench-side { display: grid; grid-template-columns: 1fr 1fr; }
-.workbench-side > div { min-width: 0; position: relative; }
+.workbench-side { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0,1fr); }
+.workbench-side > div { min-width: 0; min-height: 0; overflow: hidden; position: relative; }
 .workbench-side > div:first-child { border-right: 1px solid #6d97832b; }
 .workbench-after { clip-path: inset(0 0 0 var(--curtain-position,50%)); }
 .workbench-cameras { position: absolute; z-index: 5; top: 7px; left: 50%; transform: translateX(-50%); display: flex; padding: 5px; border-radius: 28px; background: #ffffffc9; backdrop-filter: blur(20px); white-space: nowrap; box-shadow: 0 6px 20px -12px #305e5430; }
@@ -23,7 +23,9 @@
 .workbench-curtain > span { width: 1px; height: 100%; background: #5c927aa6; pointer-events: none; }
 .workbench-curtain > i { position: absolute; top: 65%; width: 42px; height: 42px; border-radius: 50%; background: #fffffff2; display: grid; place-items: center; color: #305e54; font-style: normal; font-size: 24px; box-shadow: 0 5px 15px #305e5426; pointer-events: none; }
 .workbench-drawer { flex: 0 0 auto; position: relative; margin: 5px 16px 14px; padding: 24px 26px 13px; border-radius: 30px; background: #ffffffcc; backdrop-filter: blur(24px); border: 1px solid #ffffffd9; box-shadow: 0 12px 45px -22px #315c4b36; display: flex; flex-direction: column; }
-.workbench-drawer.is-open { height: 224px; }
+.workbench-drawer { --drawer-default-height: 224px; }
+.workbench-drawer.is-open { height: var(--drawer-height,var(--drawer-default-height)); }
+.workbench-drawer.is-resizing { user-select: none; }
 .drawer-toolbar { flex-shrink: 0; }
 #workbench-controls:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #workbench-controls > .drawer-sliders, #workbench-controls > .drawer-measurements { flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: #adc6b6 transparent; }
@@ -31,7 +33,10 @@
 .workbench .tool-slider { background: transparent; }
 .drawer-footer { flex-shrink: 0; min-height: 34px; }
 .drawer-footer .drawer-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.drawer-handle { position: absolute; width: 58px; height: 4px; border-radius: 5px; left: 50%; top: 9px; transform: translateX(-50%); background: #b7cdc0; }
+.drawer-resize-handle { position: absolute; width: 110px; height: 24px; left: 50%; top: 0; transform: translateX(-50%); display: grid; place-items: center; cursor: ns-resize; touch-action: none; border-radius: 16px; z-index: 2; }
+.drawer-resize-handle > span { width: 58px; height: 4px; border-radius: 5px; background: #a9c3b3; transition: background .2s; }
+.drawer-resize-handle:hover > span, .drawer-resize-handle:focus-visible > span { background: #527f68; }
+.drawer-resize-handle:focus-visible { outline: 2px solid #527f70; outline-offset: 1px; }
 .drawer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .drawer-tabs { display: flex; align-items: center; gap: 4px; background: #f1f5f1a6; padding: 4px; border-radius: 27px; }
 .drawer-tabs button { padding: 10px 21px; border-radius: 23px; font-size: 13px; color: #476a59; white-space: nowrap; }
@@ -107,7 +112,7 @@
   .workbench-compare { bottom: 9px; }
   .workbench-compare button { font-size: 11px; padding: 7px 13px; }
   .workbench-drawer { margin: 3px 10px 10px; padding: 20px 13px 12px; border-radius: 24px; }
-  .workbench-drawer.is-open { height: 252px; }
+  .workbench-drawer { --drawer-default-height: 252px; }
   .drawer-toolbar { align-items: center; flex-direction: row; gap: 5px; }
   .drawer-tabs { flex: 1; min-width: 0; overflow-x: auto; border-radius: 20px; scrollbar-width: thin; }
   .drawer-tabs button { padding: 8px 10px; font-size: 11px; flex: 1 0 auto; }
