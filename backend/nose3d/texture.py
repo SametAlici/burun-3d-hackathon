@@ -556,6 +556,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             a = np.clip(cv2.GaussianBlur(hid, (0, 0), 3) * 1.5, 0, 1)
             a = np.maximum(a, hid)[..., None] * g[..., None]
             tex = tex * (1 - a) + sclera[None, None, :] * a
+            # Üst kapak gölgesi: gerçek gözde kürenin üst kısmı kapağın/kirpiğin gölgesinde kalır; yoksa göz
+            # "yapay açık" görünür → kürenin üst bölgesini yumuşakça %18'e kadar koyulaştır
+            ev = np.asarray(verts)[masks[k]]
+            c_e, r_e = ev.mean(0), float(np.linalg.norm(ev - ev.mean(0), axis=1).mean())
+            if r_e > 1e-4:
+                Pg = np.zeros((S, S), np.float32)
+                Pg[vi_idx[:, 0], vi_idx[:, 1]] = (P[:, 1].cpu().numpy() - c_e[1]) / r_e
+                up = np.clip((Pg - 0.10) / 0.45, 0, 1)
+                up = up * up * (3 - 2 * up) * g
+                tex = tex * (1 - 0.18 * up[..., None])
     # Burun deliği içi ve kanat–yanak oluğu: fotoğraflar buraları görmez ya da çok yatık görür, dolgu ten rengi
     # bırakıyordu ("deri renkli oyuk"). Ortam kapanmasına göre yalnız DERİN yerleri koyulaştır (delik içi ≈ gölge),
     # oluklara hafif gölge; açık yüzeylere (ao ≥ ~0.7) dokunma → fotoğrafın iyi gördüğü renk aynı kalır.
