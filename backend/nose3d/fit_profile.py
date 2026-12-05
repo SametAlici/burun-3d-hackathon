@@ -28,7 +28,7 @@ from .segment import BODY_SKIN, FACE_SKIN, HAIR, ProfileEdge
 W_PROFILE = float(__import__("os").environ.get("NOSE_W_PROFILE", 1.0))
 W_LAP = float(__import__("os").environ.get("NOSE_W_LAP", 2e5))
 W_OFF = float(__import__("os").environ.get("NOSE_W_OFF", 2e3))
-REFINE_ITERS = int(__import__("os").environ.get("NOSE_REFINE_ITERS", 300))
+REFINE_ITERS = int(__import__("os").environ.get("NOSE_REFINE_ITERS", 600))
 
 
 @dataclass
