@@ -387,6 +387,23 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             pr = v.round().long().clamp(0, H - 1)
             pc = u.round().long().clamp(0, W - 1)
             vis = inside & cover[pr, pc] & (z <= zmap[pr, pc] + 0.0015)
+            # Derinlik kenarı yakınında (burun kanadı yanağı örterken, kulak arkası, çene hattı) görünürlük sert kesilir
+            # ve doku piksel piksel tırtıklı dikiş bırakır → kenara yaklaştıkça ağırlığı yumuşakça sıfıra indir.
+            try:
+                zc = torch.where(cover, zmap, torch.full_like(zmap, 10.0)).float().cpu().numpy()
+                gx = np.abs(cv2.Sobel(zc, cv2.CV_32F, 1, 0, ksize=3))
+                gy = np.abs(cv2.Sobel(zc, cv2.CV_32F, 0, 1, ksize=3))
+                edge_m = ((gx + gy) > 0.012).astype(np.uint8)          # ~3 mm/px derinlik sıçraması
+                if edge_m.any():
+                    dist = cv2.distanceTransform(1 - edge_m, cv2.DIST_L2, 3)
+                    rad = max(3.0, 0.006 * max(H, W))
+                    soft = np.clip(dist / rad, 0, 1)
+                    soft = soft * soft * (3 - 2 * soft)
+                    depth_soft = torch.as_tensor(soft, device=dev)[pr, pc]
+                else:
+                    depth_soft = None
+            except Exception:
+                depth_soft = None
         else:
             # Yedek: nokta z-buffer (yarı çözünürlük) — GPU/nvdiffrast yoksa
             zs = 0.5  # z-buffer çözünürlük oranı (örnekleme oranı `sc` ile KARIŞTIRMA)
@@ -398,9 +415,12 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             zb = zbuf.view(1, 1, int(H * zs), int(W * zs))
             zb = -torch.nn.functional.max_pool2d(-zb, 3, stride=1, padding=1)
             vis = inside & (z <= zb.view(-1)[pix] + 0.0025)
+            depth_soft = None
         # Görüntü kenarına yaklaşınca ağırlık azalsın
         edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
         w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
+        if depth_soft is not None:
+            w = w * depth_soft
         if view.slot == "bottom" and low_gate is not None:
             w = w * low_gate
         # Dudaklar: alttan fotoğraf dudak arasını çok yatık görüp parlak çizgi taşıyordu → dudaklara katılmaz;
@@ -434,6 +454,11 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             person = cv2.erode((seg != 0).astype(np.uint8), np.ones((7, 7), np.uint8))
             pm = torch.as_tensor(person, device=dev)
             w = w * pm[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)].float()
+            # Boyun / çene altı: kazak ve saç pikselleri boyun kenarına siyah sivri çizgi olarak taşıyordu → yalnız ten
+            if strict.any():
+                skin_n = cv2.erode(np.isin(seg, (2, 3)).astype(np.uint8), np.ones((5, 5), np.uint8))
+                sn = torch.as_tensor(skin_n, device=dev)[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)]
+                w = torch.where(strict, w * sn.float(), w)
         col = _sample(img, torch.stack([(u + 0.5) * sc - 0.5, (v + 0.5) * sc - 0.5], -1))
         colors.append(col)
         weights.append(w)
@@ -557,10 +582,13 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     st[vi_idx[:, 0], vi_idx[:, 1]] = strict.cpu().numpy().astype(np.float32)
     if st.any():
         st_soft = cv2.GaussianBlur(st, (0, 0), 3)
-        num = cv2.GaussianBlur(tex * st[..., None], (0, 0), 7)
-        den = cv2.GaussianBlur(st, (0, 0), 7)[..., None]
+        has_bottom = "bottom" in slots
+        sig = 4 if has_bottom else 7
+        num = cv2.GaussianBlur(tex * st[..., None], (0, 0), sig)
+        den = cv2.GaussianBlur(st, (0, 0), sig)[..., None]
         smooth_col = num / np.maximum(den, 1e-6)
-        a = np.clip(st_soft, 0, 1)[..., None] * 0.85
+        # Alttan fotoğraf çene altını dik görür → ayrıntısı korunur (aşırı bulanıklık koyu leke yapıyordu)
+        a = np.clip(st_soft, 0, 1)[..., None] * (0.45 if has_bottom else 0.85)
         tex = np.where(valid[..., None], tex * (1 - a) + smooth_col * a, tex)
     out = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
     # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
