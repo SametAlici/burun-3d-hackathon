@@ -605,6 +605,25 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 z_ear = float(vv[eids, 2].mean())
                 nv = np.clip((y_lobe + 0.004 - vv[:, 1]) / 0.02, 0, 1)
                 nv = nv * nv * (3 - 2 * nv) * np.clip((z_ear - vv[:, 2]) / 0.01, 0, 1)
+                # Uzun saç enseyi örter: ense noktaları fotoğraflarda çoğunlukla SAÇ pikseline düşüyorsa kural uygulanmaz
+                hair_hits, tot_hits = 0, 0
+                nids = np.nonzero(nv > 0.5)[0]
+                if len(nids):
+                    from .fit_fast import project_points
+                    for view in views:
+                        seg_v = getattr(view, "seg", None)
+                        cam_v = cameras.get(view.slot)
+                        if seg_v is None or cam_v is None:
+                            continue
+                        pp = np.round(project_points(vv[nids], cam_v)).astype(int)
+                        Hs, Ws = seg_v.shape[:2]
+                        ok = (pp[:, 0] >= 0) & (pp[:, 0] < Ws) & (pp[:, 1] >= 0) & (pp[:, 1] < Hs)
+                        cls = seg_v[pp[ok, 1], pp[ok, 0]]
+                        hair_hits += int((cls == 1).sum())
+                        tot_hits += int(np.isin(cls, (1, 2, 3)).sum())
+                long_hair = tot_hits > 50 and hair_hits / tot_hits > 0.4
+                if long_hair:
+                    nv = nv * 0.0
                 tri_np, bar_np = tri.cpu().numpy(), bar.cpu().numpy()
                 nape = np.zeros((S, S), np.float32)
                 nape[vi_idx[:, 0], vi_idx[:, 1]] = (nv[tri_np] * bar_np).sum(1)
