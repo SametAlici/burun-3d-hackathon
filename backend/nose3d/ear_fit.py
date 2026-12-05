@@ -734,10 +734,11 @@ def _detect_ear_in_view(
     # 4. Yöntem (kısa saç, kulak yanakla tek parça): kulağın hemen üstündeki satırlarda yüz teninin arka sınırı
     # (favori / saç çizgisi) belirgindir; o çizginin ARKASINDA kalan ten kulaktır.
     return _detect_ear_behind_sideburn(skin_all[y0:y1, x0:x1], flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up,
-                                       A_flame)
+                                       A_flame, face_win=face_win)
 
 
-def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up, A_flame):
+def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up, A_flame,
+                                face_win=None):
     x0, y0, _, _ = win_box
     fy, fx = np.nonzero(flame_mask)
     if len(fx) < 20:
@@ -762,13 +763,19 @@ def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flam
     if len(sx) < 50:
         _DIAG.append("yan3"); return None
     sa, sb = coords(sx.astype(np.float64), sy.astype(np.float64))
-    band = (sb > b_hi + 0.05 * h) & (sb < b_hi + 0.6 * h)
+    # Model kulağı gerçek kulaktan ±%35 h kaymış olabilir → bant, gerçek kulağın da üstünde kalsın (şakak hizası)
+    band = (sb > b_hi + 0.45 * h) & (sb < b_hi + 1.1 * h)
     if band.sum() < 30:
         _DIAG.append("yan4"); return None
     a_line = float(np.percentile(sa[band], 3))            # favori çizgisi (yüz teninin arka sınırı)
     # Kulak satırları: teni favori çizgisinin belirgin arkasına uzanan satırlar (yanak bu satırlara katılmaz)
-    rows = (sb > b_lo - 0.3 * h) & (sb < b_hi + 0.3 * h)
+    rows = (sb > b_lo - 0.45 * h) & (sb < b_hi + 0.45 * h)
     post = rows & (sa < a_line - 0.12 * h)
+    if face_win is not None:
+        # Kulak çoğu kez yüz teni, boyun vücut teni → önce yalnız yüz teni (boyun kulağa karışmasın)
+        fs = face_win[sy, sx].astype(bool)
+        if (post & fs).sum() >= 0.5 * post.sum() and (post & fs).sum() >= 30:
+            post = post & fs
     if post.sum() < 30:
         _DIAG.append(f"yan5 n={int(post.sum())} h={h:.0f}"); return None
     # Pencere kenarına dayanan bölge kırpılmış demektir (kulak penceredan büyük / yanlış bölge) → güvenme
