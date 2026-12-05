@@ -13,6 +13,9 @@ export interface PaftaInput {
   rig: NoseRig;
   values: ToolValues;
   title?: string;
+  /** Görüntüleyicideki malzeme ve ışık modu (pafta ekrandakiyle aynı görünsün) */
+  material?: THREE.Material;
+  look?: "photo" | "studio";
 }
 
 const FONT = "Inter, system-ui, sans-serif";
@@ -225,34 +228,37 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
     renderer.setPixelRatio(1);
     renderer.setSize(TILE_RENDER_SIZE, TILE_RENDER_SIZE, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    const photo = input.look === "photo";
+    const kL = photo ? 0.45 : 1;
+    renderer.toneMapping = photo ? THREE.NoToneMapping : THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.setClearColor(0xffffff, 1);
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color("#ffffff");
 
-    const hemi = new THREE.HemisphereLight("#ffffff", "#cbbcb2", 0.55);
+    const hemi = new THREE.HemisphereLight("#ffffff", "#cbbcb2", 0.55 * kL);
     scene.add(hemi);
 
-    const fill1 = new THREE.DirectionalLight("#ffffff", 0.45);
+    const fill1 = new THREE.DirectionalLight("#ffffff", 0.45 * kL);
     fill1.position.set(-0.6, 0.2, 0.6);
     scene.add(fill1);
 
-    const fill2 = new THREE.DirectionalLight("#ffffff", 0.2);
+    const fill2 = new THREE.DirectionalLight("#ffffff", 0.2 * kL);
     fill2.position.set(0, -0.5, 0.7);
     scene.add(fill2);
 
-    const fill3 = new THREE.DirectionalLight("#ffffff", 0.5);
+    const fill3 = new THREE.DirectionalLight("#ffffff", 0.5 * kL);
     fill3.position.set(0, 0.3, -0.8);
     scene.add(fill3);
 
-    const keyLight = new THREE.DirectionalLight("#ffffff", 2.2);
+    const keyLight = new THREE.DirectionalLight("#ffffff", 2.2 * kL);
     scene.add(keyLight);
     scene.add(keyLight.target);
 
-    beforeMesh = new THREE.Mesh(input.before, input.head.material);
-    afterMesh = new THREE.Mesh(input.after, input.head.material);
+    const mat = input.material ?? input.head.material;
+    beforeMesh = new THREE.Mesh(input.before, mat);
+    afterMesh = new THREE.Mesh(input.after, mat);
     scene.add(beforeMesh, afterMesh);
 
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 5);

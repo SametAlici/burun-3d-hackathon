@@ -3,6 +3,7 @@ import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { FOV, lerpPose, type CamPose } from "../lib/views";
 
@@ -82,11 +83,22 @@ export type Look = "photo" | "studio";
 
 /** Işık/ton ayarı: "photo" = doku fotoğraftaki gibi (ton eşleme yok, ışık hafif), "studio" = klasik 3D aydınlatma. */
 function LookSetup({ look }: { look: Look }) {
-  const { gl } = useThree();
+  const { gl, scene } = useThree();
   useEffect(() => {
-    gl.toneMapping = look === "photo" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = look === "photo" ? 1.0 : 1.05;
-  }, [gl, look]);
+    gl.toneMapping = look === "photo" ? THREE.NoToneMapping : THREE.NeutralToneMapping;
+    gl.toneMappingExposure = 1.0;
+    // Stüdyo: yumuşak oda ortam ışığı (gerçekçi cilt yansıması); Fotoğraf: ortam ışığı yok (doku kendi ışığıyla)
+    if (look === "studio") {
+      const pmrem = new THREE.PMREMGenerator(gl);
+      const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = env;
+      (scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.35;
+      pmrem.dispose();
+      return () => { env.dispose(); scene.environment = null; };
+    }
+    scene.environment = null;
+    return undefined;
+  }, [gl, scene, look]);
   return null;
 }
 

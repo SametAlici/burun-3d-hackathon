@@ -231,7 +231,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   };
   const doPafta = async (fmt: "png" | "pdf") => {
     setBusy("Pafta hazırlanıyor…");
-    try { await makePafta({ head, before, after, rig, values }, fmt); } finally { setBusy(null); }
+    try { await makePafta({ head, before, after, rig, values, material: baseMat, look }, fmt); } finally { setBusy(null); }
   };
 
   const onCurtainDrag = (e: React.PointerEvent<HTMLDivElement>) => {
