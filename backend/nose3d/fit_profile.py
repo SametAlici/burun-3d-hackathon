@@ -396,6 +396,8 @@ def contour_loss(
     trunc_px: float = 15.0,
     huber_delta: float = 4.0,
     return_err: bool = False,
+    cache: dict | None = None,
+    refresh: int = 10,
 ):
     """Tek bir görünümde yüz kontur kaybı (2B uzaklık dönüşümü + bilinear grid_sample).
 
@@ -470,8 +472,16 @@ def contour_loss(
         )
         cand = fsel_idx[ok]
         if len(cand) > 0:
-            vis = _visible_contour_mask(X_all, uv_all, faces, cand)
-            cand = cand[vis]
+            # Görünürlük testi pahalı: önbellek verilmişse yalnız her `refresh` çağrıda bir yenile
+            if cache is not None and cache.get("n", 0) % refresh != 0 and "vis_ids" in cache:
+                cand = cand[torch.isin(cand, cache["vis_ids"])]
+            else:
+                vis = _visible_contour_mask(X_all, uv_all, faces, cand)
+                cand = cand[vis]
+                if cache is not None:
+                    cache["vis_ids"] = cand
+        if cache is not None:
+            cache["n"] = cache.get("n", 0) + 1
         if len(cand) > 0 and hair_mask is not None:
             px = uv_all[cand, 0].round().long().clamp(0, W - 1)
             py = uv_all[cand, 1].round().long().clamp(0, H - 1)
@@ -761,6 +771,8 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         l2 = huber(d2).mean() if len(d2) else torch.zeros((), device=dev)
         return l1 + l2
 
+    sil_cache: dict[str, dict] = {}
+
     def sil_loss_all(verts, include_pr: bool = True, return_errs: bool = False, stage_scale: float = 1.0):
         nonlocal sil_failed
         if not use_face_sil or sil_failed:
@@ -785,7 +797,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
                 else:
                     lv = contour_loss(
                         verts, faces, cam_i, ft, face_sel_t, normals=vn, jaw_sel=jaw_sel_t,
-                        trunc_px=face_trunc_px, return_err=False,
+                        trunc_px=face_trunc_px, return_err=False, cache=sil_cache.setdefault(slot, {}),
                     )
                     if torch.isfinite(lv):
                         total = total + wv * lv
@@ -805,7 +817,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
                     else:
                         lv = contour_loss(
                             verts, faces, cam_k, ft, face_sel_t, normals=vn, jaw_sel=jaw_sel_t,
-                            trunc_px=face_trunc_px, return_err=False,
+                            trunc_px=face_trunc_px, return_err=False, cache=sil_cache.setdefault(slot, {}),
                         )
                         if torch.isfinite(lv):
                             total = total + wv * lv
