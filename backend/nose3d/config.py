@@ -35,6 +35,8 @@ TEX_IMAGE_LONG_SIDE = _int("TEX_IMAGE_LONG_SIDE", 2048)
 
 # Dışa aktarmada Loop alt bölümleme seviyesi (0 = kapalı, 1 = ~20k nokta)
 SUBDIV = _int("SUBDIV", 1)
+# Saç hacmi (tam modda): 1 = açık
+HAIR = _int("HAIR", 1)
 
 # Hızlı mod fitting ayarları
 FAST_POSE_ITERS = _int("FAST_POSE_ITERS", 150)

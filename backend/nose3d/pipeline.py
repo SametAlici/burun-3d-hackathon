@@ -178,6 +178,42 @@ class Engine:
         except Exception as e:
             print("ÖLÇEK KONTROLÜ HATASI:", repr(e))
 
+        # Segmentasyon (saç hacmi ve doku maskesi için) — her görünüm bir kez
+        hair_info: dict = {"applied": False}
+        t = time.time()
+        try:
+            from .segment import segment
+
+            for v in fit_views:
+                if getattr(v, "seg", None) is None:
+                    v.seg = segment(v.image)
+            for pv in profile_views:
+                pv.seg = pv.edge.mask
+        except Exception as e:
+            print("SEGMENTASYON HATASI:", repr(e))
+        timings["segment_all"] = time.time() - t
+
+        # Saç hacmi: kafa derisini fotoğraflardaki saç siluetine kadar dışarı it (yüz bölgesi sabit)
+        if config.HAIR and mode == "full":
+            t = time.time()
+            try:
+                from .hair import apply_hair, estimate_hair
+
+                faces_np0 = self.flame.faces.cpu().numpy()
+                hr = estimate_hair(fit.verts, faces_np0, fit_views + profile_views, fit.cameras, self.masks)
+                if hr.n_samples >= 30:
+                    fit.verts = apply_hair(fit.verts, faces_np0, hr.offsets).astype(np.float32)
+                    hair_info = {"applied": True, "n_samples": hr.n_samples, "median_mm": round(hr.median_mm, 1),
+                                 "max_mm": round(float(hr.offsets.max()) * 1000, 1)}
+                else:
+                    hair_info = {"applied": False, "n_samples": hr.n_samples}
+            except Exception as e:
+                import traceback
+
+                traceback.print_exc()
+                print("SAÇ HATASI:", repr(e))
+            timings["hair"] = time.time() - t
+
         texture = None
         coverage: dict[str, float] = {}
         if self.raster is not None:
@@ -187,13 +223,6 @@ class Engine:
 
                 from .texture import bake_texture
 
-                from .segment import segment
-
-                for v in fit_views:
-                    if getattr(v, "seg", None) is None:
-                        v.seg = segment(v.image)
-                for pv in profile_views:
-                    pv.seg = pv.edge.mask
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
                                    fit.cameras,
                                    raster=self.raster, device=self.device)
@@ -250,6 +279,7 @@ class Engine:
             "yaw": {v.slot: round(v.yaw, 1) for v in fit_views},
             "video_views": len(video_views),
             "scale_check": scale_info,
+            "hair": hair_info,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
             "jaw": fit.jaw.tolist(),
