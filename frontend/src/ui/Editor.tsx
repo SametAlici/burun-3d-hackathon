@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { exportZip } from "../lib/exporter";
-import { subScalar, writeToGeometry, type HeadData } from "../lib/head";
+import { photoMaterial, subScalar, writeToGeometry, type HeadData } from "../lib/head";
 import {
   applyTools, buildRig, changeList, displacementMm, formatValue, measuredEffect, TOOLS, zeroValues,
   type ToolDef, type ToolValues, type ViewId,
@@ -116,13 +116,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const photoMat = useMemo(() => {
     const src = head.material as THREE.MeshStandardMaterial;
     if (!src.map) return head.material;
-    const m = src.clone();
-    m.emissive = new THREE.Color(1, 1, 1);
-    m.emissiveMap = src.map;
-    m.emissiveIntensity = 0.78;
-    m.roughness = 1;
-    m.metalness = 0;
-    return m;
+    return photoMaterial(src);
   }, [head]);
   const baseMat = look === "photo" ? photoMat : head.material;
   const extraAnchors = useMemo(() => findExtraAnchors(head.base, rig.anchors), [head, rig]);

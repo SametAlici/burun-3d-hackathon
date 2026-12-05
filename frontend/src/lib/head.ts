@@ -26,6 +26,47 @@ export function skinMaterial(vertexColors = false): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color: vertexColors ? 0xffffff : 0xd9b4a2, vertexColors, roughness: 0.72, metalness: 0 });
 }
 
+/**
+ * "Fotoğraf + derinlik" malzemesi. Doku fotoğrafın kendi ışığını taşır; ışıksız (emissive) gösterilince kamera
+ * dönse de yüzeyde gölge değişmez ve yandan "karton maske" gibi görünür. Burada sahne ışıkları yok sayılır;
+ * renk = doku × kameraya bağlı yumuşak anahtar ışık (sol üstten, sarmalı Lambert) × kenar kararması.
+ * Kameraya bakan yüzeylerde çarpan ≈ 1 → önden renk fotoğraftaki gibi kalır; yanak, çene, burun yan duvarı
+ * gibi yatık yüzeylerde gölge oluşur → hacim okunur. `depth` 0 = eski düz görünüm, 1 = varsayılan.
+ */
+export function photoMaterial(src: THREE.MeshStandardMaterial, depth = 1, gain = 1.18): THREE.MeshStandardMaterial {
+  const m = src.clone();
+  m.emissive = new THREE.Color(0, 0, 0);
+  m.emissiveMap = null;
+  m.roughness = 1;
+  m.metalness = 0;
+  const uDepth = { value: depth };
+  const uGain = { value: gain };
+  m.userData.photoDepth = uDepth;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPhotoDepth = uDepth;
+    sh.uniforms.uPhotoGain = uGain;
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uPhotoDepth;\nuniform float uPhotoGain;")
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+          vec3 pn = normalize(normal);
+          vec3 pv = normalize(vViewPosition);
+          float ndv = clamp(dot(pn, pv), 0.0, 1.0);
+          vec3 pl = normalize(vec3(-0.45, 0.55, 0.70));
+          float wrap = clamp((dot(pn, pl) + 0.35) / 1.35, 0.0, 1.0);
+          float key = mix(1.0, 0.70 + 0.38 * wrap, uPhotoDepth);
+          float side = 1.0 - smoothstep(0.20, 0.85, ndv);
+          float edge = mix(1.0, 0.78, side * uPhotoDepth);
+          outgoingLight = diffuseColor.rgb * uPhotoGain * key * edge;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => "photo-depth-v1";
+  return m;
+}
+
 /** Taban topolojisinde vertex normalleri (UV dikişlerinde gölge kırığı olmaması için). */
 export function baseNormals(pos: Float32Array, index: Uint32Array, out?: Float32Array): Float32Array {
   const n = out ?? new Float32Array(pos.length);

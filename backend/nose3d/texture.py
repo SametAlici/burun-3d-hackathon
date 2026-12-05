@@ -196,6 +196,29 @@ def _sample(img: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
     return out[0, :, 0].T
 
 
+EYE_CONTOURS = (
+    [33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7],
+    [263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249],
+)
+
+
+def _eye_opening_weight(view, u: torch.Tensor, v: torch.Tensor, H: int, W: int, dev) -> torch.Tensor:
+    """Görünümde açık göz aralığının (kapak kenarı konturu, kirpik payı kadar daraltılmış) yumuşak maskesi → (T,)."""
+    lmk = getattr(view, "lmk", None)
+    if lmk is None or len(lmk) < 468:
+        return torch.zeros_like(u)
+    m = np.zeros((H, W), np.uint8)
+    for idx in EYE_CONTOURS:
+        pts = np.round(np.asarray(lmk)[idx]).astype(np.int32)
+        cv2.fillPoly(m, [pts], 255)
+    # Kirpik ve kapak kenarı gölgesi konturun hemen içinde → ~göz yüksekliğinin %18'si kadar daralt, sonra yumuşat
+    eh = max(2, int(round(0.18 * max(1.0, float(np.ptp(np.asarray(lmk)[EYE_CONTOURS[0], 1]))))))
+    m = cv2.erode(m, np.ones((2 * eh + 1, 2 * eh + 1), np.uint8))
+    m = cv2.GaussianBlur(m.astype(np.float32) / 255.0, (0, 0), max(1.0, eh / 2))
+    mt = torch.as_tensor(m, device=dev)
+    return mt[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)]
+
+
 @dataclass
 class TextureResult:
     image: np.ndarray            # (S,S,3) uint8 RGB
@@ -245,6 +268,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             if k in masks:
                 esel[masks[k]] = True
         eye_lock = torch.as_tensor(esel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
+    # Göz küresi: kapakların ARKASINDA durur. Fotoğrafta yalnız açık göz aralığından görünür; aralık dışına düşen
+    # izdüşüm kirpik/kapak derisini küreye boyar → yandan bakınca "çift kirpik / çift kontur". Bu texel'lere yalnız
+    # göz konturu (MediaPipe) içindeki pikseller katılır; kalanı küre üzerinde göz akı/iris renginden dolar.
+    ball = torch.zeros(T, dtype=torch.bool, device=dev)
+    if masks:
+        bsel = np.zeros(len(verts), bool)
+        for k in ("left_eyeball", "right_eyeball"):
+            if k in masks:
+                bsel[masks[k]] = True
+        ball = torch.as_tensor(bsel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
     lip_lock = torch.zeros(T, dtype=torch.bool, device=dev)
     if masks and "lips" in masks:
         lsel = np.zeros(len(verts), bool)
@@ -321,6 +354,8 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
             w = torch.where(strict, w * k_s * k_s * (3 - 2 * k_s), w)
+        if ball.any():
+            w = torch.where(ball, w * _eye_opening_weight(view, u, v, H, W, dev), w)
         seg = getattr(view, "seg", None)
         if seg is not None:
             # Arka planı (duvar) dokuya sızdırma: kişi maskesini 3 px daralt, dışında kalan örnekleri at
