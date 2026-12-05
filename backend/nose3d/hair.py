@@ -19,6 +19,9 @@ from .segment import BG, HAIR
 
 MAX_HAIR = 0.045      # m — saç kalınlığı üst sınırı
 MIN_HAIR = -0.006     # m — model siluetten taşarsa biraz içeri çekmeye izin
+CAP_SIDE = 0.008      # m — şakak/kulak üstü saç kalınlığı sınırı
+CAP_TOP = 0.022       # m — tepe
+CAP_BACK = 0.018      # m — kafa arkası
 MARCH_PX = 220
 
 
@@ -188,6 +191,20 @@ def estimate_hair(verts: np.ndarray, faces: np.ndarray, views: list, cameras: di
         ramp = ramp * ramp * (3 - 2 * ramp)
     else:
         ramp = np.ones(n)
+    # Bölgesel üst sınır: yanlar (şakak/kulak üstü) ince, tepe ve arka ılımlı → "kask/mantar" görünümü olmasın
+    def _ss(x, a, b):
+        t = np.clip((x - a) / (b - a), 0, 1)
+        return t * t * (3 - 2 * t)
+    cap = CAP_SIDE + (CAP_TOP - CAP_SIDE) * _ss(normals[:, 1], 0.25, 0.85)
+    cap = np.maximum(cap, CAP_SIDE + (CAP_BACK - CAP_SIDE) * _ss(-normals[:, 2], 0.30, 0.85))
+    fill = np.minimum(fill, cap)
+    for _ in range(5):  # sınır geçişlerini yumuşat
+        new = fill.copy()
+        for i in cand:
+            js = nb[i][in_cand[nb[i]]]
+            if len(js):
+                new[i] = 0.5 * fill[i] + 0.5 * fill[js].mean()
+        fill = np.minimum(new, cap)
     offsets = np.where(in_cand, fill, 0.0) * ramp
     return HairResult(offsets=offsets, n_samples=n_samples, median_mm=float(np.median(h[known]) * 1000))
 

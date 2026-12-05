@@ -125,3 +125,19 @@ def test_hair_detail_adds_texture_to_unseen_scalp(tmp_path):
     s_plain = plain[valid][back_top].std(0).mean()
     s_rich = rich[valid][back_top].std(0).mean()
     assert s_rich > s_plain + 3.0, (s_plain, s_rich)
+
+
+def test_two_band_blend_rejects_ghost_from_secondary_view():
+    """İkincil görünümün taşıdığı koyu leke (hizası kaymış gölge), en iyi görünümle çelişiyorsa dokuya sızmamalı."""
+    import torch
+    from nose3d.texture import _two_band_blend
+    S = 256
+    vi_idx = np.argwhere(np.ones((S, S), bool))
+    T = len(vi_idx)
+    C = torch.full((2, T, 3), 0.6)
+    blob = torch.as_tensor(((vi_idx[:, 0] - 128) ** 2 + (vi_idx[:, 1] - 128) ** 2) < 64)
+    C[1, blob] = 0.3                         # ikinci görünümde koyu leke
+    Wt = torch.stack([torch.full((T,), 0.9), torch.full((T,), 0.6)])
+    out, seen = _two_band_blend(C, Wt, vi_idx, S, torch.device("cpu"))
+    assert seen.all()
+    assert abs(float(out[128, 128].mean()) - 0.6) < 0.04

@@ -27,6 +27,8 @@ BLEND_POW = float(__import__("os").environ.get("NOSE_BLEND_POW", 4.0))
 MULTIBAND = int(__import__("os").environ.get("NOSE_MULTIBAND", 1))
 LOW_SIGMA = float(__import__("os").environ.get("NOSE_LOW_SIGMA", 14.0))      # texel — bant ayrımı
 WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 24.0))  # texel — düşük bant ağırlık yumuşatma
+CONSIST_TOL = float(__import__("os").environ.get("NOSE_CONSIST_TOL", 0.09))   # renk sapma toleransı (0 = kapalı)
+CONSIST_SIGMA = float(__import__("os").environ.get("NOSE_CONSIST_SIGMA", 3.0))  # texel — karşılaştırma bulanıklığı
 
 
 @dataclass
@@ -136,6 +138,18 @@ def _two_band_blend(C: torch.Tensor, Wt: torch.Tensor, vi_idx: np.ndarray, S: in
     low_den = torch.zeros(1, S, S, device=dev)
     hi_num = torch.zeros(3, S, S, device=dev)
     hi_den = torch.zeros(1, S, S, device=dev)
+    # Tutarlılık (hayalet önleme): her texel'de en iyi gören görünümlerin (keskin ağırlık) yerel rengi referans.
+    # Bir görünümün rengi buradan belirgin saparsa (ör. hizası kaymış fotoğrafın göz köşesi gölgesi burun yan
+    # duvarına düşmüşse) o görünümün ağırlığı düşer; aynı bölgeyi doğru gören fotoğraf baskın kalır.
+    ref = None
+    if CONSIST_TOL > 0 and C.shape[0] > 1:
+        wsh = Wt ** (BLEND_POW * 2)
+        ref_t = (C * wsh[..., None]).sum(0) / wsh.sum(0).clamp(min=1e-12)[..., None]      # (T,3)
+        refg = torch.zeros(3, S, S, device=dev)
+        refg[:, rows, cols] = ref_t.T
+        mref = torch.zeros(1, S, S, device=dev)
+        mref[0, rows, cols] = (wsh.sum(0) > 1e-12).float()
+        ref = _gauss_blur(refg * mref, CONSIST_SIGMA) / _gauss_blur(mref, CONSIST_SIGMA).clamp(min=1e-6)
     for k in range(C.shape[0]):
         if float(Wt[k].max()) <= 0:
             continue
@@ -144,6 +158,11 @@ def _two_band_blend(C: torch.Tensor, Wt: torch.Tensor, vi_idx: np.ndarray, S: in
         Ck = torch.zeros(3, S, S, device=dev)
         Ck[:, rows, cols] = C[k].T
         m = (Wk > 0).float()
+        if ref is not None:
+            ck_s = _gauss_blur(Ck * m, CONSIST_SIGMA) / _gauss_blur(m, CONSIST_SIGMA).clamp(min=1e-6)
+            d = (ck_s - ref).abs().mean(0, keepdim=True)
+            Wk = Wk * torch.exp(-(d / CONSIST_TOL) ** 2)
+            m = (Wk > 1e-6).float()
         # Bu görünümün düşük frekansı: yalnız gördüğü texel'lerden normalize bulanıklık (görmediği yer karışmaz)
         low_k = _gauss_blur(Ck * m, LOW_SIGMA) / _gauss_blur(m, LOW_SIGMA).clamp(min=1e-6)
         high_k = (Ck - low_k) * m
