@@ -14,6 +14,24 @@ export interface ReconResponse {
   fallback_notice?: string;
 }
 
+/** Sunucunun meta.json dosyasında döndürdüğü tek bir kamera (X_cam = R·X + t, FLAME metre). */
+export interface MetaCamera {
+  R: number[][];
+  t: number[];
+  f?: number;
+  cx?: number;
+  cy?: number;
+}
+
+/** GET /files/{job_id}/meta.json içeriğinin istemci tarafından kullanılan alanları. */
+export interface JobMeta {
+  cameras?: Record<string, MetaCamera>;
+  timings?: Record<string, number>;
+  warnings?: string[];
+  mode_used?: "full" | "fast";
+  errors_px?: Record<string, number>;
+}
+
 export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "bottom" | "video";
 
 export const SLOT_LABELS: Record<Slot, string> = {
@@ -72,6 +90,12 @@ export function setApiBase(url: string) {
 
 export function absUrl(base: string, path: string): string {
   return path.startsWith("http") ? path : `${base}${path}`;
+}
+
+/** Verilen iş kimliği için meta.json adresini oluşturur. */
+export function metaUrl(base: string, jobId: string): string {
+  const clean = base.trim().replace(/\/+$/, "");
+  return absUrl(clean, `/files/${jobId}/meta.json`);
 }
 
 export async function health(base: string): Promise<{ ok: boolean; gpu?: string; device?: string }> {

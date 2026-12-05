@@ -12,7 +12,7 @@ import {
   type Measurements,
 } from "./measure";
 import { applyTools, changeList, formatValue, type NoseRig, type ToolValues } from "./nose";
-import { FOV, VIEWS, viewPose } from "./views";
+import { effectiveDistance, fovForDistance, VIEWS, viewPose, type PerspectiveMode } from "./views";
 
 export interface PaftaInput {
   head: HeadData;
@@ -24,6 +24,8 @@ export interface PaftaInput {
   /** Görüntüleyicideki malzeme ve ışık modu (pafta ekrandakiyle aynı görünsün) */
   material?: THREE.Material;
   look?: "photo" | "studio";
+  /** Perspektif modu: "photo" = fotoğraf mesafesi/FOV, "clinical" = klinik uzak görünüm (0,5 m / 24°) */
+  perspective?: PerspectiveMode;
   /** İsteğe bağlı hazır öncesi/sonrası ölçümleri (yoksa rig + values üzerinden hesaplanır) */
   measurements?: { before: Measurements; after: Measurements };
 }
@@ -406,7 +408,9 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
     afterMesh = new THREE.Mesh(input.after, mat);
     scene.add(beforeMesh, afterMesh);
 
-    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 5);
+    const dist = effectiveDistance(input.head.photoDistance, input.perspective ?? "photo");
+    const fov = fovForDistance(dist);
+    const camera = new THREE.PerspectiveCamera(fov, 1, 0.01, 5);
     const keyOffset = new THREE.Vector3();
 
     // 6 standart görünümü çiz ve paftaya yerleştir
@@ -421,7 +425,7 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
       ctx.textBaseline = "alphabetic";
       ctx.fillText(view.label, colX + TILE_SIZE / 2, 290);
 
-      const pose = viewPose(view.id, input.rig.base, input.rig.anchors);
+      const pose = viewPose(view.id, input.rig.base, input.rig.anchors, dist);
       // Kare karede kafa kenardan kesilmesin: kamerayı hedeften %35 uzaklaştır; profil/çaprazda hedefi kafa merkezine kaydır
       const isProfile = view.id === "right90" || view.id === "left90";
       if (isProfile) pose.target.z -= 0.05;

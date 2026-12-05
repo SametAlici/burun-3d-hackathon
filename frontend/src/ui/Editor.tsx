@@ -21,7 +21,15 @@ import {
   SURGICAL_LIMIT_WARNING,
 } from "../lib/measure";
 import { makePafta } from "../lib/pafta";
-import { VIEWS, viewPose } from "../lib/views";
+import {
+  effectiveDistance,
+  fovForDistance,
+  loadPerspective,
+  savePerspective,
+  VIEWS,
+  viewPose,
+  type PerspectiveMode,
+} from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
 import MeasureOverlay, { MeasureTable } from "./Measurements";
 
@@ -264,6 +272,13 @@ export default function Editor({
   const diffMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), []);
   const hasMap = !!(head.material as THREE.MeshStandardMaterial).map;
   const [look, setLook] = useState<Look>(hasMap ? "photo" : "studio");
+  const [perspective, setPerspective] = useState<PerspectiveMode>(() => loadPerspective());
+  const viewDist = effectiveDistance(head.photoDistance, perspective);
+  const viewFov = fovForDistance(viewDist);
+  const updatePerspective = useCallback((next: PerspectiveMode) => {
+    setPerspective(next);
+    savePerspective(next);
+  }, []);
   const photoMat = useMemo(() => {
     const src = head.material as THREE.MeshStandardMaterial;
     if (!src.map) return head.material;
@@ -295,7 +310,30 @@ export default function Editor({
   const [showDiff, setShowDiff] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const cam = useRef(newCamState(viewPose("right45", head.base, rig.anchors)));
+  const cam = useRef(newCamState(viewPose("right45", head.base, rig.anchors, viewDist)));
+  const prevHeadRef = useRef(head);
+  const prevDistRef = useRef(viewDist);
+
+  // Kafa veya perspektif mesafesi değiştiğinde kamera konumunu yeni FOV ile eşzamanlı güncelle
+  useEffect(() => {
+    if (prevHeadRef.current !== head) {
+      prevHeadRef.current = head;
+      prevDistRef.current = viewDist;
+      const pose = viewPose(view, head.base, rig.anchors, viewDist);
+      cam.current.pose.pos.copy(pose.pos);
+      cam.current.pose.target.copy(pose.target);
+      cam.current.anim = null;
+    } else if (prevDistRef.current !== viewDist) {
+      const ratio = viewDist / prevDistRef.current;
+      prevDistRef.current = viewDist;
+      const c = cam.current;
+      c.pose.pos.sub(c.pose.target).multiplyScalar(ratio).add(c.pose.target);
+      if (c.anim) {
+        c.anim.from.pos.sub(c.anim.from.target).multiplyScalar(ratio).add(c.anim.from.target);
+        c.anim.to.pos.sub(c.anim.to.target).multiplyScalar(ratio).add(c.anim.to.target);
+      }
+    }
+  }, [head, rig, view, viewDist]);
 
   // Deformasyonu uygula
   useEffect(() => {
@@ -324,8 +362,8 @@ export default function Editor({
 
   const selectView = useCallback((v: ViewId) => {
     setView(v);
-    animateTo(cam.current, viewPose(v, head.base, rig.anchors));
-  }, [head, rig]);
+    animateTo(cam.current, viewPose(v, head.base, rig.anchors, viewDist));
+  }, [head, rig, viewDist]);
 
   const focusTool = (d: ToolDef) => {
     setActiveTool(d.id);
@@ -410,7 +448,17 @@ export default function Editor({
     setBusy("Pafta hazırlanıyor…");
     try {
       await makePafta(
-        { head, before, after, rig, values, material: baseMat, look, measurements: { before: mBefore, after: mAfter } },
+        {
+          head,
+          before,
+          after,
+          rig,
+          values,
+          material: baseMat,
+          look,
+          perspective,
+          measurements: { before: mBefore, after: mAfter },
+        },
         fmt,
       );
     } finally { setBusy(null); }
@@ -577,12 +625,12 @@ export default function Editor({
             {mode === "side" ? (
               <div className="absolute inset-0 grid grid-cols-2">
                 <div className="relative border-r border-line">
-                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
+                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look} fov={viewFov}
                     overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
                   <span className="pill absolute top-3 left-3">öncesi</span>
                 </div>
                 <div className="relative">
-                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
+                  <HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look} fov={viewFov}
                     ghostGeometry={showGhost ? before : null}
                     overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} />
                   <span className="pill absolute top-3 left-3 !text-teal-dark !border-teal/40">sonrası</span>
@@ -590,11 +638,11 @@ export default function Editor({
               </div>
             ) : (
               <div className="absolute inset-0">
-                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look}
+                <div className="absolute inset-0"><HeadCanvas id="after" geometry={after} material={afterMat} cam={cam} look={look} fov={viewFov}
                     ghostGeometry={showGhost ? before : null}
                     overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
                 <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}>
-                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look}
+                  <HeadCanvas id="before" geometry={before} material={baseMat} cam={cam} look={look} fov={viewFov}
                     overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null} />
                 </div>
                 <div className="absolute top-0 bottom-0 w-8 -ml-4 cursor-ew-resize flex justify-center z-10"
@@ -642,6 +690,29 @@ export default function Editor({
                 ))}
               </div>
             )}
+            <div
+              className="flex items-center gap-1.5"
+              title={
+                head.photoDistance !== undefined
+                  ? `Fotoğraf gibi: çekim mesafesi (~${Math.round(head.photoDistance * 100)} cm); Klinik (uzak): standart klinik mesafe (50 cm)`
+                  : "Fotoğraf gibi: telefon fotoğrafı mesafesi (sunucu modellerinde); Klinik (uzak): standart klinik mesafe (50 cm)"
+              }
+            >
+              <span className="text-xs font-medium text-slate-500">Perspektif:</span>
+              <div className="flex gap-1 bg-mist rounded-full p-1" role="group" aria-label="Perspektif">
+                {(["photo", "clinical"] as PerspectiveMode[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => updatePerspective(p)}
+                    aria-pressed={perspective === p}
+                    className={`px-3 py-1 rounded-full text-sm ${perspective === p ? "bg-teal text-white" : "text-slate-600"}`}
+                  >
+                    {p === "photo" ? "Fotoğraf gibi" : "Klinik (uzak)"}
+                  </button>
+                ))}
+              </div>
+            </div>
             <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
               <input type="checkbox" checked={showMeasure} onChange={(e) => setShowMeasure(e.target.checked)} className="accent-teal" />
               Ölçüm çizgileri

@@ -5,8 +5,10 @@
 // ebeveyninin (parents) ortalamasından alır. Alt bölümleme yoksa ince mesh = FLAME, parents = null.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { absUrl, type ReconResponse } from "./api";
+import { absUrl, metaUrl, type JobMeta, type ReconResponse } from "./api";
 import { makeDemoHead } from "./demoHead";
+import { computeAnchors } from "./nose";
+import { computePhotoDistance, frontTarget } from "./views";
 
 export interface HeadData {
   geometry: THREE.BufferGeometry;   // render geometrisi (GLB sırası)
@@ -20,6 +22,8 @@ export interface HeadData {
   source: "demo" | "server";
   glbUrl?: string;
   resp?: ReconResponse;
+  /** Sunucu işinin meta.json kamerasından hesaplanan fotoğraf mesafesi (metre, [0,25, 0,6] aralığında). */
+  photoDistance?: number;
 }
 
 export function skinMaterial(vertexColors = false): THREE.MeshStandardMaterial {
@@ -309,14 +313,31 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
     nBase = sd.n_base;
   }
   const base = subPos.slice(0, nBase * 3);
-  const regions = await fetchJson<{ nose_mask?: number[] }>(absUrl(apiBase, resp.regions_url), {});
+  // İsteğe bağlı meta.json (kamera perspektifi için) regions.json ile paralel çekilir; hata yok sayılır
+  const metaPath = resp.job_id
+    ? metaUrl(apiBase, resp.job_id)
+    : absUrl(apiBase, resp.glb_url.replace(/head\.glb$/, "meta.json"));
+  const [regions, meta] = await Promise.all([
+    fetchJson<{ nose_mask?: number[] }>(absUrl(apiBase, resp.regions_url), {}),
+    fetchJson<JobMeta>(metaPath, {}),
+  ]);
+  const noseMask = regions.nose_mask ?? null;
+  let photoDistance: number | undefined;
+  if (meta.cameras && base.length >= 3) {
+    try {
+      const { anchors } = computeAnchors(base, noseMask);
+      photoDistance = computePhotoDistance(meta.cameras, frontTarget(base, anchors));
+    } catch {
+      /* çapa bulunamazsa varsayılan mesafede kal */
+    }
+  }
   let material = m.material as THREE.Material;
   if (Array.isArray(material)) material = material[0];
   const std = material as THREE.MeshStandardMaterial;
   if (std.isMeshStandardMaterial) { std.metalness = 0; std.roughness = Math.max(std.roughness ?? 0.8, 0.6); }
   const head: HeadData = {
-    geometry, material, vmap, base, subPos, subIndex, parents, noseMask: regions.nose_mask ?? null,
-    source: "server", glbUrl, resp,
+    geometry, material, vmap, base, subPos, subIndex, parents, noseMask,
+    source: "server", glbUrl, resp, photoDistance,
   };
   writeToGeometry(head, geometry, base);
   return head;

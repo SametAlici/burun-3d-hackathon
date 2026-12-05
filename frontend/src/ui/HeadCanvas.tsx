@@ -27,15 +27,44 @@ export function animateTo(cam: CamState, to: CamPose, dur = 900) {
   };
 }
 
-function CamSync({ cam, id, keyIntensity }: { cam: MutableRefObject<CamState>; id: string; keyIntensity: number }) {
+function CamSync({
+  cam,
+  id,
+  keyIntensity,
+  fov,
+}: {
+  cam: MutableRefObject<CamState>;
+  id: string;
+  keyIntensity: number;
+  fov: number;
+}) {
   const { camera, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
   const key = useRef<THREE.DirectionalLight>(null);
+
+  // Kafa veya perspektif modu değiştiğinde kamera görüş açısını (FOV) anında güncelle
+  useEffect(() => {
+    const pc = camera as THREE.PerspectiveCamera;
+    if (Math.abs(pc.fov - fov) > 1e-3) {
+      pc.fov = fov;
+      pc.updateProjectionMatrix();
+    }
+  }, [camera, fov]);
+
   useFrame(() => {
     // Dar (dikey) tuvalde yüz kesilmesin: yatay görüş en az 0.8 en-boy oranına denk gelsin
     const pc = camera as THREE.PerspectiveCamera;
     const zoom = Math.min(1, size.width / size.height / 0.8);
-    if (Math.abs(pc.zoom - zoom) > 1e-3) { pc.zoom = zoom; pc.updateProjectionMatrix(); }
+    let projDirty = false;
+    if (Math.abs(pc.fov - fov) > 1e-3) {
+      pc.fov = fov;
+      projDirty = true;
+    }
+    if (Math.abs(pc.zoom - zoom) > 1e-3) {
+      pc.zoom = zoom;
+      projDirty = true;
+    }
+    if (projDirty) pc.updateProjectionMatrix();
     const c = cam.current;
     if (c.anim) {
       const t = (performance.now() - c.anim.start) / c.anim.dur;
@@ -61,7 +90,7 @@ function CamSync({ cam, id, keyIntensity }: { cam: MutableRefObject<CamState>; i
         ref={controls as never}
         enableDamping={false}
         enablePan={false}
-        minDistance={0.18}
+        minDistance={0.12}
         maxDistance={1.0}
         onStart={() => {
           cam.current.anim = null;
@@ -143,6 +172,8 @@ function GhostMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
 export interface HeadCanvasProps {
   id: string;
   look?: Look;
+  /** Kamera dikey görüş açısı (derece); verilmezse varsayılan FOV (24°) kullanılır. */
+  fov?: number;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   cam: MutableRefObject<CamState>;
@@ -152,12 +183,12 @@ export interface HeadCanvasProps {
 }
 
 export default function HeadCanvas({
-  id, geometry, material, cam, ghostGeometry, overlay, onCreated, look = "studio",
+  id, geometry, material, cam, ghostGeometry, overlay, onCreated, look = "studio", fov = FOV,
 }: HeadCanvasProps) {
   const k = look === "photo" ? 0.45 : 1;
   return (
     <Canvas
-      camera={{ fov: FOV, near: 0.01, far: 5, position: cam.current.pose.pos.toArray() }}
+      camera={{ fov, near: 0.01, far: 5, position: cam.current.pose.pos.toArray() }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}
       dpr={[1, 2]}
       onCreated={({ gl }) => {
@@ -176,7 +207,7 @@ export default function HeadCanvas({
       <mesh geometry={geometry} material={material} />
       {ghostGeometry && <GhostMesh geometry={ghostGeometry} />}
       {overlay}
-      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} />
+      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} fov={fov} />
     </Canvas>
   );
 }
