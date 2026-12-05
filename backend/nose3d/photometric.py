@@ -9,19 +9,23 @@ Akış:
     1. Serbest değişkenler:
        - Köşe normalleri boyunca skaler ofset D (face ∪ nose ∪ forehead eksi göz küreleri ve iç dudak;
          sınır/boyun/kulak/saçlı deriye 4 komşuluk adımlı smoothstep geçiş; tanh ile |D| ≤ 3 mm, burunda ≤ 4 mm).
-       - UV uzayında düşük çözünürlüklü öğrenilebilir albedo dokusu (256×256×3; fotoğrafların izdüşüm
-         ortalamasının yumuşatılmış haliyle başlatılır).
+       - UV uzayında çok düşük frekanslı öğrenilebilir albedo ızgarası (32×32×3, çift-doğrusal örnekleme,
+         güçlü TV + 2B Laplacian düzgünlüğü ve ağır bulanıklaştırılmış izdüşüm ortalaması önselliği);
+         böylece albedo gölgeyi ezberleyemez, gölgeleme SH aydınlatma × geometri normalleriyle açıklanır.
        - Görünüm başına 2. derece küresel harmonik (SH, 9×3) aydınlatma (ortam ışığıyla başlatılır).
-       - Kameralar sabit tutulur.
-    2. Kaba-to-ince (coarse-to-fine) Adam optimizasyonu:
-       - Kısa aydınlatma+albedo ısınması (geometri sabit) → öncesi fotometrik kaybı tam çözünürlükte ölçülür.
-       - İlk yarı: yarı çözünürlükte (0.5×) ortak geometri + aydınlatma + albedo optimizasyonu.
-       - İkinci yarı: tam fitting çözünürlüğünde (≤1024) ince ayar, kosinüs öğrenme oranı düşüşüyle.
+       - Kameralar sabit tutulur; profil görünümleri (right90/left90) daima 0.5× ağırlıkla katılır.
+    2. Adil iki aşamalı optimizasyon (varsayılan 200 adım: Aşama A ~60 + Aşama B kalanı):
+       - Aşama A (taban çizgisi): geometri sabitken yalnız düşük frekanslı albedo + görünüm-başı SH
+         yakınsayana dek optimize edilir; tam çözünürlükte taban fotometrik kaybı L_A ölçülür.
+       - Aşama B (ortak ince ayar): Aşama A durumundan başlayarak geometri ofseti + albedo + SH kaba-to-ince
+         (yarı → tam çözünürlük) birlikte optimize edilir; tam çözünürlükte L_B ölçülür.
        - Görünüm-başına gradyan biriktirme ile tepe VRAM < 1.5 GB (RTX 5060 8 GB için güvenli).
-    3. Güvenlik sigortası:
-       - Öncesi/sonrası landmark ortalama hatası (px) ve fotometrik kayıp ölçülür.
-       - Landmark hatası > 0.4 px artarsa veya fotometrik kayıp < %2 iyileşirse veya NaN/Inf oluşursa
-         girdi köşeleri hiç değiştirilmeden ok=False ile geri döner. Asla istisna fırlatmaz.
+    3. Güvenlik sigortası ve kabul kapısı:
+       - Fotometrik kabul ("photometric"): L_B ≤ L_A · 0.98 VE lmk_err_after ≤ lmk_err_before + 0.2 px.
+       - Landmark kabulü ("landmark"): landmark hatası ≥ 0.3 px iyileşirse VE L_B ≤ L_A · 1.01
+         (fotometrik zarar yok).
+       - Her iki koşul da sağlanmazsa veya NaN/Inf oluşursa girdi köşeleri hiç değiştirilmeden ok=False
+         ile geri döner. Asla istisna fırlatmaz.
 """
 from __future__ import annotations
 
@@ -42,30 +46,38 @@ from .segment import BG, CLOTHES, FACE_SKIN
 
 # ---------------------------------------------------------------- sabitler ve varsayılanlar
 
-ALBEDO_SIZE: int = 256              # Düşük çözünürlüklü öğrenilebilir albedo haritası (texel)
-ALBEDO_INIT_BLUR_SIGMA: float = 14.0  # Başlangıç albedosundaki gölge sızıntısını temizleyen bulanıklık (texel)
-MAX_LONG_SIDE: int = 1024           # Render üst uzun kenar sınırı (px)
-MAX_VIEWS: int = 8                  # RTX 5060 süre/bellek bütçesi için en fazla görünüm sayısı
-FALLOFF_HOPS: int = 4               # Sınır/boyun/kulak/saçlı deri geçiş adımı
-FACE_MAX_OFFSET_MM: float = 3.0     # Yüz bölgesi azami normal ofseti (mm)
-NOSE_MAX_OFFSET_MM: float = 4.0     # Burun bölgesi azami normal ofseti (mm)
-SKIN_ERODE_PX: int = 3              # FACE_SKIN maskesi içe daraltma yarıçapı (px)
-BLUR_SIGMA_FULL: float = 1.0        # Tam çözünürlükte karşılaştırma Gauss bulanıklığı (px)
-BLUR_SIGMA_HALF: float = 0.7        # Yarı çözünürlükte karşılaştırma Gauss bulanıklığı (px)
+ALBEDO_SIZE: int = 32                 # Çok düşük frekanslı öğrenilebilir albedo ızgarası (32×32 UV, çift-doğrusal)
+ALBEDO_INIT_RES: int = 128            # Önsel izdüşüm ortalaması için ara UV rasterizasyon çözünürlüğü
+ALBEDO_INIT_BLUR_SIGMA: float = 24.0  # 128×128 UV'de gölgeyi tamamen silen ağır Gauss bulanıklığı (texel)
+STAGE_A_MAX_ITERS: int = 60           # Aşama A (geometri sabit taban çizgisi) üst adım sınırı
+STAGE_A_FRAC: float = 0.30            # Toplam adımın Aşama A'ya ayrılan oranı (200 adımda 60 + 140)
+PROFILE_SLOTS: frozenset[str] = frozenset({"right90", "left90"})
+PROFILE_VIEW_WEIGHT_SCALE: float = 0.5  # Profil görünümleri daima 0.5× ağırlıkla katılır
+MAX_LONG_SIDE: int = 1024             # Render üst uzun kenar sınırı (px)
+MAX_VIEWS: int = 8                    # RTX 5060 süre/bellek bütçesi için en fazla görünüm sayısı
+FALLOFF_HOPS: int = 4                 # Sınır/boyun/kulak/saçlı deri geçiş adımı
+FACE_MAX_OFFSET_MM: float = 3.0       # Yüz bölgesi azami normal ofseti (mm)
+NOSE_MAX_OFFSET_MM: float = 4.0       # Burun bölgesi azami normal ofseti (mm)
+SKIN_ERODE_PX: int = 3                # FACE_SKIN maskesi içe daraltma yarıçapı (px)
+BLUR_SIGMA_FULL: float = 1.0          # Tam çözünürlükte karşılaştırma Gauss bulanıklığı (px)
+BLUR_SIGMA_HALF: float = 0.7          # Yarı çözünürlükte karşılaştırma Gauss bulanıklığı (px)
 
 # Kayıp ağırlıkları (aktif köşe / geçerli piksel ortalamalarına göre ölçekli)
-W_GRAD: float = 2.0                 # Gradyan-alanı fotometrik kayıp ağırlığı (şekil gölgelemesini vurgular)
-W_LMK: float = 0.02                 # Landmark çapa ağırlığı (landmark hatasını sabit tutar)
-W_LAP: float = 2.0e5                # Skaler D üzerinde güçlü uniform Laplacian düzgünlüğü
-W_D_L2: float = 5.0e2               # Ofset büyüklüğü L2 düzenlileştirmesi
-W_ALB_TV: float = 1.5               # Albedo toplam değişim (TV) düzgünlüğü
-W_ALB_PRIOR: float = 4.0            # Albedonun izdüşüm ortalaması önseline bağlılığı
-W_SH_REG: float = 1.0e-3            # Yüksek dereceli SH aydınlatma bileşenleri için hafif L2
+W_GRAD: float = 2.0                   # Gradyan-alanı fotometrik kayıp ağırlığı (şekil gölgelemesini vurgular)
+W_LMK: float = 0.006                  # Dengeli landmark çapa ağırlığı (fotometrik gölgelemeyi ezmez)
+W_LAP: float = 2.0e5                  # Skaler D üzerinde güçlü uniform Laplacian düzgünlüğü
+W_D_L2: float = 5.0e2                 # Ofset büyüklüğü L2 düzenlileştirmesi
+W_ALB_TV: float = 6.0                 # Albedo birinci mertebe TV düzgünlüğü (gölge sızıntısını bastırır)
+W_ALB_LAP: float = 500.0              # Albedo ikinci mertebe 2B Laplacian düzgünlüğü (yerel gölge loblarını siler)
+W_ALB_PRIOR: float = 8.0              # Albedonun ağır bulanık izdüşüm ortalaması önseline bağlılığı
+W_SH_REG: float = 1.0e-3              # Yüksek dereceli SH aydınlatma bileşenleri için hafif L2
 
-# Güvenlik eşikleri
-MAX_LMK_RISE_PX: float = 0.4        # Kabul edilen azami landmark hatası artışı (px)
-MIN_PHOTO_IMPROVE: float = 0.02     # Kabul edilen asgari fotometrik kayıp iyileşmesi (%2)
-MIN_VALID_PIXELS: int = 80          # Bir görünümün fotometrik kayba katılması için en az geçerli piksel
+# Güvenlik ve kabul eşikleri
+MAX_LMK_RISE_PX: float = 0.2          # Fotometrik kabulde izin verilen azami landmark artışı (px)
+MIN_PHOTO_IMPROVE: float = 0.02       # Fotometrik kabul için asgari kayıp iyileşmesi (%2: L_B ≤ L_A·0.98)
+MIN_LMK_IMPROVE_PX: float = 0.3       # Landmark kabulü için asgari landmark iyileşmesi (px)
+MAX_PHOTO_HARM_FOR_LMK: float = 0.01  # Landmark kabulünde izin verilen en fazla fotometrik artış (%1: L_B ≤ L_A·1.01)
+MIN_VALID_PIXELS: int = 80            # Bir görünümün fotometrik kayba katılması için en az geçerli piksel
 
 # 2. derece küresel harmonik sabitleri: sqrt(4*pi) * Y_lm (küre üzerinde birim RMS, B_0 = 1)
 _SQRT3: float = math.sqrt(3.0)
@@ -162,6 +174,128 @@ def sh_shading(
 def charbonnier_loss(diff: torch.Tensor, eps: float = 1e-3) -> torch.Tensor:
     """Aykırılara dayanıklı pürüzsüz Charbonnier kaybı: sqrt(diff^2 + eps^2) - eps."""
     return torch.sqrt(diff * diff + eps * eps) - eps
+
+
+def albedo_regularization_terms(
+    albedo: torch.Tensor,
+    albedo_prior: torch.Tensor,
+    valid_uv: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Düşük frekanslı albedo ızgarası (1, S, S, 3) için TV, 2B Laplacian ve önsel kayıplarını hesaplar.
+
+    Albedonun yerel gölgeleme loblarını emmesini önlemek için hem birinci mertebe TV hem de
+    ikinci mertebe 2B eğrilik (Laplacian) cezası uygular; geçersiz UV texel'leri maskelenir.
+    """
+    alb_eff = albedo.clamp(0.02, 0.98)
+
+    # 1) Birinci mertebe TV düzgünlüğü (komşu texel sıçramalarını bastırır)
+    if alb_eff.shape[2] >= 2:
+        dx = alb_eff[:, :, 1:, :] - alb_eff[:, :, :-1, :]
+        mx = valid_uv[:, :, 1:, :] * valid_uv[:, :, :-1, :]
+        tv_x = (charbonnier_loss(dx).mean(dim=-1, keepdim=True) * mx).sum() / mx.sum().clamp(min=1.0)
+    else:
+        tv_x = torch.zeros((), device=albedo.device, dtype=albedo.dtype)
+
+    if alb_eff.shape[1] >= 2:
+        dy = alb_eff[:, 1:, :, :] - alb_eff[:, :-1, :, :]
+        my = valid_uv[:, 1:, :, :] * valid_uv[:, :-1, :, :]
+        tv_y = (charbonnier_loss(dy).mean(dim=-1, keepdim=True) * my).sum() / my.sum().clamp(min=1.0)
+    else:
+        tv_y = torch.zeros((), device=albedo.device, dtype=albedo.dtype)
+    loss_tv = 0.5 * (tv_x + tv_y)
+
+    # 2) İkinci mertebe 2B Laplacian (eğrilik): yerel gölge tepelerini/çukurlarını engeller
+    if alb_eff.shape[1] >= 3 and alb_eff.shape[2] >= 3:
+        dxx = alb_eff[:, :, 2:, :] - 2.0 * alb_eff[:, :, 1:-1, :] + alb_eff[:, :, :-2, :]
+        dyy = alb_eff[:, 2:, :, :] - 2.0 * alb_eff[:, 1:-1, :, :] + alb_eff[:, :-2, :, :]
+        mxx = valid_uv[:, :, 2:, :] * valid_uv[:, :, 1:-1, :] * valid_uv[:, :, :-2, :]
+        myy = valid_uv[:, 2:, :, :] * valid_uv[:, 1:-1, :, :] * valid_uv[:, :-2, :]
+        lap_x = ((dxx * dxx).mean(dim=-1, keepdim=True) * mxx).sum() / mxx.sum().clamp(min=1.0)
+        lap_y = ((dyy * dyy).mean(dim=-1, keepdim=True) * myy).sum() / myy.sum().clamp(min=1.0)
+        loss_lap = 0.5 * (lap_x + lap_y)
+    else:
+        loss_lap = torch.zeros((), device=albedo.device, dtype=albedo.dtype)
+
+    # 3) Ağır bulanıklaştırılmış izdüşüm ortalaması önseline bağlılık
+    loss_prior = (
+        (((alb_eff - albedo_prior) ** 2).mean(dim=-1, keepdim=True) * valid_uv).sum()
+        / valid_uv.sum().clamp(min=1.0)
+    )
+    return loss_tv, loss_lap, loss_prior
+
+
+def split_stage_iters(iters: int) -> tuple[int, int]:
+    """Toplam adım sayısını Aşama A (geometri sabit taban) ve Aşama B (ortak) olarak böler.
+
+    Varsayılan 200 adımda 60 + 140 üretir; küçük adım sayılarında da her iki aşama en az 1 adım alır.
+    """
+    n = int(iters)
+    if n <= 1:
+        return 1, 1
+    n_a = min(STAGE_A_MAX_ITERS, max(1, int(round(n * STAGE_A_FRAC))))
+    n_a = min(n_a, n - 1)
+    n_b = n - n_a
+    return n_a, n_b
+
+
+def decide_acceptance(
+    loss_a: float,
+    loss_b: float,
+    lmk_err_before: float | None,
+    lmk_err_after: float | None,
+) -> tuple[bool, str]:
+    """Aşama A (taban L_A) ve Aşama B (sonuç L_B) ölçümlerine göre kabul/red kararını verir.
+
+    Kabul kuralları:
+      1) "photometric": L_B ≤ L_A·(1 - 0.02) ve (landmark varsa) lmk_err_after ≤ lmk_err_before + 0.2 px.
+      2) "landmark":    (landmark varsa) lmk_err_before - lmk_err_after ≥ 0.3 px ve L_B ≤ L_A·1.01.
+    """
+    if not (math.isfinite(loss_a) and math.isfinite(loss_b)) or loss_a <= 0.0:
+        return False, "fotometrik kayıp sonlu değil veya geçersiz"
+
+    has_lmk = lmk_err_before is not None and lmk_err_after is not None
+    if has_lmk and not (math.isfinite(lmk_err_before) and math.isfinite(lmk_err_after)):
+        return False, "landmark hatası sonlu değil"
+
+    photo_ok = loss_b <= loss_a * (1.0 - MIN_PHOTO_IMPROVE) + 1e-12
+    rel_improve = (loss_a - loss_b) / max(loss_a, 1e-9)
+
+    if not has_lmk:
+        if photo_ok:
+            return True, "photometric"
+        return False, (
+            f"fotometrik iyileşme yetersiz "
+            f"(L_A={loss_a:.4f} -> L_B={loss_b:.4f}, {rel_improve * 100.0:.1f}% < 2.0%)"
+        )
+
+    lmk_rise = float(lmk_err_after) - float(lmk_err_before)
+    lmk_improve = -lmk_rise
+
+    # Kural 1: fotometrik iyileşme >= %2 ve landmark artışı <= 0.2 px
+    if photo_ok and lmk_rise <= MAX_LMK_RISE_PX + 1e-9:
+        return True, "photometric"
+
+    # Kural 2: landmark iyileşmesi >= 0.3 px ve fotometrik zarar yok (L_B <= L_A * 1.01)
+    no_photo_harm = loss_b <= loss_a * (1.0 + MAX_PHOTO_HARM_FOR_LMK) + 1e-12
+    if lmk_improve >= MIN_LMK_IMPROVE_PX - 1e-9 and no_photo_harm:
+        return True, "landmark"
+
+    if photo_ok:
+        return False, (
+            f"landmark hatası arttı "
+            f"({lmk_err_before:.2f} -> {lmk_err_after:.2f} px, +{lmk_rise:.2f} > {MAX_LMK_RISE_PX:.1f})"
+        )
+    if lmk_improve >= MIN_LMK_IMPROVE_PX - 1e-9:
+        harm_pct = (loss_b / max(loss_a, 1e-9) - 1.0) * 100.0
+        return False, (
+            f"landmark iyileşti (-{lmk_improve:.2f} px) ancak fotometrik kayıp arttı "
+            f"(L_A={loss_a:.4f} -> L_B={loss_b:.4f}, +{harm_pct:.1f}% > 1.0%)"
+        )
+    return False, (
+        f"fotometrik iyileşme yetersiz "
+        f"(L_A={loss_a:.4f} -> L_B={loss_b:.4f}, {rel_improve * 100.0:.1f}% < 2.0%; "
+        f"lmk {lmk_err_before:.2f} -> {lmk_err_after:.2f} px)"
+    )
 
 
 def _neighbors(n: int, faces: np.ndarray) -> list[np.ndarray]:
@@ -545,8 +679,9 @@ def _select_views(views: list, cameras: dict) -> list[tuple[Any, dict, float, bo
         base_w = float(getattr(v, "weight", 1.0))
         if not math.isfinite(base_w) or base_w <= 0.0:
             base_w = 1.0
-        # Profil kameralarının poz belirsizliği biraz daha yüksek → yarı ağırlıkla katılır
-        photo_w = base_w if has_lmk else 0.5 * base_w
+        # Profil görünümlerinin (right90/left90 veya landmark'sız profil) poz belirsizliği daha yüksek → daima 0.5×
+        is_profile = (slot in PROFILE_SLOTS) or (not has_lmk)
+        photo_w = (PROFILE_VIEW_WEIGHT_SCALE * base_w) if is_profile else base_w
         prio = priority_slots.get(slot, 4 if has_lmk else 5)
         selected.append((prio, -photo_w, v, cam, photo_w, has_lmk))
 
@@ -603,35 +738,40 @@ def _init_albedo_uv(
     tri_uv: torch.Tensor,
     prep_views: list[_PreparedView],
     size: int = ALBEDO_SIZE,
+    init_res: int = ALBEDO_INIT_RES,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Fotoğrafların hızlı izdüşüm ortalamasıyla UV uzayında (1, S, S, 3) başlangıç albedosu üretir.
+    """Fotoğrafların ağır bulanıklaştırılmış izdüşüm ortalamasıyla (1, S, S, 3) düşük frekanslı albedo üretir.
 
-    Gölgelerin albedoya gömülmemesi için görülen bölge üzerinde normalize Gauss bulanıklığı uygular.
+    Küçük üçgenlerin (burun ucu/kanat) kaybolmaması için önce init_res (128×128) ızgarasında cilt-ağırlıklı
+    izdüşüm ortalaması toplanır, ardından geniş Gauss bulanıklığıyla (sigma=24) yerel gölgeler tamamen silinir
+    ve hedef çok düşük frekanslı ızgaraya (32×32) alan-ortalamasıyla küçültülür.
     Dönüş: (albedo_init (1, S, S, 3), valid_uv (1, S, S, 1) float32).
     """
     import nvdiffrast.torch as dr
 
     dev = V0.device
-    # UV üçgenlerini doğrudan (S, S) ızgarasına rasterize et (dr.texture ile birebir aynı texel merkezleri)
+    hi = max(int(init_res), int(size))
+    # UV üçgenlerini ara çözünürlüğe (hi×hi) rasterize et
     u_ndc = 2.0 * vt_t[:, 0] - 1.0
     v_ndc = 2.0 * vt_t[:, 1] - 1.0
     zeros = torch.zeros_like(u_ndc)
     ones = torch.ones_like(u_ndc)
     clip_uv = torch.stack([u_ndc, v_ndc, zeros, ones], dim=-1)[None].contiguous()
-    rast_uv, _ = dr.rasterize(ctx, clip_uv, tri_uv, resolution=[size, size])
-    valid_uv = rast_uv[0, ..., 3] > 0  # (S, S)
+    rast_uv, _ = dr.rasterize(ctx, clip_uv, tri_uv, resolution=[hi, hi])
+    valid_uv_hi = rast_uv[0, ..., 3] > 0  # (hi, hi)
 
-    if not valid_uv.any():
+    if not valid_uv_hi.any():
         fallback = torch.tensor([0.65, 0.50, 0.42], device=dev, dtype=torch.float32).view(1, 1, 1, 3)
         return fallback.expand(1, size, size, 3).contiguous(), torch.ones(1, size, size, 1, device=dev)
 
     P_uv, _ = dr.interpolate(V0[None].contiguous(), rast_uv, tri_pos)
     N_uv, _ = dr.interpolate(N0[None].contiguous(), rast_uv, tri_pos)
-    P_v = P_uv[0][valid_uv]                            # (T, 3)
-    N_v = _safe_normalize(N_uv[0][valid_uv], dim=-1)   # (T, 3)
+    P_v = P_uv[0][valid_uv_hi]                         # (T, 3)
+    N_v = _safe_normalize(N_uv[0][valid_uv_hi], dim=-1)  # (T, 3)
 
     col_sum = torch.zeros_like(P_v)
     w_sum = torch.zeros(P_v.shape[0], device=dev, dtype=torch.float32)
+    skin_w_sum = torch.zeros(P_v.shape[0], device=dev, dtype=torch.float32)
 
     for vd in prep_views:
         Hr, Wr = vd.half_res
@@ -656,39 +796,61 @@ def _init_albedo_uv(
         grid = torch.stack([gx, gy], dim=-1).view(1, 1, -1, 2)
         z_samp = F.grid_sample(zbuf[None, None], grid, mode="nearest", padding_mode="border", align_corners=False)[0, 0, 0]
         c_samp = F.grid_sample(cover_v.float()[None, None], grid, mode="nearest", padding_mode="zeros", align_corners=False)[0, 0, 0] > 0.5
+        s_samp = F.grid_sample(vd.mask_full, grid, mode="nearest", padding_mode="zeros", align_corners=False)[0, 0, 0]
         p_samp = F.grid_sample(vd.person_mask_full, grid, mode="nearest", padding_mode="zeros", align_corners=False)[0, 0, 0]
         rgb_samp = F.grid_sample(vd.img_full, grid, mode="bilinear", padding_mode="border", align_corners=False)[0, :, 0].T  # (T, 3)
 
         vis = in_bounds & c_samp & (z <= z_samp + 0.004)
-        w = (cos.clamp(min=0.0) ** 2) * vis.float() * p_samp * vd.weight
+        # Cilt pikselleri birincil; saç/kaş/göz karanlığı ağır bulanıklıkta ten rengini bozmasın
+        is_skin = s_samp > 0.5
+        region_w = torch.where(is_skin, torch.ones_like(s_samp), 0.05 * p_samp)
+        geom_w = (cos.clamp(min=0.0) ** 2) * vis.float() * vd.weight
+        w = geom_w * region_w
         col_sum = col_sum + rgb_samp * w[:, None]
         w_sum = w_sum + w
+        skin_w_sum = skin_w_sum + geom_w * is_skin.float()
 
+    skin_seen = skin_w_sum > 1e-6
     seen = w_sum > 1e-6
-    if seen.any():
+    if skin_seen.any():
+        med_rgb = col_sum[skin_seen] / w_sum[skin_seen, None]
+        median_skin = torch.median(med_rgb, dim=0).values.clamp(0.08, 0.92)
+    elif seen.any():
         seen_rgb = col_sum[seen] / w_sum[seen, None]
         median_skin = torch.median(seen_rgb, dim=0).values.clamp(0.08, 0.92)
     else:
         median_skin = torch.tensor([0.65, 0.50, 0.42], device=dev, dtype=torch.float32)
 
-    alb_grid = median_skin.view(1, 1, 3).expand(size, size, 3).clone()
-    seen_grid = torch.zeros((size, size), device=dev, dtype=torch.float32)
+    alb_grid = median_skin.view(1, 1, 3).expand(hi, hi, 3).clone()
+    seen_grid = torch.zeros((hi, hi), device=dev, dtype=torch.float32)
     if seen.any():
-        ys, xs = torch.nonzero(valid_uv, as_tuple=True)
+        ys, xs = torch.nonzero(valid_uv_hi, as_tuple=True)
         ys_s, xs_s = ys[seen], xs[seen]
         alb_grid[ys_s, xs_s] = col_sum[seen] / w_sum[seen, None]
-        seen_grid[ys_s, xs_s] = 1.0
+        # Cilt texel'leri bulanıklaştırma ortalamasında tam, cilt dışı bölgeler düşük ağırlık taşır
+        seen_grid[ys_s, xs_s] = torch.where(skin_seen[seen], torch.ones_like(w_sum[seen]), torch.full_like(w_sum[seen], 0.1))
 
-    # Normalize geniş Gauss bulanıklığı: yerel gölge lobları albedoya gömülmesin, ten tonu korunsun
-    alb_chw = alb_grid.permute(2, 0, 1)[None].contiguous()  # (1, 3, S, S)
-    sg_chw = seen_grid[None, None].contiguous()              # (1, 1, S, S)
-    num = _gauss_blur_2d(alb_chw * sg_chw, ALBEDO_INIT_BLUR_SIGMA)
-    den = _gauss_blur_2d(sg_chw, ALBEDO_INIT_BLUR_SIGMA)
+    # Ağır normalize Gauss bulanıklığı: tüm yerel gölgeleme/burun vurgusu silinir, yalnız kaba ten tonu kalır
+    alb_chw = alb_grid.permute(2, 0, 1)[None].contiguous()  # (1, 3, hi, hi)
+    sg_chw = seen_grid[None, None].contiguous()             # (1, 1, hi, hi)
+    sigma_hi = ALBEDO_INIT_BLUR_SIGMA * (float(hi) / float(ALBEDO_INIT_RES))
+    num = _gauss_blur_2d(alb_chw * sg_chw, sigma_hi)
+    den = _gauss_blur_2d(sg_chw, sigma_hi)
     med_chw = median_skin.view(1, 3, 1, 1)
-    alb_smooth = torch.where(den > 1e-4, num / den.clamp(min=1e-4), med_chw).clamp(0.05, 0.95)
+    alb_smooth_hi = torch.where(den > 1e-4, num / den.clamp(min=1e-4), med_chw).clamp(0.05, 0.95)
 
-    albedo_init = alb_smooth.permute(0, 2, 3, 1).contiguous()           # (1, S, S, 3)
-    valid_uv_f = valid_uv.float()[None, ..., None].contiguous()         # (1, S, S, 1)
+    # Hedef çok düşük frekanslı ızgaraya (32×32) alan-ortalamasıyla küçült (dr.texture texel merkezleriyle tam hizalı)
+    if hi != size:
+        alb_low_chw = F.interpolate(alb_smooth_hi, size=(size, size), mode="area").clamp(0.05, 0.95)
+        valid_low_chw = (
+            F.interpolate(valid_uv_hi.float()[None, None], size=(size, size), mode="area") > 0.05
+        ).float()
+    else:
+        alb_low_chw = alb_smooth_hi
+        valid_low_chw = valid_uv_hi.float()[None, None]
+
+    albedo_init = alb_low_chw.permute(0, 2, 3, 1).contiguous()    # (1, S, S, 3)
+    valid_uv_f = valid_low_chw.permute(0, 2, 3, 1).contiguous()   # (1, S, S, 1)
     return albedo_init, valid_uv_f
 
 
@@ -800,7 +962,11 @@ def refine_photometric(
         "reason": "",
         "seconds": 0.0,
         "iters": int(iters) if isinstance(iters, (int, np.integer)) else 0,
+        "stage_a_iters": 0,
+        "stage_b_iters": 0,
         "views_used": 0,
+        "L_A": None,
+        "L_B": None,
         "photo_loss_before": None,
         "photo_loss_after": None,
         "lmk_err_before": None,
@@ -1012,9 +1178,11 @@ def refine_photometric(
                 err_mean = float(err_v.mean())
             return loss_l, err_mean
 
-        # 7) Öğrenilebilir parametreler: normal ofseti D, düşük çözünürlüklü albedo ve görünüm-başı SH
+        # 7) Öğrenilebilir parametreler: normal ofseti D, çok düşük frekanslı 32×32 albedo ve görünüm-başı SH
         with torch.no_grad():
-            albedo_init, valid_uv_f = _init_albedo_uv(ctx, V0, N0, tri_pos, vt_t, tri_uv, prep_views, size=ALBEDO_SIZE)
+            albedo_init, valid_uv_f = _init_albedo_uv(
+                ctx, V0, N0, tri_pos, vt_t, tri_uv, prep_views, size=ALBEDO_SIZE, init_res=ALBEDO_INIT_RES
+            )
 
         d_raw = torch.zeros(n_verts, dtype=torch.float32, device=dev, requires_grad=True)
         albedo = albedo_init.clone().detach().requires_grad_(True)
@@ -1023,23 +1191,18 @@ def refine_photometric(
         sh.requires_grad_(True)
 
         def _albedo_sh_reg() -> torch.Tensor:
-            alb_eff = albedo.clamp(0.02, 0.98)
-            # UV adaları içinde TV düzgünlüğü (albedo gölge çalmasın)
-            dx = alb_eff[:, :, 1:, :] - alb_eff[:, :, :-1, :]
-            dy = alb_eff[:, 1:, :, :] - alb_eff[:, :-1, :, :]
-            mx = valid_uv_f[:, :, 1:, :] * valid_uv_f[:, :, :-1, :]
-            my = valid_uv_f[:, 1:, :, :] * valid_uv_f[:, :-1, :, :]
-            tv_x = (charbonnier_loss(dx).mean(dim=-1, keepdim=True) * mx).sum() / mx.sum().clamp(min=1.0)
-            tv_y = (charbonnier_loss(dy).mean(dim=-1, keepdim=True) * my).sum() / my.sum().clamp(min=1.0)
-            loss_tv = 0.5 * (tv_x + tv_y)
-            # İzdüşüm ortalamasına önsellik (geometri kaynaklı gölge değişimi albedoya değil normale gitsin)
-            loss_prior = (((alb_eff - albedo_init) ** 2).mean(dim=-1, keepdim=True) * valid_uv_f).sum() / valid_uv_f.sum().clamp(min=1.0)
+            loss_tv, loss_alb_lap, loss_prior = albedo_regularization_terms(albedo, albedo_init, valid_uv_f)
             loss_sh = (sh[:, 1:, :] ** 2).mean()
-            return W_ALB_TV * loss_tv + W_ALB_PRIOR * loss_prior + W_SH_REG * loss_sh
+            return (
+                W_ALB_TV * loss_tv
+                + W_ALB_LAP * loss_alb_lap
+                + W_ALB_PRIOR * loss_prior
+                + W_SH_REG * loss_sh
+            )
 
         @torch.no_grad()
         def _eval_photo_loss(verts_eval: torch.Tensor, vn_eval: torch.Tensor) -> tuple[float, int]:
-            alb_eff = albedo.clamp(0.02, 0.98)
+            alb_eff = albedo.clamp(0.02, 0.98).contiguous()
             total = 0.0
             w_used = 0.0
             cnt = 0
@@ -1055,34 +1218,63 @@ def refine_photometric(
                 return float("nan"), 0
             return total / w_used, cnt
 
-        # 8) Aşama 0: Aydınlatma + albedo ısınması (geometri sabit → önce gerçek ışık otursun)
-        n_warmup = max(2, min(30, n_iters // 6)) if n_iters >= 8 else max(1, n_iters // 3)
-        opt_warm = torch.optim.Adam([{"params": [sh], "lr": 3e-2}, {"params": [albedo], "lr": 8e-3}])
-        for _ in range(n_warmup):
-            opt_warm.zero_grad(set_to_none=True)
-            reg_w = _albedo_sh_reg()
-            if reg_w.requires_grad:
-                reg_w.backward()
+        # 8) Aşama A (adil taban çizgisi): geometri sabitken yalnız düşük frekanslı albedo + SH yakınsatılır
+        n_stage_a, n_stage_b = split_stage_iters(n_iters)
+        info["stage_a_iters"] = n_stage_a
+        info["stage_b_iters"] = n_stage_b
+
+        n_stage_a_coarse = min(n_stage_a // 2, max(n_stage_a - 1, 0))
+        opt_a = torch.optim.Adam(
+            [
+                {"params": [sh], "lr": 3.0e-2},
+                {"params": [albedo], "lr": 6.0e-3},
+            ]
+        )
+        sched_a = torch.optim.lr_scheduler.CosineAnnealingLR(
+            opt_a, T_max=max(n_stage_a, 1), eta_min=8.0e-4
+        )
+
+        for it_a in range(n_stage_a):
+            full_stage_a = it_a >= n_stage_a_coarse
+            opt_a.zero_grad(set_to_none=True)
+
+            reg_a = _albedo_sh_reg()
+            if not torch.isfinite(reg_a):
+                return _fail(f"aşama A iter {it_a}: albedo/SH düzenlileştirmesi sonlu değil")
+            if reg_a.requires_grad:
+                reg_a.backward()
+
             any_view = False
             for k, vd in enumerate(prep_views):
-                alb_eff = albedo.clamp(0.02, 0.98)
+                alb_eff = albedo.clamp(0.02, 0.98).contiguous()
                 lv = _render_view_photo_loss(
-                    ctx, V0, N0, tri_pos, vt_t, tri_uv, excl_attr, alb_eff, sh[k], vd, full_res=False
+                    ctx, V0, N0, tri_pos, vt_t, tri_uv, excl_attr, alb_eff, sh[k], vd, full_res=full_stage_a
                 )
-                if lv is not None and torch.isfinite(lv):
-                    (norm_weights[k] * lv).backward()
-                    any_view = True
+                if lv is None:
+                    continue
+                if not torch.isfinite(lv):
+                    return _fail(f"aşama A iter {it_a} ({vd.slot}): fotometrik kayıp sonlu değil")
+                (norm_weights[k] * lv).backward()
+                any_view = True
+
             if not any_view:
                 return _fail("görünümlerde geçerli fotometrik piksel bulunamadı")
-            opt_warm.step()
+            if sh.grad is not None and not torch.isfinite(sh.grad).all():
+                return _fail(f"aşama A iter {it_a}: SH gradyanı sonlu değil")
+            if albedo.grad is not None and not torch.isfinite(albedo.grad).all():
+                return _fail(f"aşama A iter {it_a}: albedo gradyanı sonlu değil")
+
+            opt_a.step()
+            sched_a.step()
             with torch.no_grad():
                 albedo.data.clamp_(0.02, 0.98)
 
-        # Öncesi ölçümleri: girdi geometrisi + oturmuş başlangıç aydınlatmasıyla tam çözünürlükte
-        photo_before, valid_views_before = _eval_photo_loss(V0, N0)
-        if valid_views_before == 0 or not math.isfinite(photo_before) or photo_before <= 0.0:
-            return _fail("öncesi fotometrik kayıp hesaplanamadı")
-        info["photo_loss_before"] = round(photo_before, 6)
+        # Taban ölçümü L_A: sabit girdi geometrisi + Aşama A'da yakınsamış albedo ve SH ile tam çözünürlükte
+        loss_a, valid_views_a = _eval_photo_loss(V0, N0)
+        if valid_views_a == 0 or not math.isfinite(loss_a) or loss_a <= 0.0:
+            return _fail("Aşama A taban fotometrik kaybı (L_A) hesaplanamadı")
+        info["L_A"] = round(loss_a, 6)
+        info["photo_loss_before"] = round(loss_a, 6)
 
         lmk_err_before: float | None = None
         if use_lmk:
@@ -1092,22 +1284,24 @@ def refine_photometric(
                 return _fail("öncesi landmark hatası sonlu değil")
             info["lmk_err_before"] = round(lmk_err_before, 3)
 
-        # 9) Aşama 1 (kaba: yarı çözünürlük) + Aşama 2 (ince: tam çözünürlük) ortak optimizasyon
-        n_coarse = n_iters // 2
-        opt = torch.optim.Adam(
+        # 9) Aşama B (ortak ince ayar): Aşama A durumundan başlayarak geometri ofsetleri + albedo + SH
+        n_stage_b_coarse = min(int(round(n_stage_b * 0.40)), max(n_stage_b - 1, 0))
+        opt_b = torch.optim.Adam(
             [
-                {"params": [d_raw], "lr": 3.5e-4},
-                {"params": [sh], "lr": 5.0e-3},
-                {"params": [albedo], "lr": 2.5e-3},
+                {"params": [d_raw], "lr": 4.5e-4},
+                {"params": [sh], "lr": 3.0e-3},
+                {"params": [albedo], "lr": 1.5e-3},
             ]
         )
-        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(n_iters, 1), eta_min=3.0e-5)
+        sched_b = torch.optim.lr_scheduler.CosineAnnealingLR(
+            opt_b, T_max=max(n_stage_b, 1), eta_min=2.0e-5
+        )
 
-        for it in range(n_iters):
-            full_stage = it >= n_coarse
-            opt.zero_grad(set_to_none=True)
+        for it_b in range(n_stage_b):
+            full_stage_b = it_b >= n_stage_b_coarse
+            opt_b.zero_grad(set_to_none=True)
 
-            # Düzenlileştirme + landmark kaybı
+            # Geometri düzenlileştirme + albedo/SH düzenlileştirme + dengeli landmark çapası
             verts_cur, d_cur = apply_normal_offsets(V0, N0, d_raw, w_t, max_m_t)
             vn_cur = compute_vertex_normals(verts_cur, faces_t)
 
@@ -1120,7 +1314,7 @@ def refine_photometric(
                 loss_reg = loss_reg + W_LMK * loss_lmk
 
             if not torch.isfinite(loss_reg):
-                return _fail(f"iter {it}: düzenlileştirme/landmark kaybı sonlu değil")
+                return _fail(f"aşama B iter {it_b}: düzenlileştirme/landmark kaybı sonlu değil")
             loss_reg.backward()
 
             # Görünüm başına render + geri yayılım (aynı anda yalnız 1 görünümün grafiği VRAM'de kalır)
@@ -1128,30 +1322,34 @@ def refine_photometric(
             for k, vd in enumerate(prep_views):
                 verts_k, _ = apply_normal_offsets(V0, N0, d_raw, w_t, max_m_t)
                 vn_k = compute_vertex_normals(verts_k, faces_t)
-                alb_eff = albedo.clamp(0.02, 0.98)
+                alb_eff = albedo.clamp(0.02, 0.98).contiguous()
                 lv = _render_view_photo_loss(
-                    ctx, verts_k, vn_k, tri_pos, vt_t, tri_uv, excl_attr, alb_eff, sh[k], vd, full_res=full_stage
+                    ctx, verts_k, vn_k, tri_pos, vt_t, tri_uv, excl_attr, alb_eff, sh[k], vd, full_res=full_stage_b
                 )
                 if lv is None:
                     continue
                 if not torch.isfinite(lv):
-                    return _fail(f"iter {it} ({vd.slot}): fotometrik kayıp sonlu değil")
+                    return _fail(f"aşama B iter {it_b} ({vd.slot}): fotometrik kayıp sonlu değil")
                 (norm_weights[k] * lv).backward()
                 used_iter += 1
 
             if used_iter == 0:
-                return _fail(f"iter {it}: hiçbir görünümde geçerli piksel kalmadı")
+                return _fail(f"aşama B iter {it_b}: hiçbir görünümde geçerli piksel kalmadı")
 
             if d_raw.grad is not None and not torch.isfinite(d_raw.grad).all():
-                return _fail(f"iter {it}: ofset gradyanı sonlu değil")
+                return _fail(f"aşama B iter {it_b}: ofset gradyanı sonlu değil")
+            if sh.grad is not None and not torch.isfinite(sh.grad).all():
+                return _fail(f"aşama B iter {it_b}: SH gradyanı sonlu değil")
+            if albedo.grad is not None and not torch.isfinite(albedo.grad).all():
+                return _fail(f"aşama B iter {it_b}: albedo gradyanı sonlu değil")
             torch.nn.utils.clip_grad_norm_([d_raw], max_norm=5.0)
 
-            opt.step()
-            sched.step()
+            opt_b.step()
+            sched_b.step()
             with torch.no_grad():
                 albedo.data.clamp_(0.02, 0.98)
 
-        # 10) Sonrası ölçümleri ve güvenlik kontrolleri
+        # 10) Aşama B ölçümü L_B ve kabul/güvenlik kapısı
         with torch.no_grad():
             verts_final, d_final = apply_normal_offsets(V0, N0, d_raw, w_t, max_m_t)
             vn_final = compute_vertex_normals(verts_final, faces_t)
@@ -1161,10 +1359,11 @@ def refine_photometric(
         if not np.isfinite(verts_out).all() or not np.isfinite(d_np).all():
             return _fail("çıktı köşeleri sonlu değil")
 
-        photo_after, valid_views_after = _eval_photo_loss(verts_final, vn_final)
-        if valid_views_after == 0 or not math.isfinite(photo_after):
-            return _fail("sonrası fotometrik kayıp hesaplanamadı")
-        info["photo_loss_after"] = round(photo_after, 6)
+        loss_b, valid_views_b = _eval_photo_loss(verts_final, vn_final)
+        if valid_views_b == 0 or not math.isfinite(loss_b):
+            return _fail("Aşama B fotometrik kaybı (L_B) hesaplanamadı")
+        info["L_B"] = round(loss_b, 6)
+        info["photo_loss_after"] = round(loss_b, 6)
 
         lmk_err_after: float | None = None
         if use_lmk:
@@ -1174,24 +1373,18 @@ def refine_photometric(
                 return _fail("sonrası landmark hatası sonlu değil")
             info["lmk_err_after"] = round(lmk_err_after, 3)
 
-        # Güvenlik 1: landmark hatası > 0.4 px arttıysa reddet
-        if lmk_err_before is not None and lmk_err_after is not None:
-            rise = lmk_err_after - lmk_err_before
-            if rise > MAX_LMK_RISE_PX:
-                return _fail(f"landmark hatası arttı ({lmk_err_before:.2f} -> {lmk_err_after:.2f} px, +{rise:.2f})")
-
-        # Güvenlik 2: fotometrik iyileşme < %2 ise reddet
-        rel_improve = (photo_before - photo_after) / max(photo_before, 1e-9)
-        if rel_improve < MIN_PHOTO_IMPROVE:
-            return _fail(f"fotometrik iyileşme yetersiz ({rel_improve * 100.0:.1f}% < 2.0%)")
+        accepted, accept_reason = decide_acceptance(loss_a, loss_b, lmk_err_before, lmk_err_after)
+        if not accepted:
+            return _fail(accept_reason)
 
         max_mm = float(np.max(np.abs(d_np))) * 1000.0
         mean_abs_mm = float(np.mean(np.abs(d_np[active_np]))) * 1000.0
         if not (math.isfinite(max_mm) and math.isfinite(mean_abs_mm)):
             return _fail("ofset istatistikleri sonlu değil")
 
+        rel_improve = (loss_a - loss_b) / max(loss_a, 1e-9)
         info["ok"] = True
-        info["reason"] = "ok"
+        info["reason"] = accept_reason
         info["max_offset_mm"] = round(max_mm, 3)
         info["mean_abs_offset_mm"] = round(mean_abs_mm, 3)
         info["seconds"] = round(time.time() - t0, 3)
@@ -1203,8 +1396,9 @@ def refine_photometric(
         )
         _safe_log(
             log,
-            f"photometric: {info['seconds']:.2f} sn ({info['views_used']} görünüm, {n_iters} adım), "
-            f"kayıp {photo_before:.4f}->{photo_after:.4f} (-{rel_improve * 100.0:.1f}%){lmk_msg}, "
+            f"photometric [{accept_reason}]: {info['seconds']:.2f} sn "
+            f"({info['views_used']} görünüm, A={n_stage_a}+B={n_stage_b} adım), "
+            f"L_A={loss_a:.4f}->L_B={loss_b:.4f} ({-rel_improve * 100.0:+.1f}%){lmk_msg}, "
             f"ofset maks={max_mm:.2f} mm, ort={mean_abs_mm:.2f} mm",
         )
         return verts_out, info

@@ -25,15 +25,22 @@ from nose3d.fit_fast import C_FLIP, project_points  # noqa: E402
 from nose3d.flame import LandmarkEmbedding, UVLayout  # noqa: E402
 from nose3d.landmarks import View  # noqa: E402
 from nose3d.photometric import (  # noqa: E402
+    ALBEDO_SIZE,
+    W_ALB_LAP,
+    W_ALB_TV,
+    _select_views,
+    albedo_regularization_terms,
     apply_normal_offsets,
     build_view_skin_mask,
     clamp_normal_offsets,
     compute_offset_weights,
     compute_vertex_normals,
+    decide_acceptance,
     project_to_clip,
     refine_photometric,
     sh_basis,
     sh_shading,
+    split_stage_iters,
 )
 from nose3d.segment import BG, FACE_SKIN  # noqa: E402
 
@@ -185,15 +192,16 @@ def test_tanh_clamp_and_normal_offset_application():
     max_m = torch.tensor([0.003, 0.003, 0.003, 0.003, 0.004, 0.003], dtype=torch.float32)
 
     clamped = clamp_normal_offsets(d_raw, weights, max_m)
-    assert abs(float(clamped[0])) < 1e-9
+    clamped_d = clamped.detach()
+    assert abs(float(clamped_d[0])) < 1e-9
     # Küçük değerlerde yaklaşık doğrusal (tanh(x) ≈ x)
-    assert math.isclose(float(clamped[1]), 1e-4, rel_tol=1e-2)
+    assert math.isclose(float(clamped_d[1]), 1e-4, rel_tol=1e-2)
     # Aşırı büyük girdilerde sıkı sınırlar (yüz ≤ 3 mm, burun ≤ 4 mm)
-    assert 0.00299 < float(clamped[2]) <= 0.003 + 1e-7
-    assert -0.003 - 1e-7 <= float(clamped[3]) < -0.00299
-    assert 0.00399 < float(clamped[4]) <= 0.004 + 1e-7
+    assert 0.00299 < float(clamped_d[2]) <= 0.003 + 1e-7
+    assert -0.003 - 1e-7 <= float(clamped_d[3]) < -0.00299
+    assert 0.00399 < float(clamped_d[4]) <= 0.004 + 1e-7
     # Ağırlığı 0 olan köşe hiç kıpırdamaz
-    assert float(clamped[5]) == 0.0
+    assert float(clamped_d[5]) == 0.0
 
     # Normal boyunca uygulama ve gradyan akışı
     verts = torch.zeros(6, 3, dtype=torch.float32)
@@ -322,7 +330,8 @@ def test_safety_fallback_returns_input_when_no_usable_views_or_bad_inputs():
     emb = _make_embedding_for_verts(f, np.arange(8, dtype=np.int64))
 
     required_keys = {
-        "ok", "reason", "seconds", "iters", "views_used",
+        "ok", "reason", "seconds", "iters", "stage_a_iters", "stage_b_iters",
+        "views_used", "L_A", "L_B",
         "photo_loss_before", "photo_loss_after",
         "lmk_err_before", "lmk_err_after",
         "max_offset_mm", "mean_abs_offset_mm",
@@ -365,6 +374,121 @@ def test_safety_fallback_returns_input_when_no_usable_views_or_bad_inputs():
     v_nan[0, 0] = np.nan
     out5, info5 = refine_photometric(v_nan, f, uv, [good_view], cam, masks, emb, device="cpu", iters=20, log=None)
     assert info5["ok"] is False and np.isnan(out5[0, 0])
+
+
+def test_albedo_lowfreq_regularization_suppresses_shading_blobs():
+    """Düşük frekanslı albedo ızgarası (≤64) için TV + 2B Laplacian + önsel düzenlileştirme doğrulaması."""
+    assert 16 <= ALBEDO_SIZE <= 64
+    S = ALBEDO_SIZE
+    prior = torch.full((1, S, S, 3), 0.60, dtype=torch.float32)
+    valid = torch.zeros((1, S, S, 1), dtype=torch.float32)
+    valid[:, 4:S - 4, 4:S - 4, :] = 1.0
+
+    # 1) Önsel ile birebir aynı sabit albedo → tüm cezalar 0
+    tv0, lap0, pr0 = albedo_regularization_terms(prior.clone(), prior, valid)
+    assert float(tv0) == 0.0 and float(lap0) == 0.0 and float(pr0) == 0.0
+
+    # 2) Düzgün doğrusal renk geçişi → Laplacian = 0, TV küçük ama > 0
+    xs = torch.linspace(-0.04, 0.04, S, dtype=torch.float32).view(1, 1, S, 1).expand(1, S, S, 3)
+    alb_lin = prior + xs
+    tv_lin, lap_lin, pr_lin = albedo_regularization_terms(alb_lin, prior, valid)
+    assert float(lap_lin) < 1e-10
+    assert float(tv_lin) > 0.0 and float(pr_lin) > 0.0
+
+    # 3) Yerel gölgeleme tümseği (burun vurgusu taklidi) → güçlü 2B Laplacian ve TV cezası + sonlu gradyan
+    alb_blob = prior.clone().requires_grad_(True)
+    yy, xx = torch.meshgrid(torch.arange(S, dtype=torch.float32), torch.arange(S, dtype=torch.float32), indexing="ij")
+    bump = 0.12 * torch.exp(-0.5 * ((yy - S / 2.0) ** 2 + (xx - S / 2.0) ** 2) / (1.5 ** 2))
+    alb_with_bump = alb_blob + bump.view(1, S, S, 1)
+    tv_b, lap_b, pr_b = albedo_regularization_terms(alb_with_bump, prior, valid)
+    assert float(lap_b.detach()) > 1e-5
+    assert W_ALB_LAP * float(lap_b.detach()) > 5e-3  # Yerel gölge tümseği ağırlıklı kayıpta güçlü biçimde cezalandırılmalı
+    assert W_ALB_TV * float(tv_b.detach()) > 0.0
+    (tv_b + lap_b + pr_b).backward()
+    assert alb_blob.grad is not None and torch.isfinite(alb_blob.grad).all()
+    # Merkez texel'deki pozitif tümseği aşağı çeken pozitif gradyan oluşmalı
+    assert float(alb_blob.grad[0, S // 2, S // 2, 0]) > 0.0
+
+    # 4) Geçersiz UV maskesi dışındaki bozulma kaybı etkilememeli
+    alb_edge_noise = prior.clone()
+    alb_edge_noise[:, :3, :3, :] = 0.95
+    tv_e, lap_e, pr_e = albedo_regularization_terms(alb_edge_noise, prior, valid)
+    assert float(tv_e) == 0.0 and float(lap_e) == 0.0 and float(pr_e) == 0.0
+
+
+def test_split_stage_iters_and_profile_view_weights():
+    """Aşama A/B adım bölüşümü (200 → 60+140) ve profil görünümlerinin daima 0.5× ağırlık alması."""
+    assert split_stage_iters(200) == (60, 140)
+    assert split_stage_iters(120) == (36, 84)
+    for n in (2, 5, 10, 50, 200, 300):
+        na, nb = split_stage_iters(n)
+        assert na >= 1 and nb >= 1 and na + nb == n
+    assert split_stage_iters(1) == (1, 1)
+
+    H, W = 64, 64
+    img = np.full((H, W, 3), 128, dtype=np.uint8)
+    seg = np.full((H, W), FACE_SKIN, dtype=np.uint8)
+    lmk = np.zeros((10, 2), dtype=np.float32)
+
+    views = [
+        View(slot="front", image=img, lmk=lmk, seg=seg, weight=1.0),
+        View(slot="right45", image=img, lmk=lmk, seg=seg, weight=1.0),
+        # Profil görünümü: landmark yok (yalnız seg) → 0.5×
+        View(slot="right90", image=img, lmk=None, seg=seg, weight=1.0),
+        # Profil görünümü: MediaPipe tesadüfen landmark bulmuş olsa bile slot profil → yine 0.5×
+        View(slot="left90", image=img, lmk=lmk, seg=seg, weight=1.0),
+    ]
+    cams = {
+        "front": _make_cam(0.0, W, H),
+        "right45": _make_cam(45.0, W, H),
+        "right90": _make_cam(90.0, W, H),
+        "left90": _make_cam(-90.0, W, H),
+    }
+    chosen = _select_views(views, cams)
+    w_by_slot = {v.slot: pw for v, _, pw, _ in chosen}
+    assert math.isclose(w_by_slot["front"], 1.0, rel_tol=1e-6)
+    assert math.isclose(w_by_slot["right45"], 1.0, rel_tol=1e-6)
+    assert math.isclose(w_by_slot["right90"], 0.5, rel_tol=1e-6)
+    assert math.isclose(w_by_slot["left90"], 0.5, rel_tol=1e-6)
+
+
+def test_decide_acceptance_photometric_and_landmark_gates():
+    """Adil L_A/L_B kabul kapısı: 'photometric' ve 'landmark' kabul kuralları ile tüm red sınırları."""
+    # 1) Fotometrik kabul: L_B ≤ L_A·0.98 ve landmark artışı ≤ 0.2 px
+    ok, reason = decide_acceptance(0.0400, 0.0392, 4.00, 4.20)
+    assert ok is True and reason == "photometric"
+
+    # 2) Fotometrik iyileşme var ama landmark artışı > 0.2 px → red
+    ok, reason = decide_acceptance(0.0400, 0.0350, 4.00, 4.25)
+    assert ok is False and "landmark" in reason
+
+    # 3) Ayrı 'landmark' kabulü: lmk ≥ 0.3 px iyileşir ve L_B ≤ L_A·1.01 (fotometrik zarar yok)
+    ok, reason = decide_acceptance(0.0400, 0.0404, 4.30, 4.00)
+    assert ok is True and reason == "landmark"
+
+    # 4) Gerçek veri benzeri durum: lmk 0.52 px iyileşir, L_B hafifçe iyi (-%1 < %2) → 'landmark' kabul
+    ok, reason = decide_acceptance(0.0400, 0.0396, 4.28, 3.76)
+    assert ok is True and reason == "landmark"
+
+    # 5) Landmark ≥ 0.3 px iyileşse bile fotometrik kayıp > %1 kötüleşirse → red
+    ok, reason = decide_acceptance(0.0400, 0.0408, 4.30, 3.75)
+    assert ok is False and "fotometrik" in reason
+
+    # 6) Ne %2 fotometrik iyileşme ne 0.3 px landmark iyileşmesi var → red
+    ok, reason = decide_acceptance(0.0400, 0.0396, 4.00, 3.80)
+    assert ok is False and reason != ""
+
+    # 7) Landmark'sız durum: yalnız L_B ≤ L_A·0.98 ile kabul
+    ok_nolmk, reason_nolmk = decide_acceptance(0.0500, 0.0485, None, None)
+    assert ok_nolmk is True and reason_nolmk == "photometric"
+    bad_nolmk, _ = decide_acceptance(0.0500, 0.0495, None, None)
+    assert bad_nolmk is False
+
+    # 8) NaN / sıfır taban kaybı → güvenli red
+    assert decide_acceptance(float("nan"), 0.03, 4.0, 3.5)[0] is False
+    assert decide_acceptance(0.04, float("inf"), 4.0, 3.5)[0] is False
+    assert decide_acceptance(0.0, 0.0, 4.0, 3.5)[0] is False
+    assert decide_acceptance(0.04, 0.03, 4.0, float("nan"))[0] is False
 
 
 # ---------------------------------------------------------------- uçtan uca GPU / nvdiffrast testi
@@ -483,10 +607,14 @@ def test_refine_photometric_recovers_synthetic_bump():
     )
 
     assert info["ok"] is True, f"photometric başarısız: {info}"
+    assert info["reason"] == "photometric"
     assert info["views_used"] == 3
-    assert info["photo_loss_after"] < info["photo_loss_before"] * 0.95
+    assert info["stage_a_iters"] > 0 and info["stage_b_iters"] > 0
+    assert info["L_A"] == info["photo_loss_before"]
+    assert info["L_B"] == info["photo_loss_after"]
+    assert info["L_B"] < info["L_A"] * 0.95
     assert info["lmk_err_before"] is not None and info["lmk_err_after"] is not None
-    assert info["lmk_err_after"] - info["lmk_err_before"] <= 0.4
+    assert info["lmk_err_after"] - info["lmk_err_before"] <= 0.2
     assert info["max_offset_mm"] <= 4.05
 
     # Tümsek bölgesinde 3B şekil hatası > %30 düşmeli
