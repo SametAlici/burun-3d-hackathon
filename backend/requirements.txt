@@ -6,9 +6,9 @@ opencv-python
 mediapipe
 trimesh
 pillow
+pillow-heif
 fastapi
 uvicorn[standard]
 python-multipart
-transformers
 pytest
 httpx

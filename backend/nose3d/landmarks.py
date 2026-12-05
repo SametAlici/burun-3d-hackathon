@@ -19,6 +19,13 @@ import cv2
 import numpy as np
 from PIL import ExifTags, Image, ImageOps
 
+try:  # iPhone HEIC fotoğrafları: PIL eklentisiz tanımaz (pip install pillow-heif)
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except Exception:  # paket yoksa HEIC açılamaz → pipeline anlaşılır 422 mesajı verir
+    pass
+
 from . import config
 
 SLOTS = ["front", "right45", "left45", "right90", "left90", "bottom"]

@@ -63,7 +63,21 @@ class Engine:
     def reconstruct(self, inputs: dict[str, Path], job_dir: Path, mode: str = "full",
                     save_overlays: bool = False) -> dict:
         with self.lock:
-            return self._reconstruct(inputs, Path(job_dir), mode, save_overlays)
+            try:
+                return self._reconstruct(inputs, Path(job_dir), mode, save_overlays)
+            except UserError:
+                raise
+            except Exception:
+                # Sigorta: tam mod beklenmedik bir yerde (fit, alt bölümleme, dışa aktarma…) patlarsa hızlı modla
+                # yeniden üret — asla sıfır çıktı verme
+                import traceback
+
+                traceback.print_exc()
+                if mode == "fast":
+                    raise
+                meta = self._reconstruct(inputs, Path(job_dir), "fast", save_overlays)
+                meta.setdefault("warnings", []).append("Tam kalite başarısız oldu; hızlı modla üretildi.")
+                return meta
 
     def _reconstruct(self, inputs, job_dir, mode, save_overlays):
         t0 = time.time()
@@ -76,8 +90,14 @@ class Engine:
         if missing and not (video_path and missing == [SLOT_TR["front"]]):
             raise UserError([f"Eksik fotoğraf: {', '.join(missing)}."])
 
-        images_hi = {slot: load_image(p, long_side=config.TEX_IMAGE_LONG_SIDE) for slot, p in inputs.items()
-                     if slot in SLOT_TR}
+        images_hi = {}
+        for slot, p in inputs.items():
+            if slot not in SLOT_TR:
+                continue
+            try:
+                images_hi[slot] = load_image(p, long_side=config.TEX_IMAGE_LONG_SIDE)
+            except Exception:
+                raise UserError([f"{SLOT_TR[slot]}: Fotoğraf açılamadı. JPG veya PNG olarak yeniden yükleyin."])
         images = {}
         for slot, im in images_hi.items():
             h, w = im.shape[:2]
@@ -124,6 +144,8 @@ class Engine:
             raise UserError([f"{n}: Yüz bulunamadı. Yüzün net göründüğü, iyi ışıklı bir fotoğraf yükleyin."
                              for n in no_face])
         fit_views = [v for v in views.values() if v.lmk is not None] + video_views
+        if "bottom" in views and views["bottom"].lmk is None:
+            warnings.append("Alttan fotoğrafta yüz bulunamadı; bu fotoğraf kullanılmadı (çeneyi biraz daha az kaldırın).")
 
         t = time.time()
         fit = fit_fast(fit_views, self.flame, self.emb)
@@ -151,13 +173,13 @@ class Engine:
                     pv.image_hi = v.image_hi
                     profile_views.append(pv)
                 timings["segment"] = time.time() - t
-                if True:  # tam modda her zaman (profil yoksa da burun/göz kapağı ince ayarı landmark'larla yapılır)
-                    t = time.time()
-                    ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks)
-                    fit = ref.fit
-                    profile_err = ref.profile_err_px
-                    mode_used = "full"
-                    timings["refine"] = time.time() - t
+                # tam modda her zaman (profil yoksa da burun/göz kapağı ince ayarı landmark'larla yapılır)
+                t = time.time()
+                ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks)
+                fit = ref.fit
+                profile_err = ref.profile_err_px
+                mode_used = "full"
+                timings["refine"] = time.time() - t
             except Exception as e:  # tam mod başarısızsa hızlı mod sonucu teslim edilir
                 import traceback
 
@@ -282,10 +304,16 @@ class Engine:
             from .flame import UVLayout
             from .subdivide import loop_subdivide
 
-            sd = loop_subdivide(fit.verts, faces_np, uv_exp.vt, uv_exp.ft)
-            vmap = export_glb(job_dir / "head.glb", sd.verts, sd.faces, uv=UVLayout(sd.vt, sd.ft), texture=texture)
-            subdiv_file.write_text(json.dumps({"n_base": int(len(fit.verts)),
-                                               "parents": sd.parents.reshape(-1).astype(int).tolist()}))
+            try:
+                sd = loop_subdivide(fit.verts, faces_np, uv_exp.vt, uv_exp.ft)
+                vmap = export_glb(job_dir / "head.glb", sd.verts, sd.faces, uv=UVLayout(sd.vt, sd.ft),
+                                  texture=texture)
+                subdiv_file.write_text(json.dumps({"n_base": int(len(fit.verts)),
+                                                   "parents": sd.parents.reshape(-1).astype(int).tolist()}))
+            except Exception as e:  # alt bölümleme başarısızsa düz FLAME mesh ile dışa aktar
+                print("ALT BÖLÜMLEME HATASI:", repr(e))
+                vmap = export_glb(job_dir / "head.glb", fit.verts, faces_np, uv=uv_exp, texture=texture)
+                subdiv_file.unlink(missing_ok=True)
         else:
             vmap = export_glb(job_dir / "head.glb", fit.verts, faces_np, uv=uv_exp, texture=texture)
             subdiv_file.unlink(missing_ok=True)

@@ -27,9 +27,27 @@ FILES = {"head.glb": "model/gltf-binary", "regions.json": "application/json",
 JOB_RE = re.compile(r"^[0-9a-f]{12}$")
 
 
+def cleanup_old_jobs(max_age_h: float | None = None) -> int:
+    """Gizlilik: yüz dokulu modeller (jobs/<id>) süresiz kalmasın — max_age_h saatten eski işleri sil."""
+    import os
+    import time as _t
+
+    max_age_h = float(os.environ.get("NOSE_JOB_TTL_H", 24)) if max_age_h is None else max_age_h
+    n = 0
+    if config.JOBS_DIR.exists():
+        for d in config.JOBS_DIR.iterdir():
+            if d.is_dir() and JOB_RE.match(d.name) and _t.time() - d.stat().st_mtime > max_age_h * 3600:
+                shutil.rmtree(d, ignore_errors=True)
+                n += 1
+    return n
+
+
 @app.on_event("startup")
 def _startup():
     global ENGINE
+    n = cleanup_old_jobs()
+    if n:
+        print(f"Gizlilik: {n} eski iş silindi")
     ENGINE = Engine()
 
 
