@@ -516,13 +516,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             nm_t = (torch.as_tensor(nm, device=dev)[tri] * bar).sum(1).cpu().numpy()
             nmg = np.zeros((S, S), np.float32)
             nmg[vi_idx[:, 0], vi_idx[:, 1]] = nm_t
-            hi = 0.72 + 0.16 * nmg
-            lo = 0.22 + 0.23 * nmg
+            hi = 0.72 + 0.10 * nmg
+            lo = 0.18 + 0.12 * nmg
             k = np.clip((hi - aog) / (hi - lo), 0, 1)
             k = k * k * (3 - 2 * k)
-            shade = 1.0 - 0.85 * k
-            shade = cv2.GaussianBlur(shade, (0, 0), 2)
-            tex = tex * shade[..., None]
+            k = cv2.GaussianBlur(k.astype(np.float32), (0, 0), 3)
+            # Delik içi düz siyah değil: deri tonundan koyu kırmızımsı kahveye kademeli geçiş (gerçek burun deliği)
+            inner = np.array([0.20, 0.11, 0.09], np.float32)
+            dark = tex * 0.35 * 0.5 + inner[None, None, :] * 0.5
+            a = (0.78 * k)[..., None]
+            tex = tex * (1 - a) + np.minimum(dark, tex) * a
         except Exception as e:  # gölge eklenemezse doku olduğu gibi kalır
             print("BURUN AO HATASI:", repr(e))
     # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine
