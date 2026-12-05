@@ -1,5 +1,9 @@
 # GPU Laptop Ajanı — Görev Listesi
 
+> **Güncel çalışma düzeni:** Kodu Mac tarafı yazıyor; laptop ajanı `docs/CALISTIR.md` kuyruğundaki işleri çalıştırıp
+> sonuçları `docs/runs/` altına yazıyor. Bu liste teknik referans ve "bitti sayılır" ölçütleri için duruyor.
+> Görev 2–5'in kodu yazıldı: `backend/nose3d/` (flame, landmarks, fit_fast, pipeline), `backend/app.py`.
+
 Bu dosyayı GPU laptopta (Windows + WSL2 Ubuntu, RTX 5060 8 GB) çalışan Claude Code ajanı okur ve sırayla uygular.
 Önce `CLAUDE.md`'yi oku: mimari, API sözleşmesi ve kurallar orada.
 

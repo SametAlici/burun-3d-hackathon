@@ -1,0 +1,49 @@
+"""Yollar ve ayarlar. Tüm ayarlar ortam değişkeniyle değiştirilebilir (NOSE_<AD>)."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import torch
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = BACKEND_DIR.parent
+
+FLAME_DIR = Path(os.environ.get("NOSE_FLAME_DIR", BACKEND_DIR / "assets" / "flame"))
+WEIGHTS_DIR = Path(os.environ.get("NOSE_WEIGHTS_DIR", BACKEND_DIR / "assets" / "weights"))
+JOBS_DIR = Path(os.environ.get("NOSE_JOBS_DIR", REPO_DIR / "jobs"))
+OUT_DIR = Path(os.environ.get("NOSE_OUT_DIR", REPO_DIR / "out"))
+REGIONS_FILE = REPO_DIR / "assets" / "regions" / "regions.json"
+
+MEDIAPIPE_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+)
+
+
+def _int(name: str, default: int) -> int:
+    return int(os.environ.get(f"NOSE_{name}", default))
+
+
+def _float(name: str, default: float) -> float:
+    return float(os.environ.get(f"NOSE_{name}", default))
+
+
+# Görüntüler bu uzun kenara küçültülür (landmark ve fitting için)
+IMAGE_LONG_SIDE = _int("IMAGE_LONG_SIDE", 1024)
+
+# Hızlı mod fitting ayarları
+FAST_POSE_ITERS = _int("FAST_POSE_ITERS", 150)
+FAST_FULL_ITERS = _int("FAST_FULL_ITERS", 250)
+FAST_N_SHAPE = _int("FAST_N_SHAPE", 100)
+FAST_N_EXPR = _int("FAST_N_EXPR", 10)
+W_SHAPE = _float("W_SHAPE", 0.05)
+W_EXPR = _float("W_EXPR", 0.2)
+W_JAW = _float("W_JAW", 20.0)
+W_NOSE = _float("W_NOSE", 3.0)
+
+
+def device() -> torch.device:
+    forced = os.environ.get("NOSE_DEVICE")
+    if forced:
+        return torch.device(forced)
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")

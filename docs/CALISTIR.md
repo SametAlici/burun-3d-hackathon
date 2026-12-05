@@ -20,3 +20,66 @@ ls -la backend/assets/flame/ 2>/dev/null || echo "FLAME klasoru yok"
 ls samples/ 2>/dev/null || echo "samples yok"
 ```
 Kayda yaz: tüm çıktılar. Ayrıca `docs/LAPTOP_DURUM.md` "Bağlantı bilgisi" kısmını doldur (GPU, sürücü, PyTorch, CUDA, nvdiffrast ms/kare) ve tabloya "Kurulum tamam" satırı ekle.
+
+---
+
+## İş 2 — Backend testleri (GPU'da) · BEKLIYOR
+
+```bash
+cd ~/nose/backend
+pip install -r requirements.txt
+python -m pytest -q tests
+```
+Beklenen: `6 passed`. İlk çalıştırmada MediaPipe modeli `backend/assets/weights/` altına indirilir (commit edilmez).
+Kayda yaz: pytest çıktısının tamamı.
+
+## İş 3 — FLAME dosyalarını doğrula, şablon GLB · BEKLIYOR
+
+Ön koşul: FLAME dosyaları `backend/assets/flame/` içinde. Yoksa bu işi HATA yap ve "FLAME dosyaları eksik" yaz.
+```bash
+cd ~/nose/backend
+ls -la assets/flame/
+python -m nose3d.flame
+python scripts/export_template.py
+```
+Kayda yaz: üç komutun tüm çıktısı (özellikle boyutlar, maske adları, MediaPipe gömmesi nokta sayısı, UV bilgisi).
+`out/template.glb` yüz içermez; onu **commit etme** ama kullanıcıya https://gltf-viewer.donmccurdy.com/ ile açıp
+bakmasını söyle (kafa düzgün görünüyor mu, burun önde mi).
+
+## İş 4 — Landmark ve kalite kontrolü (ekip fotoğrafları) · BEKLIYOR
+
+Ön koşul: `~/nose/samples/kisiN/` klasörlerinde `front.jpg`, `right45.jpg`, `left45.jpg` (varsa profiller).
+```bash
+cd ~/nose/backend
+for d in ../samples/*/; do echo "== $d"; python -m nose3d.landmarks "$d"; done
+```
+Kayda yaz: her kişinin tablosu (yaw, pitch, yüz%, netlik) ve uyarılar. Overlay'ler `out/landmarks/` altında —
+commit etme; kullanıcıya bakmasını söyle (turuncu noktalar yüze oturuyor mu).
+
+## İş 5 — Uçtan uca hızlı mod (gri kafa) · BEKLIYOR
+
+```bash
+cd ~/nose/backend
+for d in ../samples/*/; do echo "== $d"; python scripts/run_folder.py "$d" --mode fast; done
+```
+Kayda yaz: her kişi için çıktıdaki JSON özeti (timings, errors_px, yaw, warnings). Beklenen: `fit` < 15 sn, errors_px < 8.
+Kullanıcıya `out/run/<kişi>/overlays/` görüntülerine (mavi mesh çizgileri yüze oturuyor mu) ve
+`out/run/<kişi>/head.glb` dosyasına bakmasını söyle. Hiçbirini commit etme.
+
+## İş 6 — API sunucusu (Mac arayüzü buna bağlanacak) · BEKLIYOR
+
+```bash
+cd ~/nose/backend
+nohup uvicorn app:app --host 0.0.0.0 --port 8000 > ../out/server.log 2>&1 &
+sleep 25 && curl -s localhost:8000/health
+d=$(ls -d ../samples/*/ | head -1)
+curl -s -F front=@${d}front.jpg -F right45=@${d}right45.jpg -F left45=@${d}left45.jpg "localhost:8000/reconstruct?mode=fast"
+hostname -I
+ipconfig.exe | grep -a IPv4
+```
+Sunucuyu AÇIK BIRAK. Kayda yaz: /health ve /reconstruct yanıtları, IP adresleri, `out/server.log` son 30 satırı.
+`docs/LAPTOP_DURUM.md` "Bağlantı bilgisi"ne API adresini yaz: `http://<Windows Wi-Fi IPv4>:8000`.
+Kullanıcıya söyle: Mac'in tarayıcısından `http://<o IP>:8000/health` açılıyor mu denesin; açılmıyorsa Windows'ta
+yönetici PowerShell ile şu iki komutu çalıştırması gerekir:
+`New-NetFirewallRule -DisplayName nose-api -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow` ve
+`Set-NetFirewallHyperVVMSetting -Name '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -DefaultInboundAction Allow`.

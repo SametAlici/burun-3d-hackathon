@@ -1,0 +1,101 @@
+"""FastAPI sunucusu. Çalıştırma (backend klasöründen):  uvicorn app:app --host 0.0.0.0 --port 8000
+
+Sözleşme: CLAUDE.md → "API sözleşmesi".
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import uuid
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+
+from nose3d import config
+from nose3d.pipeline import Engine, UserError
+
+app = FastAPI(title="Burun 3D")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+ENGINE: Engine | None = None
+FILES = {"head.glb": "model/gltf-binary", "regions.json": "application/json",
+         "vmap.json": "application/json", "meta.json": "application/json"}
+JOB_RE = re.compile(r"^[0-9a-f]{12}$")
+
+
+@app.on_event("startup")
+def _startup():
+    global ENGINE
+    ENGINE = Engine()
+
+
+@app.get("/health")
+def health():
+    return {"ok": ENGINE is not None, **(ENGINE.info if ENGINE else {})}
+
+
+async def _save(upload: UploadFile | None, path: Path) -> Path | None:
+    if upload is None or not upload.filename:
+        return None
+    suffix = Path(upload.filename).suffix.lower() or ".jpg"
+    dst = path.with_suffix(suffix)
+    with open(dst, "wb") as f:
+        shutil.copyfileobj(upload.file, f)
+    return dst
+
+
+@app.post("/reconstruct")
+async def reconstruct(
+    mode: str = Query("full", pattern="^(full|fast)$"),
+    front: UploadFile = File(...),
+    right45: UploadFile = File(...),
+    left45: UploadFile = File(...),
+    right90: UploadFile | None = File(None),
+    left90: UploadFile | None = File(None),
+    video: UploadFile | None = File(None),
+):
+    if ENGINE is None:
+        raise HTTPException(503, "Sunucu henüz hazır değil")
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = config.JOBS_DIR / job_id
+    in_dir = job_dir / "in"
+    in_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        inputs = {}
+        for slot, up in (("front", front), ("right45", right45), ("left45", left45),
+                         ("right90", right90), ("left90", left90)):
+            p = await _save(up, in_dir / slot)
+            if p is not None:
+                inputs[slot] = p
+        await _save(video, in_dir / "video")  # Görev 9'da kullanılacak
+        meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode)
+    except UserError as e:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        return JSONResponse(status_code=422, content={"error": e.messages[0], "warnings": e.messages})
+    finally:
+        # Gizlilik: giriş fotoğrafları/video iş bitince silinir
+        shutil.rmtree(in_dir, ignore_errors=True)
+    base = f"/files/{job_id}"
+    return {
+        "job_id": job_id,
+        "mode_used": meta["mode_used"],
+        "glb_url": f"{base}/head.glb",
+        "regions_url": f"{base}/regions.json",
+        "vmap_url": f"{base}/vmap.json",
+        "timings": meta["timings"],
+        "warnings": meta["warnings"],
+        "errors_px": meta["errors_px"],
+    }
+
+
+@app.get("/files/{job_id}/{name}")
+def files(job_id: str, name: str):
+    if not JOB_RE.match(job_id) or name not in FILES:
+        raise HTTPException(404)
+    p = config.JOBS_DIR / job_id / name
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type=FILES[name])

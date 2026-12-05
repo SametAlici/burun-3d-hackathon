@@ -1,0 +1,221 @@
+"""Görüntü yükleme, MediaPipe yüz noktaları ve kalite kontrolü.
+
+yaw işareti: + = kişi başını KENDİ sağına çevirmiş (kameraya sol yanağı daha çok görünür; burun görüntüde sola bakar).
+"""
+from __future__ import annotations
+
+import math
+import sys
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageOps
+
+from . import config
+
+SLOTS = ["front", "right45", "left45", "right90", "left90"]
+REQUIRED = ["front", "right45", "left45"]
+SLOT_TR = {"front": "Ön fotoğraf", "right45": "Sağ çapraz", "left45": "Sol çapraz",
+           "right90": "Sağ profil", "left90": "Sol profil"}
+EXPECTED_YAW = {"front": 0.0, "right45": 45.0, "left45": -45.0, "right90": 90.0, "left90": -90.0}
+
+BLUR_MIN = float(__import__("os").environ.get("NOSE_BLUR_MIN", 25.0))
+FACE_FRAC_MIN = 0.30
+
+# MediaPipe burun noktaları (fitting'de ek ağırlık için)
+NOSE_MP_IDX = {1, 2, 4, 5, 6, 19, 20, 44, 45, 48, 49, 51, 59, 60, 64, 75, 79, 94, 97, 98, 99, 102, 115, 122, 125,
+               131, 134, 141, 166, 168, 174, 188, 195, 196, 197, 198, 209, 217, 218, 219, 220, 235, 236, 237, 238,
+               239, 240, 241, 242, 248, 250, 274, 275, 278, 279, 281, 289, 290, 294, 305, 309, 326, 327, 328, 331,
+               344, 351, 354, 358, 360, 363, 370, 399, 412, 419, 420, 437, 438, 439, 440, 455, 456, 457, 458, 459,
+               460, 461, 462}
+
+
+@dataclass
+class View:
+    slot: str
+    image: np.ndarray                 # RGB uint8, uzun kenar IMAGE_LONG_SIDE
+    lmk: np.ndarray | None = None     # (478,2) piksel
+    yaw: float = 0.0
+    pitch: float = 0.0
+    face_frac: float = 0.0
+    sharpness: float = 0.0
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        h, w = self.image.shape[:2]
+        return w, h
+
+
+def load_image(path: str | Path, long_side: int | None = None) -> np.ndarray:
+    """EXIF yönünü uygular (telefon fotoğrafları!), RGB'ye çevirir, küçültür."""
+    long_side = long_side or config.IMAGE_LONG_SIDE
+    img = Image.open(path)
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    w, h = img.size
+    s = long_side / max(w, h)
+    if s < 1.0:
+        img = img.resize((round(w * s), round(h * s)), Image.LANCZOS)
+    return np.asarray(img)
+
+
+_LANDMARKER = None
+
+
+def _model_path() -> Path:
+    p = config.WEIGHTS_DIR / "face_landmarker.task"
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        print(f"MediaPipe modeli indiriliyor → {p}")
+        urllib.request.urlretrieve(config.MEDIAPIPE_MODEL_URL, p)
+    return p
+
+
+def get_landmarker():
+    global _LANDMARKER
+    if _LANDMARKER is None:
+        from mediapipe.tasks import python as mp_python
+        from mediapipe.tasks.python import vision
+
+        opts = vision.FaceLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(_model_path())),
+            running_mode=vision.RunningMode.IMAGE,
+            num_faces=1,
+            min_face_detection_confidence=0.3,
+            min_face_presence_confidence=0.3,
+            output_facial_transformation_matrixes=True,
+        )
+        _LANDMARKER = vision.FaceLandmarker.create_from_options(opts)
+    return _LANDMARKER
+
+
+def detect(image: np.ndarray):
+    """→ (lmk (478,2) piksel, 4x4 dönüşüm matrisi) ya da (None, None)."""
+    import mediapipe as mp
+
+    res = get_landmarker().detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image)))
+    if not res.face_landmarks:
+        return None, None
+    h, w = image.shape[:2]
+    pts = np.array([[p.x * w, p.y * h] for p in res.face_landmarks[0]], np.float32)
+    mat = np.asarray(res.facial_transformation_matrixes[0]) if res.facial_transformation_matrixes else None
+    return pts, mat
+
+
+def estimate_yaw_pitch(lmk: np.ndarray, mat: np.ndarray | None) -> tuple[float, float]:
+    """Büyüklük dönüşüm matrisinden, işaret yüz geometrisinden (ayna/kamera kurallarından bağımsız)."""
+    nose, r_cheek, l_cheek = lmk[1], lmk[234], lmk[454]
+    mid = 0.5 * (r_cheek[0] + l_cheek[0])
+    width = max(abs(l_cheek[0] - r_cheek[0]), 1.0)
+    offset = (nose[0] - mid) / width            # burun görüntüde sola kaydıysa negatif
+    if mat is not None:
+        R = mat[:3, :3] / np.linalg.norm(mat[:3, 0])
+        mag = abs(math.degrees(math.atan2(R[0, 2], R[2, 2])))
+        pitch = math.degrees(math.asin(max(-1.0, min(1.0, -R[1, 2]))))
+    else:
+        mag = min(90.0, abs(offset) * 180.0)
+        pitch = 0.0
+    yaw = mag if offset < 0 else -mag
+    return yaw, pitch
+
+
+def analyze(slot: str, image: np.ndarray) -> View:
+    v = View(slot=slot, image=image)
+    name = SLOT_TR.get(slot, slot)
+    lmk, mat = detect(image)
+    if lmk is None:
+        if slot in REQUIRED:
+            v.warnings.append(f"{name}: Yüz bulunamadı. Yüzün net göründüğü, iyi ışıklı bir fotoğraf yükleyin.")
+        return v
+    v.lmk = lmk
+    v.yaw, v.pitch = estimate_yaw_pitch(lmk, mat)
+    h, w = image.shape[:2]
+    x0, y0 = lmk.min(0)
+    x1, y1 = lmk.max(0)
+    v.face_frac = float((y1 - y0) / h)
+    crop = cv2.cvtColor(image[max(0, int(y0)):int(y1), max(0, int(x0)):int(x1)], cv2.COLOR_RGB2GRAY)
+    if crop.size:
+        crop = cv2.resize(crop, (256, int(256 * crop.shape[0] / max(crop.shape[1], 1)) or 256))
+        v.sharpness = float(cv2.Laplacian(crop, cv2.CV_64F).var())
+    if v.face_frac < FACE_FRAC_MIN:
+        v.warnings.append(f"{name}: Yüz kadrajda küçük kalmış; telefonu biraz yaklaştırın.")
+    if v.sharpness < BLUR_MIN:
+        v.warnings.append(f"{name}: Fotoğraf bulanık görünüyor; telefonu sabit tutup yeniden çekin.")
+    exp = EXPECTED_YAW.get(slot)
+    if exp is not None:
+        tol = 15.0 if slot == "front" else 25.0
+        if abs(v.yaw - exp) > tol and abs(-v.yaw - exp) > tol:
+            v.warnings.append(f"{name}: Baş açısı beklenenden farklı (ölçülen {abs(v.yaw):.0f}°, beklenen ~{abs(exp):.0f}°).")
+    if slot == "front" and abs(v.pitch) > 20:
+        v.warnings.append(f"{name}: Baş öne veya arkaya eğik; kameraya düz bakın.")
+    return v
+
+
+def analyze_set(images: dict[str, np.ndarray]) -> tuple[dict[str, View], list[str]]:
+    """Tüm görünümleri analiz eder; sağ/sol yer değiştirmişse düzeltir. → (views, genel uyarılar)"""
+    views = {s: analyze(s, img) for s, img in images.items()}
+    notes: list[str] = []
+    for a, b in (("right45", "left45"), ("right90", "left90")):
+        va, vb = views.get(a), views.get(b)
+        if va is not None and vb is not None and va.lmk is not None and vb.lmk is not None:
+            if va.yaw < 0 < vb.yaw:
+                views[a], views[b] = vb, va
+                views[a].slot, views[b].slot = a, b
+                for vv in (views[a], views[b]):
+                    vv.warnings = [w for w in vv.warnings if "Baş açısı" not in w]
+                notes.append(f"{SLOT_TR[a]} ve {SLOT_TR[b]} fotoğrafları yer değiştirmiş; otomatik düzeltildi.")
+    for slot, v in views.items():
+        if v.lmk is None or slot == "front":
+            continue
+        if (slot.startswith("right") and v.yaw < 5) or (slot.startswith("left") and v.yaw > -5):
+            v.warnings.append(f"{SLOT_TR[slot]}: Baş beklenen yöne dönük değil; sağ ve sol çapraz aynı yöne bakıyor olabilir.")
+    return views, notes
+
+
+def draw_overlay(view: View, pts: np.ndarray | None = None, color=(0, 255, 0)) -> np.ndarray:
+    img = cv2.cvtColor(view.image, cv2.COLOR_RGB2BGR).copy()
+    if view.lmk is not None:
+        for x, y in view.lmk:
+            cv2.circle(img, (int(x), int(y)), 1, (0, 200, 255), -1)
+    if pts is not None:
+        for x, y in pts:
+            cv2.circle(img, (int(x), int(y)), 2, color, -1)
+    cv2.putText(img, f"{view.slot} yaw={view.yaw:+.0f} pitch={view.pitch:+.0f}", (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    return img
+
+
+def load_folder(folder: Path) -> dict[str, np.ndarray]:
+    out = {}
+    for slot in SLOTS:
+        for ext in (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG", ".heic"):
+            p = folder / f"{slot}{ext}"
+            if p.exists():
+                out[slot] = load_image(p)
+                break
+    return out
+
+
+if __name__ == "__main__":
+    # Kullanım: python -m nose3d.landmarks samples/kisi1
+    folder = Path(sys.argv[1])
+    imgs = load_folder(folder)
+    if not imgs:
+        sys.exit(f"{folder} içinde front.jpg / right45.jpg / left45.jpg bulunamadı")
+    views, notes = analyze_set(imgs)
+    out = config.OUT_DIR / "landmarks" / folder.name
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"{'görünüm':10s} {'yüz':>4s} {'yaw':>6s} {'pitch':>6s} {'yüz%':>5s} {'netlik':>7s}")
+    for s, v in views.items():
+        ok = "var" if v.lmk is not None else "YOK"
+        print(f"{s:10s} {ok:>4s} {v.yaw:+6.1f} {v.pitch:+6.1f} {v.face_frac * 100:5.0f} {v.sharpness:7.1f}")
+        cv2.imwrite(str(out / f"{s}.jpg"), draw_overlay(v))
+    for n in notes:
+        print("NOT:", n)
+    for v in views.values():
+        for w in v.warnings:
+            print("UYARI:", w)
+    print(f"Overlay görüntüleri: {out}")

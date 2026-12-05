@@ -35,7 +35,11 @@ ve `mode=full`. full 10 dakikayı aşarsa veya hata verirse otomatik fast'e dü�
 - `GET /health` → `{"ok": true, "gpu": "<ad>"}`
 - `POST /reconstruct?mode=full|fast` (multipart): `front`, `right45`, `left45` zorunlu;
   `right90`, `left90`, `video` opsiyonel.
-  Yanıt: `{"job_id", "glb_url", "regions_url", "timings": {"<aşama>": sn, "total": sn}, "warnings": ["Türkçe metin"]}`
+  Yanıt: `{"job_id", "mode_used", "glb_url", "regions_url", "vmap_url", "timings": {"<aşama>": sn, "total": sn},
+  "warnings": ["Türkçe metin"], "errors_px": {"<görünüm>": px}}`.
+  Kullanıcı hatası (yüz yok, eksik foto): HTTP 422 `{"error": "Türkçe mesaj", "warnings": [...]}`.
+- `GET /files/{job_id}/vmap.json` → GLB vertex i'nin FLAME vertex indeksi (UV dikişleri yüzünden GLB'de vertex çoğalır;
+  burun araçları FLAME indeksine göre hesaplanıp vmap ile dağıtılır). UV yoksa birim eşleme.
 - `GET /files/{job_id}/head.glb` → doku gömülü GLB (kanonik çerçeve, metre birimi)
 - `GET /files/{job_id}/regions.json` → burun bölge ağırlıkları (format aşağıda)
 - CORS açık (frontend farklı makinede çalışır).

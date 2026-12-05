@@ -1,0 +1,14 @@
+# PyTorch ayrıca kurulur: pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+# nvdiffrast: pip install --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git
+numpy<2
+scipy
+opencv-python
+mediapipe
+trimesh
+pillow
+fastapi
+uvicorn[standard]
+python-multipart
+transformers
+pytest
+httpx
