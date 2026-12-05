@@ -49,6 +49,14 @@ W_JAW = _float("W_JAW", 20.0)
 W_NOSE = _float("W_NOSE", 3.0)
 W_EYE = _float("W_EYE", 4.0)
 
+# Tüm yüz siluet iyileştirmesi (tam modda): 1 = açık
+FACE_SIL = _int("FACE_SIL", 1)
+W_FACE_SIL = _float("W_FACE_SIL", 1.0)
+W_FACE_LAP = _float("W_FACE_LAP", 5e5)
+W_FACE_OFF = _float("W_FACE_OFF", 4e3)
+FACE_MAX_OFFSET_MM = _float("FACE_MAX_OFFSET_MM", 6.0)
+FACE_SIL_TRUNC_PX = _float("FACE_SIL_TRUNC_PX", 15.0)
+
 
 def device() -> torch.device:
     forced = os.environ.get("NOSE_DEVICE")
