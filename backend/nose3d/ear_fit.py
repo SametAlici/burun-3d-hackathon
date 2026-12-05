@@ -1,23 +1,25 @@
-"""Kulak hizalama: FLAME'in genel kulağını fotoğraflardaki gerçek kulak konumuna ve boyutuna oturtur.
+"""Kulak hizalama: FLAME'in genel kulağını fotoğraflardaki gerçek kulak konumuna, boyutuna ve açılma açısına oturtur.
 
 Sorun:
-    FLAME'in standart kulağı kişinin gerçek kulağından birkaç mm kayık veya farklı boyutta olabilir.
-    Doku pişirme (texture baking) aşamasında ±90° ve ±45° fotoğraflardaki gerçek kulak, FLAME kulağının
-    arkasındaki/çevresindeki kafa derisine boyanarak "çift kulak" hayaletine yol açar.
+    FLAME'in standart kulağı kişinin gerçek kulağından birkaç mm kayık, daha küçük/dar veya kafaya
+    daha yapışık (daha küçük dışa açılma açısı) olabilir. Doku pişirme (texture baking) aşamasında
+    ±90° ve ±45° fotoğraflardaki gerçek kulak, FLAME kulağının arkasındaki/çevresindeki kafa derisine
+    boyanarak "çift kulak" hayaletine yol açar; ön fotoğrafta ise kulak silueti içeride kalır.
 
 Yöntem:
     1. Sol ve sağ kulak ayrı ayrı işlenir; hangi görünümde hangi kulağın göründüğü slot adına göre değil,
-       geometrik olarak belirlenir (kulak yüzey normali · kameraya yön > 0.5).
-    2. Her uygun görünümde FLAME kulağı 2B görüntüye izdüşürülür; çevresinde ~2× kulak kutusu boyutunda
-       arama penceresi açılır.
-    3. Pencere içindeki cilt piksellerinden (seg ∈ {BODY_SKIN, FACE_SKIN}) gerçek kulak bölgesi bulunur:
-       - Önce ana yüz cildinden ayrık (saç veya arka planla çevrili) kulak bileşeni aranır.
-       - Kulak yanak cildine bitişikse, kulak arkasından öne doğru dikey kesit profiliyle (saç/arka plan
-         sınırı, daralma/boğum, yanak genişlemesi ve varsa RGB kulak önü kıvrım kenarı) yarımada ayrıştırılır.
-    4. İhtiyatlı doğrulama: alan oranı [0.5, 2.0] dışındaysa veya merkez kayması > 25 mm ise görünüm atlanır.
-    5. Görünüm başına 2B merkez kayması + ölçek (sqrt(A_gerçek / A_flame)) kamera görüntü düzleminde
-       kulak merkezi derinliğinde 3B'ye yükseltilir; cos ağırlıklı ortalanır; |kayma| ≤ 15 mm ve
-       ölçek ∈ [0.85, 1.20] aralığına sıkıştırılır.
+       geometrik olarak belirlenir (profilde kulak yüzey normali · kameraya yön > 0.5).
+    2. Her uygun profil/çapraz görünümde FLAME kulağı 2B görüntüye izdüşürülür; çevresinde ~2× kulak kutusu
+       boyutunda arama penceresi açılır ve gerçek kulak bölgesi (ayrık bileşen, yarımada veya favori arkası)
+       tespit edilir.
+    3. İhtiyatlı doğrulama: alan oranı [0.5, 2.0] dışındaysa veya merkez kayması > 25 mm ise görünüm atlanır.
+    4. Konum + tekbiçimli olmayan boyut (non-uniform scale): profil üst ve alt kenarları güvenilirse
+       yükseklik ölçeği (scale_h), arka kenardan genişlik ölçeği (scale_w) kestirilir; her ikisi
+       [0.85, 1.25] aralığına, |kayma| ≤ 15 mm sınırına sıkıştırılır.
+    5. Dışa açılma (protrusion): ön görünümde (ve uygun ±45° arka-yüzey siluet bilgisinde) kulak
+       yüksekliğinde kafa/saç siluetinin dışına taşan, yüze/kafaya bağlı cilt piksellerinin yanal uzanımı
+       izdüşen FLAME kulağıyla karşılaştırılır; kulak köşeleri kulak kökü ekseni (kafaya en yakın,
+       en küçük |x| kulak köşelerinden geçen dikey eksen) etrafında [0°, 20°] aralığında dışa döndürülür.
     6. Yalnız kulak köşeleri + kulak kökünde 3 komşuluk adımlı yumuşak (smoothstep) geçiş halkası hareket
        ettirilir; başka hiçbir bölge oynamaz. Hata durumunda girdi köşeleri değiştirilmeden döner.
 """
@@ -29,8 +31,21 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
-from .fit_fast import project_points
-from .segment import BG, BODY_SKIN, FACE_SKIN, HAIR
+try:
+    from .fit_fast import project_points
+except ImportError:
+    def project_points(points: np.ndarray, cam: dict) -> np.ndarray:
+        """FLAME çerçevesindeki noktaları (N,3) görüntüye izdüşürür → (N,2) px (torch'suz yedek)."""
+        Xc = np.asarray(points, dtype=np.float64) @ np.asarray(cam["R"], dtype=np.float64).T + np.asarray(
+            cam["t"], dtype=np.float64
+        )
+        z = np.clip(Xc[:, 2], 1e-3, None)
+        return np.stack([cam["f"] * Xc[:, 0] / z + cam["cx"], cam["f"] * Xc[:, 1] / z + cam["cy"]], 1)
+
+try:
+    from .segment import BG, BODY_SKIN, FACE_SKIN, HAIR
+except ImportError:
+    BG, HAIR, BODY_SKIN, FACE_SKIN = 0, 1, 2, 3
 
 # Geometrik görünürlük ve ihtiyatlı filtre eşikleri
 _DIAG: list[str] = []   # görünüm bazında ret nedenleri (meta.json'a yazılır)
@@ -39,8 +54,12 @@ AREA_RATIO_MIN: float = 0.50       # Gerçek kulak alanı / izdüşen FLAME kula
 AREA_RATIO_MAX: float = 2.00       # Alan oranı üst sınırı (belirsiz eşleşmeleri ele)
 MAX_DETECT_SHIFT_MM: float = 25.0  # Görünüm başına kabul edilen azami merkez kayması (mm)
 MAX_APPLY_SHIFT_MM: float = 15.0   # 3B uygulamada öteleme büyüklüğü üst sınırı (mm)
-SCALE_MIN: float = 0.85            # Kulak ölçeği alt sınırı
-SCALE_MAX: float = 1.20            # Kulak ölçeği üst sınırı
+SCALE_MIN: float = 0.85            # Kulak ölçeği alt sınırı (yükseklik ve genişlik için)
+SCALE_MAX: float = 1.25            # Kulak ölçeği üst sınırı (yükseklik ve genişlik için)
+PROTRUSION_MIN_DEG: float = 0.0    # Dışa açılma açısı alt sınırı (derece)
+PROTRUSION_MAX_DEG: float = 20.0   # Dışa açılma açısı üst sınırı (derece)
+PROTRUSION_MIN_APPLY_DEG: float = 0.5   # Yalnız dışa açılma varken anlamlı uygulama eşiği (derece)
+PROTRUSION_MIN_SENS_MM: float = 2.5     # 0°→20° arası yanal yer değiştirme duyarlılığı alt sınırı (mm)
 FALLOFF_HOPS: int = 3              # Kulak kökünde smoothstep geçiş adım sayısı
 MIN_EAR_AREA_PX: float = 16.0      # Geçerli kulak maskesi için asgari piksel alanı
 
@@ -53,6 +72,9 @@ def _empty_ear_info() -> dict[str, Any]:
         "shift_mm": [0.0, 0.0, 0.0],
         "shift_norm_mm": 0.0,
         "scale": 1.0,
+        "scale_h": 1.0,
+        "scale_w": 1.0,
+        "rotation_deg": 0.0,
         "used_views": [],
     }
 
@@ -345,6 +367,93 @@ def _rasterize_flame_ear(
     return flame_mask, (x0, y0, x1, y1), cu_flame, cv_flame, A_flame
 
 
+def _measure_component_scales(
+    comp_win: np.ndarray,
+    flame_mask: np.ndarray | None,
+    seg_win: np.ndarray,
+    win_box: tuple[int, int, int, int],
+    cu_flame: float,
+    cv_flame: float,
+    A_det: float,
+    A_flame: float,
+    d_ant: np.ndarray | None,
+    d_up: np.ndarray | None,
+    s_cut: float | None = None,
+    step: float = 1.0,
+) -> tuple[float, float]:
+    """Ayrık veya yarımada kulak bileşeninden (scale_h, scale_w) ölçer; belirsiz eksende ihtiyatlı yedeğe düşer."""
+    iso = math.sqrt(max(A_det, 1.0) / max(A_flame, 1.0))
+    if flame_mask is None or d_ant is None or d_up is None:
+        return iso, iso
+
+    comp_b = comp_win.astype(bool)
+    ys_c, xs_c = np.nonzero(comp_b)
+    ys_f, xs_f = np.nonzero(flame_mask > 0)
+    if len(xs_c) < MIN_EAR_AREA_PX or len(xs_f) < MIN_EAR_AREA_PX:
+        return iso, iso
+
+    x0, y0, _, _ = win_box
+    win_h, win_w = comp_b.shape
+    da = np.asarray(d_ant, dtype=np.float64)
+    du = np.asarray(d_up, dtype=np.float64)
+    da = da / max(float(np.linalg.norm(da)), 1e-9)
+    du = du / max(float(np.linalg.norm(du)), 1e-9)
+
+    def _proj(xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        gx = xs.astype(np.float64) + x0 - cu_flame
+        gy = ys.astype(np.float64) + y0 - cv_flame
+        return gx * da[0] + gy * da[1], gx * du[0] + gy * du[1]
+
+    fa, fb = _proj(xs_f, ys_f)
+    ca, cb = _proj(xs_c, ys_c)
+    f_w = float(np.percentile(fa, 98) - np.percentile(fa, 2))
+    f_h = float(np.percentile(fb, 98) - np.percentile(fb, 2))
+    c_a_lo, c_a_hi = float(np.percentile(ca, 2)), float(np.percentile(ca, 98))
+    c_b_lo, c_b_hi = float(np.percentile(cb, 2)), float(np.percentile(cb, 98))
+    c_w = c_a_hi - c_a_lo
+    c_h = c_b_hi - c_b_lo
+
+    hair_or_bg = (seg_win == HAIR) | (seg_win == BG)
+    k3 = np.ones((3, 3), dtype=np.uint8)
+    ring = (cv2.dilate(comp_b.astype(np.uint8), k3) > 0) & (~comp_b)
+    ry, rx = np.nonzero(ring)
+    if len(rx) == 0:
+        return iso, iso
+    ra, rb = _proj(rx, ry)
+    r_ok = hair_or_bg[ry, rx]
+    if s_cut is not None:
+        uncut = ra <= (s_cut - max(2.0, step))
+    else:
+        uncut = np.ones(len(rx), dtype=bool)
+
+    # Üst ve alt kenar güvenilirliği: pencere kenarına değmemeli ve saç/arka planla ayrılmış olmalı
+    top_sel = uncut & (rb >= c_b_hi - 0.20 * max(c_h, 1.0))
+    bot_sel = uncut & (rb <= c_b_lo + 0.20 * max(c_h, 1.0))
+    top_ok = (ys_c.min() > 1) and np.any(top_sel) and float(r_ok[top_sel].mean()) >= 0.40
+    bot_ok = (ys_c.max() < win_h - 2) and np.any(bot_sel) and float(r_ok[bot_sel].mean()) >= 0.40
+
+    if top_ok and bot_ok and f_h >= 6.0 and 0.65 <= (c_h / f_h) <= 1.55:
+        scale_h = c_h / f_h
+    else:
+        # Yarımadada üst/alt kenar güvenilir değilse yüksekliği sabit (1.0) bırak; ayrıkta alan yedeği kullan
+        scale_h = 1.0 if s_cut is not None else iso
+
+    # Genişlik: arka kenar saç/arka planla temiz ayrılmışsa ön-arka eksen oranını kullan
+    post_sel = uncut & (ra <= c_a_lo + 0.25 * max(c_w, 1.0))
+    post_ok = (
+        (xs_c.min() > 1)
+        and (xs_c.max() < win_w - 2)
+        and np.any(post_sel)
+        and float(r_ok[post_sel].mean()) >= 0.40
+    )
+    if post_ok and f_w >= 6.0 and 0.65 <= (c_w / f_w) <= 1.55:
+        scale_w = c_w / f_w
+    else:
+        scale_w = 1.0 if s_cut is not None else iso
+
+    return float(scale_h), float(scale_w)
+
+
 def _detect_isolated_ear(
     skin_full: np.ndarray,
     seg_win: np.ndarray,
@@ -356,7 +465,11 @@ def _detect_isolated_ear(
     max_shift_mm: float = MAX_DETECT_SHIFT_MM,
     min_in_win_frac: float = 0.70,
     min_hair_bg_ring: float = 0.45,
-) -> tuple[float, float, float] | None:
+    flame_mask: np.ndarray | None = None,
+    d_ant: np.ndarray | None = None,
+    d_up: np.ndarray | None = None,
+    return_dims: bool = False,
+) -> tuple[float, ...] | None:
     """Ana yüz cildinden kopuk (saç/arka planla çevrili) kulak bileşenini tespit eder."""
     x0, y0, x1, y1 = win_box
     n_cc, labels_full, stats_full, centroids_full = cv2.connectedComponentsWithStats(
@@ -373,7 +486,7 @@ def _detect_isolated_ear(
     hair_or_bg = (seg_win == HAIR) | (seg_win == BG)
     k3 = np.ones((3, 3), dtype=np.uint8)
 
-    best: tuple[float, float, float, float] | None = None
+    best: tuple[float, float, float, float, np.ndarray] | None = None
     small_pieces: list[tuple[int, float, float, float]] = []
 
     for lab in win_labels:
@@ -407,12 +520,17 @@ def _detect_isolated_ear(
 
             score = (shift_mm / max_shift_mm) + 0.5 * abs(math.log(ratio))
             if best is None or score < best[0]:
-                best = (score, u_c, v_c, total_area)
+                best = (score, u_c, v_c, total_area, comp_win > 0)
         elif 0.12 <= ratio < AREA_RATIO_MIN and in_win_frac >= 0.85:
             # İnce bir saç teli kulağı iki küçük parçaya bölmüş olabilir
             small_pieces.append((lab_i, total_area, u_c, v_c))
 
     if best is not None:
+        if return_dims:
+            sh, sw = _measure_component_scales(
+                best[4], flame_mask, seg_win, win_box, cu_flame, cv_flame, best[3], A_flame, d_ant, d_up
+            )
+            return best[1], best[2], best[3], sh, sw
         return best[1], best[2], best[3]
 
     # İki veya daha fazla küçük ayrık parçanın birleşimi kompakt bir kulak oluşturuyorsa kabul et
@@ -431,6 +549,11 @@ def _detect_isolated_ear(
                 if shift_mm <= max_shift_mm:
                     ring = (cv2.dilate(comb_win.astype(np.uint8), k3) > 0) & (~comb_win)
                     if not np.any(ring) or float(hair_or_bg[ring].mean()) >= min_hair_bg_ring:
+                        if return_dims:
+                            sh, sw = _measure_component_scales(
+                                comb_win, flame_mask, seg_win, win_box, cu_flame, cv_flame, A_u, A_flame, d_ant, d_up
+                            )
+                            return u_c, v_c, A_u, sh, sw
                         return u_c, v_c, A_u
     return None
 
@@ -447,7 +570,7 @@ def _detect_peninsula_ear(
     d_ant: np.ndarray,
     d_up: np.ndarray,
     px_per_m: float,
-) -> tuple[float, float, float] | None:
+) -> tuple[float, float, float, float, float] | None:
     """Yanak cildine bitişik kulakları (saç/arka plana uzanan yarımada) kesit profiliyle ayırır."""
     x0, y0, _, _ = win_box
     win_h, win_w = skin_win.shape
@@ -659,7 +782,11 @@ def _detect_peninsula_ear(
     if not np.any(uncut_ring) or float(hair_or_bg[uncut_ring].mean()) < 0.45:
         return None
 
-    return u_c, v_c, A_det
+    sh, sw = _measure_component_scales(
+        comp, flame_mask, seg_win, win_box, cu_flame, cv_flame, A_det, A_flame, d_ant, d_up,
+        s_cut=s_cut, step=step,
+    )
+    return u_c, v_c, A_det, sh, sw
 
 
 def _detect_ear_in_view(
@@ -673,8 +800,8 @@ def _detect_ear_in_view(
     d_ant: np.ndarray,
     d_up: np.ndarray,
     px_per_m: float,
-) -> tuple[float, float, float] | None:
-    """Tek bir görünümde gerçek kulağın (cu_det, cv_det, A_det) değerlerini bulur; belirsizse None."""
+) -> tuple[float, float, float, float, float] | None:
+    """Tek bir görünümde gerçek kulağın (cu_det, cv_det, A_det, scale_h, scale_w) değerlerini bulur; belirsizse None."""
     x0, y0, x1, y1 = win_box
     seg_win = seg[y0:y1, x0:x1]
     img_win = image[y0:y1, x0:x1] if image is not None else None
@@ -685,10 +812,11 @@ def _detect_ear_in_view(
 
     # 1. Yöntem: Tüm cilt maskesinde (FACE_SKIN | BODY_SKIN) ana yüzden ayrık kulak bileşeni
     det = _detect_isolated_ear(
-        skin_all, seg_win, win_box, cu_flame, cv_flame, A_flame, px_per_m
+        skin_all, seg_win, win_box, cu_flame, cv_flame, A_flame, px_per_m,
+        flame_mask=flame_mask, d_ant=d_ant, d_up=d_up, return_dims=True,
     )
     if det is not None:
-        return det
+        return det  # type: ignore[return-value]
 
     # 2. Yöntem: MediaPipe kulağı BODY_SKIN, yanağı FACE_SKIN (veya tersi) etiketlediyse tek sınıfta ayrık bileşen
     for cls in (BODY_SKIN, FACE_SKIN):
@@ -706,9 +834,13 @@ def _detect_ear_in_view(
             max_shift_mm=min(MAX_DETECT_SHIFT_MM, 20.0),
             min_in_win_frac=0.80,
             min_hair_bg_ring=0.40,
+            flame_mask=flame_mask,
+            d_ant=d_ant,
+            d_up=d_up,
+            return_dims=True,
         )
         if det is not None:
-            return det
+            return det  # type: ignore[return-value]
 
     # 3. Yöntem: Kulak yanağa bitişikse arka saç/arka plan içine uzanan yarımadayı ayır
     # Boyun (BODY_SKIN) kulak memesine yapışıkken kulak FACE_SKIN ise önce yalnız FACE_SKIN dene
@@ -733,12 +865,25 @@ def _detect_ear_in_view(
         return det
     # 4. Yöntem (kısa saç, kulak yanakla tek parça): kulağın hemen üstündeki satırlarda yüz teninin arka sınırı
     # (favori / saç çizgisi) belirgindir; o çizginin ARKASINDA kalan ten kulaktır.
-    return _detect_ear_behind_sideburn(skin_all[y0:y1, x0:x1], flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up,
-                                       A_flame, face_win=face_win)
+    return _detect_ear_behind_sideburn(
+        skin_all[y0:y1, x0:x1], flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up,
+        A_flame, face_win=face_win, seg_win=seg_win, return_dims=True,
+    )
 
 
-def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flame, d_ant, d_up, A_flame,
-                                face_win=None):
+def _detect_ear_behind_sideburn(
+    skin_win,
+    flame_mask,
+    win_box,
+    cu_flame,
+    cv_flame,
+    d_ant,
+    d_up,
+    A_flame,
+    face_win=None,
+    seg_win=None,
+    return_dims: bool = False,
+):
     x0, y0, _, _ = win_box
     fy, fx = np.nonzero(flame_mask)
     if len(fx) < 20:
@@ -756,7 +901,8 @@ def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flam
     fa, fb = coords(fx.astype(np.float64), fy.astype(np.float64))
     a_lo, a_hi = np.percentile(fa, [3, 97])
     b_lo, b_hi = np.percentile(fb, [3, 97])
-    h = b_hi - b_lo
+    w_f = float(a_hi - a_lo)
+    h = float(b_hi - b_lo)
     if h < 8:
         _DIAG.append("yan2"); return None
     sy, sx = np.nonzero(skin_win)
@@ -784,17 +930,66 @@ def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flam
     edge_frac = float(np.mean((px_ <= 1) | (px_ >= Ww - 2) | (py_ <= 1) | (py_ >= Hw - 2)))
     if edge_frac > 0.01:
         _DIAG.append(f"yan6 kenar={edge_frac:.2f}"); return None
-    # Yalnız kesin kenarlar: üst kenar (üstü saç) ve arka kenar. Alt kenar belirsiz (çene köşesi/boyun karışır)
-    # → ölçek değişmez, konum bu iki kenara hizalanır.
+
     b_top = float(np.percentile(sb[post], 98))
+    b_bot = float(np.percentile(sb[post], 2))
     a_post = float(np.percentile(sa[post], 2))
-    cb = b_top - b_hi
-    ca = a_post - a_lo
-    if abs(ca) > 0.35 * h or abs(cb) > 0.35 * h:      # kulak yüksekliğinin %35'inden büyük kayma → güvenme
+
+    # Üst/alt/arka kenarların dışındaki şeritlerin saç/arka plan (ten dışı) olup olmadığını denetle
+    yy_g, xx_g = np.mgrid[0:Hw, 0:Ww]
+    ga, gb = coords(xx_g.astype(np.float64), yy_g.astype(np.float64))
+    if seg_win is not None:
+        non_skin = (seg_win == HAIR) | (seg_win == BG)
+    else:
+        non_skin = ~(skin_win.astype(bool))
+
+    col_band = (ga >= a_post) & (ga <= a_line - 0.12 * h)
+    pad_h = max(4.0, 0.18 * h)
+    above_strip = col_band & (gb > b_top + 1.5) & (gb <= b_top + pad_h)
+    below_strip = col_band & (gb < b_bot - 1.5) & (gb >= b_bot - pad_h)
+
+    # Her iki dikey kenar (üst ve alt) temizse yükseklik ölçeği kestir; alt kenar boyuna/çeneye karışıyorsa sabit tut
+    top_clean = np.any(above_strip) and float(non_skin[above_strip].mean()) >= 0.55
+    bot_clean = (
+        (b_bot > b_lo - 0.36 * h)
+        and np.any(below_strip)
+        and float(non_skin[below_strip].mean()) >= 0.55
+    )
+    scale_h = 1.0
+    if top_clean and bot_clean:
+        sh_raw = (b_top - b_bot) / h
+        if 0.70 <= sh_raw <= 1.45:
+            scale_h = float(np.clip(sh_raw, SCALE_MIN, SCALE_MAX))
+            cb = 0.5 * (b_top + b_bot) - 0.5 * (b_hi + b_lo)
+        else:
+            cb = b_top - b_hi
+    else:
+        cb = b_top - b_hi
+
+    # Arka kenar güvenilirse ve ön kök FLAME'e ankrajlıysa genişlik ölçeğini (scale_w) kestir
+    scale_w = 1.0
+    pad_w = max(4.0, 0.18 * max(w_f, 4.0))
+    back_strip = (gb >= b_bot) & (gb <= b_top) & (ga < a_post - 1.5) & (ga >= a_post - pad_w)
+    post_clean = w_f >= 6.0 and np.any(back_strip) and float(non_skin[back_strip].mean()) >= 0.55
+    if post_clean:
+        sw_raw = (a_hi - a_post) / w_f
+        if 0.70 <= sw_raw <= 1.45:
+            scale_w = float(np.clip(sw_raw, SCALE_MIN, SCALE_MAX))
+            # Ölçekleme sonrası arka kenarın tam a_post'a oturması için merkez kayması
+            ca = (a_post - a_lo) + 0.5 * (scale_w - 1.0) * w_f
+        else:
+            ca = a_post - a_lo
+    else:
+        ca = a_post - a_lo
+
+    if abs(ca) > 0.35 * h or abs(cb) > 0.35 * h or abs(a_post - a_lo) > 0.45 * h:
         _DIAG.append(f"yan8 ca={ca / h:.2f}h cb={cb / h:.2f}h"); return None
     cu = cu_flame + ca * da[0] + cb * du[0]
     cv = cv_flame + ca * da[1] + cb * du[1]
-    return float(cu), float(cv), float(A_flame)
+    A_det = float(A_flame) * scale_h * scale_w
+    if return_dims:
+        return float(cu), float(cv), float(A_det), float(scale_h), float(scale_w)
+    return float(cu), float(cv), float(A_det)
 
 
 def _fit_single_ear(
@@ -805,13 +1000,14 @@ def _fit_single_ear(
     views: list[Any],
     cameras: dict[str, dict],
     masks: dict[str, np.ndarray],
-) -> tuple[np.ndarray, float, list[str], bool]:
-    """Tek bir kulak için tüm uygun görünümlerden 3B öteleme (m) ve ölçek kestirir."""
+) -> tuple[np.ndarray, float, float, list[str], bool]:
+    """Tek bir kulak için tüm uygun profil/çapraz görünümlerden 3B öteleme (m) ve (scale_h, scale_w) kestirir."""
     ear_centroid = verts[ear_idx].mean(axis=0)
     n_ear = _ear_outward_normal(verts, vn_raw, ear_idx)
 
     shifts_3d: list[np.ndarray] = []
-    scales: list[float] = []
+    scales_h: list[float] = []
+    scales_w: list[float] = []
     weights: list[float] = []
     used_views: list[str] = []
 
@@ -864,19 +1060,23 @@ def _fit_single_ear(
                 _DIAG.append(f"{slot}:kulak-bulunamadi(A_flame={A_flame:.0f})")
                 continue
 
-            cu_det, cv_det, A_det = det
+            cu_det, cv_det, _A_det, scale_h_i, scale_w_i = det
             du = cu_det - cu_flame
             dv = cv_det - cv_flame
-            scale_i = math.sqrt(A_det / A_flame)
 
             # 2B merkez kaymasını kamera görüntü düzleminde (derinlik = kulak merkezi derinliği) 3B'ye yükselt
             delta_cam = np.array([du * z_c / f, dv * z_c / f, 0.0], dtype=np.float64)
             shift_3d_i = R.T @ delta_cam
-            if not (np.all(np.isfinite(shift_3d_i)) and math.isfinite(scale_i)):
+            if not (
+                np.all(np.isfinite(shift_3d_i))
+                and math.isfinite(scale_h_i)
+                and math.isfinite(scale_w_i)
+            ):
                 continue
 
             shifts_3d.append(shift_3d_i)
-            scales.append(scale_i)
+            scales_h.append(scale_h_i)
+            scales_w.append(scale_w_i)
             weights.append(cos_val)
             used_views.append(str(slot))
         except Exception as e_v:
@@ -884,24 +1084,510 @@ def _fit_single_ear(
             continue
 
     if not weights:
-        return np.zeros(3, dtype=np.float64), 1.0, [], False
+        return np.zeros(3, dtype=np.float64), 1.0, 1.0, [], False
 
     w_arr = np.asarray(weights, dtype=np.float64)
     w_sum = float(w_arr.sum())
     if w_sum <= 1e-12:
-        return np.zeros(3, dtype=np.float64), 1.0, [], False
+        return np.zeros(3, dtype=np.float64), 1.0, 1.0, [], False
 
     shift_3d = (np.stack(shifts_3d, axis=0) * w_arr[:, None]).sum(axis=0) / w_sum
-    scale = float(np.dot(np.asarray(scales, dtype=np.float64), w_arr) / w_sum)
+    scale_h = float(np.dot(np.asarray(scales_h, dtype=np.float64), w_arr) / w_sum)
+    scale_w = float(np.dot(np.asarray(scales_w, dtype=np.float64), w_arr) / w_sum)
 
-    # Sıkıştırma: |shift| ≤ 15 mm, scale ∈ [0.85, 1.20]
+    # Sıkıştırma: |shift| ≤ 15 mm, scale_h ve scale_w ∈ [0.85, 1.25]
     max_shift_m = MAX_APPLY_SHIFT_MM / 1000.0
     shift_norm = float(np.linalg.norm(shift_3d))
     if shift_norm > max_shift_m and shift_norm > 1e-12:
         shift_3d = shift_3d * (max_shift_m / shift_norm)
-    scale = float(np.clip(scale, SCALE_MIN, SCALE_MAX))
+    scale_h = float(np.clip(scale_h, SCALE_MIN, SCALE_MAX))
+    scale_w = float(np.clip(scale_w, SCALE_MIN, SCALE_MAX))
 
-    return shift_3d, scale, used_views, True
+    return shift_3d, scale_h, scale_w, used_views, True
+
+
+def _ear_root_pivot(verts: np.ndarray, ear_idx: np.ndarray) -> np.ndarray:
+    """Kulak kökü ekseni pivotu: kafaya en yakın (en küçük |x|) kulak köşelerinden geçen dikey eksen noktası.
+
+    Not: Dönüş dikey (+y) eksen etrafında yapıldığından (x_root, z_root) menteşe konumunu belirler.
+    Kafaya en yakın alt %20 |x| köşelerinin medyan x'i ve ön-orta (75. yüzdelik) z'si alınır.
+    """
+    ev = np.asarray(verts[ear_idx], dtype=np.float64)
+    abs_x = np.abs(ev[:, 0])
+    n_root = max(3, min(len(ev), int(round(0.20 * len(ev)))))
+    if n_root < len(ev):
+        part = np.argpartition(abs_x, n_root - 1)[:n_root]
+        root_v = ev[part]
+    else:
+        root_v = ev
+    return np.array(
+        [
+            float(np.median(root_v[:, 0])),
+            float(np.mean(ev[:, 1])),
+            float(np.percentile(root_v[:, 2], 75)),
+        ],
+        dtype=np.float64,
+    )
+
+
+def _rotate_ear_points(
+    pts: np.ndarray,
+    pivot: np.ndarray,
+    side_sign: float,
+    angle_deg: float,
+) -> np.ndarray:
+    """Noktaları dikey kulak kökü ekseni (+y) etrafında dışa doğru angle_deg derece döndürür.
+
+    side_sign = +1.0 (sol kulak, x > 0) veya -1.0 (sağ kulak, x < 0).
+    Pozitif açı kulak arkasını (-z) kafadan dışa (±x) açar: R_y(-side_sign * theta).
+    """
+    arr = np.asarray(pts, dtype=np.float64)
+    if abs(angle_deg) < 1e-9:
+        return arr.copy()
+    th = math.radians(angle_deg)
+    c, s = math.cos(th), math.sin(th)
+    dp = arr - pivot[None, :]
+    out = arr.copy()
+    out[:, 0] = pivot[0] + dp[:, 0] * c - side_sign * dp[:, 2] * s
+    out[:, 2] = pivot[2] + side_sign * dp[:, 0] * s + dp[:, 2] * c
+    return out
+
+
+def _ear_local_edges(
+    faces: np.ndarray,
+    ear_idx: np.ndarray,
+    n_verts: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Kulak üçgenlerinin benzersiz köşe indekslerini ve yerel kenar çiftlerini döndürür."""
+    if faces is not None and len(faces) > 0:
+        f = np.asarray(faces, dtype=np.int64)
+        if f.ndim == 2 and f.shape[1] == 3:
+            valid = (f >= 0).all(axis=1) & (f < n_verts).all(axis=1)
+            f = f[valid]
+            in_ear = np.zeros(n_verts, dtype=bool)
+            in_ear[ear_idx] = True
+            ear_faces = f[in_ear[f].all(axis=1)]
+            if len(ear_faces) == 0:
+                ear_faces = f[in_ear[f].sum(axis=1) >= 2]
+            if len(ear_faces) > 0:
+                sub_v_idx, inv = np.unique(ear_faces, return_inverse=True)
+                f_loc = inv.reshape(-1, 3)
+                edges = np.concatenate([f_loc[:, [0, 1]], f_loc[:, [1, 2]], f_loc[:, [2, 0]]], axis=0)
+                edges = np.unique(np.sort(edges, axis=1), axis=0)
+                return sub_v_idx.astype(np.int64), edges.astype(np.int64)
+    return ear_idx.astype(np.int64), np.zeros((0, 2), dtype=np.int64)
+
+
+def _scanline_max_s_out(
+    s_out_v: np.ndarray,
+    s_up_v: np.ndarray,
+    edges_loc: np.ndarray,
+    ys_core: np.ndarray,
+    band_half: float,
+) -> np.ndarray:
+    """Her dikey tarama satırında (ys_core) izdüşen kulak mesh'inin en dış s_out değerini döndürür."""
+    K = len(ys_core)
+    out = np.full(K, np.nan, dtype=np.float64)
+    if len(edges_loc) > 0:
+        y0 = s_up_v[edges_loc[:, 0]]
+        y1 = s_up_v[edges_loc[:, 1]]
+        x0 = s_out_v[edges_loc[:, 0]]
+        x1 = s_out_v[edges_loc[:, 1]]
+        dy = y1 - y0
+        cross = ((y0[:, None] <= ys_core[None, :]) & (y1[:, None] > ys_core[None, :])) | (
+            (y1[:, None] <= ys_core[None, :]) & (y0[:, None] > ys_core[None, :])
+        )
+        safe_dy = np.where(np.abs(dy) > 1e-9, dy, 1.0)
+        t = (ys_core[None, :] - y0[:, None]) / safe_dy[:, None]
+        x_int = x0[:, None] + t * (x1 - x0)[:, None]
+        x_masked = np.where(cross, x_int, -np.inf)
+        col_max = x_masked.max(axis=0)
+        good = np.isfinite(col_max)
+        out[good] = col_max[good]
+        return out
+
+    for k, yk in enumerate(ys_core):
+        sel = np.abs(s_up_v - yk) <= band_half
+        if np.any(sel):
+            out[k] = float(s_out_v[sel].max())
+    return out
+
+
+def _scan_band_skin_outer(
+    ys_band: np.ndarray,
+    uv_root: np.ndarray,
+    d_out: np.ndarray,
+    d_up: np.ndarray,
+    s_grid: np.ndarray,
+    s_head_ext: float,
+    person_main: np.ndarray,
+    skin_main: np.ndarray,
+) -> float:
+    """Belirli bir dikey şeritte kafaya bağlı cildin en dış yanal uzanımını döndürür (yoksa -inf)."""
+    H, W = skin_main.shape
+    M = len(s_grid)
+    inner_end = int(np.searchsorted(s_grid, max(s_head_ext, 0.0) + 2.0, side="right"))
+    inner_end = max(1, min(inner_end, M))
+    U = uv_root[0] + s_grid[None, :] * d_out[0] + ys_band[:, None] * d_up[0]
+    V = uv_root[1] + s_grid[None, :] * d_out[1] + ys_band[:, None] * d_up[1]
+    ui = np.round(U).astype(np.int32)
+    vi = np.round(V).astype(np.int32)
+    in_img = (ui >= 0) & (ui < W) & (vi >= 0) & (vi < H)
+    ui_c = np.clip(ui, 0, W - 1)
+    vi_c = np.clip(vi, 0, H - 1)
+    row_p = np.where(in_img, person_main[vi_c, ui_c], False)
+    row_s = np.where(in_img, skin_main[vi_c, ui_c], False)
+
+    vals: list[float] = []
+    for k in range(len(ys_band)):
+        p_in = np.nonzero(row_p[k, :inner_end])[0]
+        if len(p_in) == 0:
+            continue
+        j_enter = int(p_in[0])
+        j_end = M - 1
+        for j in range(j_enter, M - 1):
+            if (not row_p[k, j]) and (not row_p[k, j + 1]):
+                j_end = j - 1
+                break
+        if j_end < j_enter:
+            continue
+        sk_idx = np.nonzero(row_s[k, j_enter : j_end + 1])[0]
+        if len(sk_idx) > 0:
+            vals.append(float(s_grid[j_enter + int(sk_idx[-1])]))
+    if not vals:
+        return -np.inf
+    return float(np.percentile(vals, 85))
+
+
+def _estimate_protrusion_in_view(
+    verts: np.ndarray,
+    ear_idx: np.ndarray,
+    non_ear_idx: np.ndarray,
+    sub_v_idx: np.ndarray,
+    edges_loc: np.ndarray,
+    p_root: np.ndarray,
+    n_ear: np.ndarray,
+    side_sign: float,
+    view: Any,
+    cam_dict: dict,
+) -> tuple[float, float] | None:
+    """Ön görünüm veya uygun ±45° arka-yüzey görünümünden kulak dışa açılma açısını (deg, ağırlık) kestirir."""
+    slot = str(getattr(view, "slot", "?"))
+    parsed = _parse_camera(cam_dict)
+    if parsed is None:
+        return None
+    R, t, f, _, _ = parsed
+
+    seg, _ = _get_view_seg_and_image(view)
+    if seg is None:
+        return None
+    H, W = seg.shape[:2]
+    if H < 16 or W < 16:
+        return None
+
+    ear_centroid = verts[ear_idx].mean(axis=0)
+    ear_c_cam = ear_centroid @ R.T + t
+    z_c = float(ear_c_cam[2])
+    if z_c <= 0.05:
+        return None
+    px_per_m = f / z_c
+    if not math.isfinite(px_per_m) or px_per_m <= 10.0:
+        return None
+
+    # Kamera ön yarımküreden bakmalı; tam profil (kulak doğrudan kameraya bakıyorsa) elenir
+    view_dir = -R[2, :]
+    vn = float(np.linalg.norm(view_dir))
+    if vn < 1e-8 or float(view_dir[2] / vn) < 0.45:
+        return None
+
+    to_cam = -ear_c_cam / max(float(np.linalg.norm(ear_c_cam)), 1e-12)
+    cos_val = float(np.dot(n_ear @ R.T, to_cam))
+    if cos_val > 0.75:
+        return None
+
+    # 2B yanal dış (d_out) ve yukarı (d_up) birim vektörleri
+    uv_root = project_points(p_root[None, :], cam_dict)[0].astype(np.float64)
+    uv_lat = project_points(
+        (p_root + np.array([side_sign * 0.03, 0.0, 0.0], dtype=np.float64))[None, :], cam_dict
+    )[0].astype(np.float64)
+    d_out_raw = uv_lat - uv_root
+    lat_norm = float(np.linalg.norm(d_out_raw))
+    if lat_norm < 0.45 * 0.03 * px_per_m:
+        return None
+    d_out = d_out_raw / lat_norm
+
+    uv_up = project_points(
+        (p_root + np.array([0.0, 0.03, 0.0], dtype=np.float64))[None, :], cam_dict
+    )[0].astype(np.float64)
+    d_up_raw = uv_up - uv_root
+    d_up_raw = d_up_raw - float(np.dot(d_up_raw, d_out)) * d_out
+    n_up = float(np.linalg.norm(d_up_raw))
+    if n_up < 1e-6:
+        d_up = np.array([-d_out[1], d_out[0]], dtype=np.float64)
+        if d_up[1] > 0.0:
+            d_up = -d_up
+    else:
+        d_up = d_up_raw / n_up
+
+    # FLAME kulağı görüntü sınırları içinde olmalı
+    uv_ear0 = project_points(verts[ear_idx], cam_dict).astype(np.float64)
+    in_b = (uv_ear0[:, 0] >= 0.0) & (uv_ear0[:, 0] < W) & (uv_ear0[:, 1] >= 0.0) & (uv_ear0[:, 1] < H)
+    if float(in_b.mean()) < 0.70:
+        _DIAG.append(f"{slot}:cikinti-sinir-disi")
+        return None
+
+    ear0_up = (uv_ear0 - uv_root[None, :]) @ d_up
+    b_lo, b_hi = float(np.percentile(ear0_up, 3)), float(np.percentile(ear0_up, 97))
+    ear_h = b_hi - b_lo
+    if ear_h < 8.0:
+        _DIAG.append(f"{slot}:cikinti-kucuk-kulak")
+        return None
+
+    n_slices = int(np.clip(round(0.76 * ear_h), 9, 41))
+    ys_core = np.linspace(b_lo + 0.12 * ear_h, b_hi - 0.12 * ear_h, n_slices)
+    band_half = max(2.0, 0.10 * ear_h)
+    sub_verts = verts[sub_v_idx]
+
+    def _flame_profile(theta_deg: float) -> np.ndarray:
+        pts_th = _rotate_ear_points(sub_verts, p_root, side_sign, theta_deg)
+        uv_th = project_points(pts_th, cam_dict).astype(np.float64)
+        rel = uv_th - uv_root[None, :]
+        return _scanline_max_s_out(rel @ d_out, rel @ d_up, edges_loc, ys_core, band_half)
+
+    prof_0 = _flame_profile(0.0)
+    prof_max = _flame_profile(PROTRUSION_MAX_DEG)
+    valid_f = np.isfinite(prof_0) & np.isfinite(prof_max)
+    if int(valid_f.sum()) < 4:
+        _DIAG.append(f"{slot}:cikinti-tarama-yok")
+        return None
+
+    s0_ext = float(np.percentile(prof_0[valid_f], 90))
+    smax_ext = float(np.percentile(prof_max[valid_f], 90))
+    sens_px = smax_ext - s0_ext
+    sens_mm = sens_px / px_per_m * 1000.0
+    if sens_mm < PROTRUSION_MIN_SENS_MM or sens_px < 2.0:
+        _DIAG.append(f"{slot}:cikinti-duyarlilik({sens_mm:.1f}mm)")
+        return None
+
+    # Kulak dışındaki FLAME kafasının kulak yüksekliğindeki yanal sınırı
+    if len(non_ear_idx) > 0:
+        uv_head = project_points(verts[non_ear_idx], cam_dict).astype(np.float64)
+        rel_h = uv_head - uv_root[None, :]
+        h_out = rel_h @ d_out
+        h_up = rel_h @ d_up
+        in_band = (h_up >= b_lo - 0.15 * ear_h) & (h_up <= b_hi + 0.15 * ear_h)
+        s_head_ext = float(np.percentile(h_out[in_band], 98)) if np.any(in_band) else s0_ext
+    else:
+        uv_head = uv_ear0
+        s_head_ext = s0_ext
+
+    # Ana kişi bileşeni (FLAME kafasıyla örtüşen bağlı ön-plan bileşeni)
+    person_mask = (seg != BG).astype(np.uint8)
+    n_cc, lab_p, _, _ = cv2.connectedComponentsWithStats(person_mask, connectivity=8)
+    if n_cc <= 1:
+        _DIAG.append(f"{slot}:cikinti-kisi-yok")
+        return None
+
+    hu = np.round(uv_head[:, 0]).astype(np.int32)
+    hv = np.round(uv_head[:, 1]).astype(np.int32)
+    h_in = (hu >= 0) & (hu < W) & (hv >= 0) & (hv < H)
+    if not np.any(h_in):
+        _DIAG.append(f"{slot}:cikinti-kafa-disarda")
+        return None
+    hit_labs = lab_p[hv[h_in], hu[h_in]]
+    hit_labs = hit_labs[hit_labs > 0]
+    if len(hit_labs) == 0:
+        _DIAG.append(f"{slot}:cikinti-kisi-yok")
+        return None
+    uniq_l, cnt_l = np.unique(hit_labs, return_counts=True)
+    main_lab = int(uniq_l[int(np.argmax(cnt_l))])
+    person_main = lab_p == main_lab
+    skin_main = ((seg == FACE_SKIN) | (seg == BODY_SKIN)) & person_main
+
+    # Kafa içinden dışa doğru yatay tarama ızgarası
+    s_in_start = min(s_head_ext, s0_ext, 0.0) - max(8.0, 0.015 * px_per_m)
+    s_out_limit = max(smax_ext, s_head_ext) + max(14.0, 0.018 * px_per_m)
+    s_grid = np.arange(s_in_start, s_out_limit + 1.0, 1.0, dtype=np.float64)
+    M = len(s_grid)
+    if M < 6:
+        return None
+    inner_end = int(np.searchsorted(s_grid, max(s_head_ext, 0.0) + 2.0, side="right"))
+    inner_end = max(1, min(inner_end, M))
+
+    U = uv_root[0] + s_grid[None, :] * d_out[0] + ys_core[:, None] * d_up[0]
+    V = uv_root[1] + s_grid[None, :] * d_out[1] + ys_core[:, None] * d_up[1]
+    ui = np.round(U).astype(np.int32)
+    vi = np.round(V).astype(np.int32)
+    in_img = (ui >= 0) & (ui < W) & (vi >= 0) & (vi < H)
+    ui_c = np.clip(ui, 0, W - 1)
+    vi_c = np.clip(vi, 0, H - 1)
+
+    row_p = np.where(in_img, person_main[vi_c, ui_c], False)
+    row_s = np.where(in_img, skin_main[vi_c, ui_c], False)
+    row_hair = np.where(in_img, (seg[vi_c, ui_c] == HAIR), False)
+
+    s_real = np.full(n_slices, np.nan, dtype=np.float64)
+    n_clipped = 0
+    n_hair_covered = 0
+
+    for k in range(n_slices):
+        if not valid_f[k]:
+            continue
+        # Kafa tarafında kişi maskesine giriş noktası bulunmalı (kafaya/yüze bağlılık şartı)
+        p_in = np.nonzero(row_p[k, :inner_end])[0]
+        if len(p_in) == 0:
+            continue
+        j_enter = int(p_in[0])
+
+        # Kafa/yüz tarafından kesintisiz (≥2 px arka plan boşluğu olmadan) dışa yürü
+        j_end = M - 1
+        for j in range(j_enter, M - 1):
+            if (not row_p[k, j]) and (not row_p[k, j + 1]):
+                j_end = j - 1
+                break
+        if j_end < j_enter:
+            continue
+
+        sk_rel = np.nonzero(row_s[k, j_enter : j_end + 1])[0]
+        if len(sk_rel) == 0:
+            if bool(row_hair[k, j_enter : j_end + 1].any()):
+                n_hair_covered += 1
+            continue
+        j_last_skin = j_enter + int(sk_rel[-1])
+
+        # Cilt arama sınırına veya görüntü kenarına kadar dayanmışsa belirsiz (tüm görüntü cilt / el / duvar)
+        if j_last_skin >= M - 3 or not bool(in_img[k, min(M - 1, j_last_skin + 2)]):
+            n_clipped += 1
+            continue
+
+        s_val = float(s_grid[j_last_skin])
+        # FLAME kulağının belirgin içinde bitip dışında saç başlıyorsa kulak saçla örtülüdür
+        if s_val < prof_0[k] - 2.0 and bool(row_hair[k, j_last_skin + 1 : min(M, j_last_skin + 6)].any()):
+            n_hair_covered += 1
+            continue
+
+        s_real[k] = s_val
+
+    n_tot = int(valid_f.sum())
+    if n_clipped > 0.25 * n_tot:
+        _DIAG.append(f"{slot}:cikinti-ten-tasmis({n_clipped}/{n_tot})")
+        return None
+    if n_hair_covered > 0.50 * n_tot:
+        _DIAG.append(f"{slot}:cikinti-sac-ortulu({n_hair_covered}/{n_tot})")
+        return None
+
+    valid_both = valid_f & np.isfinite(s_real)
+    if int(valid_both.sum()) < max(4, int(math.ceil(0.40 * n_tot))):
+        _DIAG.append(f"{slot}:cikinti-yetersiz-satir({int(valid_both.sum())}/{n_tot})")
+        return None
+
+    s_real_ext = float(np.percentile(s_real[valid_both], 90))
+    s0_match = float(np.percentile(prof_0[valid_both], 90))
+    smax_match = float(np.percentile(prof_max[valid_both], 90))
+
+    # Dikey belirsizlik koruması: kulağın HEM üstünde HEM altında aynı genişlikte cilt varsa kulak çıkıntısı değildir
+    ys_above = np.linspace(b_hi + 0.20 * ear_h, b_hi + 0.70 * ear_h, 7)
+    ys_below = np.linspace(b_lo - 0.70 * ear_h, b_lo - 0.20 * ear_h, 7)
+    s_above = _scan_band_skin_outer(ys_above, uv_root, d_out, d_up, s_grid, s_head_ext, person_main, skin_main)
+    s_below = _scan_band_skin_outer(ys_below, uv_root, d_out, d_up, s_grid, s_head_ext, person_main, skin_main)
+    if s_above >= s_real_ext - 1.5 and s_below >= s_real_ext - 1.5:
+        _DIAG.append(f"{slot}:cikinti-belirsiz-dikey")
+        return None
+
+    # Kafa/yanak arkasında gizli kulak koruması (±45° uzak kulak kafa siluetinin dışına çıkmıyorsa kullanma)
+    if s_real_ext <= s_head_ext + 1.5 and s0_match <= s_head_ext + 1.5:
+        _DIAG.append(f"{slot}:cikinti-kafa-arkasinda")
+        return None
+
+    # Aşırı geniş / aşırı içeride taşma koruması
+    max_excess_px = max(10.0, 0.012 * px_per_m)
+    if s_real_ext > smax_match + max_excess_px:
+        _DIAG.append(f"{slot}:cikinti-asiri-genis")
+        return None
+    if s_real_ext < s0_match - max_excess_px:
+        _DIAG.append(f"{slot}:cikinti-icerde")
+        return None
+
+    # 1B ikiye bölme ile s_flame(theta) == s_real_ext sağlayan açıyı [0°, 20°] içinde çöz
+    if s_real_ext <= s0_match:
+        theta_i = PROTRUSION_MIN_DEG
+    elif s_real_ext >= smax_match:
+        theta_i = PROTRUSION_MAX_DEG
+    else:
+        lo, hi = PROTRUSION_MIN_DEG, PROTRUSION_MAX_DEG
+        for _ in range(10):
+            mid = 0.5 * (lo + hi)
+            p_mid = _flame_profile(mid)
+            ok_m = valid_both & np.isfinite(p_mid)
+            if not np.any(ok_m):
+                break
+            s_mid = float(np.percentile(p_mid[ok_m], 90))
+            if s_mid < s_real_ext:
+                lo = mid
+            else:
+                hi = mid
+        theta_i = 0.5 * (lo + hi)
+
+    theta_i = float(np.clip(theta_i, PROTRUSION_MIN_DEG, PROTRUSION_MAX_DEG))
+    return theta_i, float(sens_mm)
+
+
+def _fit_ear_protrusion(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    vn_raw: np.ndarray,
+    ear_idx: np.ndarray,
+    other_ear_idx: np.ndarray,
+    side_sign: float,
+    views: list[Any],
+    cameras: dict[str, dict],
+) -> tuple[float, list[str], bool]:
+    """Ön ve uygun ±45° görünümlerden kulağın dışa açılma açısını (0–20°) kestirir."""
+    n_verts = len(verts)
+    p_root = _ear_root_pivot(verts, ear_idx)
+    n_ear = _ear_outward_normal(verts, vn_raw, ear_idx)
+    sub_v_idx, edges_loc = _ear_local_edges(faces, ear_idx, n_verts)
+
+    non_ear_mask = np.ones(n_verts, dtype=bool)
+    non_ear_mask[ear_idx] = False
+    if len(other_ear_idx) > 0:
+        non_ear_mask[other_ear_idx] = False
+    non_ear_idx = np.nonzero(non_ear_mask)[0]
+
+    angles: list[float] = []
+    weights: list[float] = []
+    used: list[str] = []
+
+    for view in views:
+        slot = getattr(view, "slot", None)
+        if not slot or slot not in cameras:
+            continue
+        try:
+            res = _estimate_protrusion_in_view(
+                verts, ear_idx, non_ear_idx, sub_v_idx, edges_loc, p_root, n_ear, side_sign, view, cameras[slot]
+            )
+            if res is None:
+                continue
+            ang_i, w_i = res
+            if math.isfinite(ang_i) and math.isfinite(w_i) and w_i > 0.0:
+                angles.append(ang_i)
+                weights.append(w_i)
+                used.append(str(slot))
+        except Exception as e_p:
+            _DIAG.append(f"{slot}:cikinti-hata {e_p!r}"[:120])
+            continue
+
+    if not weights:
+        return 0.0, [], False
+
+    w_arr = np.asarray(weights, dtype=np.float64)
+    w_sum = float(w_arr.sum())
+    if w_sum <= 1e-12:
+        return 0.0, [], False
+
+    rot_deg = float(np.dot(np.asarray(angles, dtype=np.float64), w_arr) / w_sum)
+    rot_deg = float(np.clip(rot_deg, PROTRUSION_MIN_DEG, PROTRUSION_MAX_DEG))
+    return rot_deg, used, True
 
 
 def fit_ears(
@@ -912,7 +1598,7 @@ def fit_ears(
     masks: dict[str, np.ndarray],
     log: Callable[..., Any] | None = print,
 ) -> tuple[np.ndarray, dict[str, dict[str, Any]]]:
-    """FLAME sol/sağ kulaklarını görünümlerdeki gerçek kulaklara öteleme + ölçekle hizalar.
+    """FLAME sol/sağ kulaklarını gerçek kulaklara öteleme + tekbiçimli olmayan ölçek + dışa açılma açısıyla hizalar.
 
     Yalnız kulak köşeleri ve kulak kökünde 3 komşuluk adımlı yumuşak (smoothstep) geçiş halkası hareket
     eder. Hiçbir koşulda istisna fırlatmaz; başarısızlıkta girdi köşelerini ve ok=False döndürür.
@@ -927,7 +1613,7 @@ def fit_ears(
 
     Returns:
         (yeni_verts, info): info = {"left": {...}, "right": {...}}; her biri shift_mm,
-        shift_norm_mm, scale, used_views, ok alanlarını içerir.
+        shift_norm_mm, scale, scale_h, scale_w, rotation_deg, used_views, ok, reasons alanlarını içerir.
     """
     info: dict[str, dict[str, Any]] = {"left": _empty_ear_info(), "right": _empty_ear_info()}
     try:
@@ -946,6 +1632,7 @@ def fit_ears(
         faces_arr = np.asarray(faces, dtype=np.int64) if faces is not None else np.zeros((0, 3), dtype=np.int64)
         vn_raw = _vertex_normals_raw(verts_f64, faces_arr)
         nb = _neighbors(n_verts, faces_arr)
+        view_list = list(views)
 
         delta_total = np.zeros_like(verts_f64)
         any_ok = False
@@ -964,36 +1651,99 @@ def fit_ears(
                 if len(ear_idx) < 3:
                     continue
 
-                shift_m, scale, used_views, ok = _fit_single_ear(
-                    verts_f64, faces_arr, vn_raw, ear_idx, list(views), cameras, masks
-                )
-                if not ok:
-                    info[side] = dict(_empty_ear_info(), reasons=list(_DIAG))
-                    continue
+                other_key = "right_ear" if mask_key == "left_ear" else "left_ear"
+                other_idx = _clean_index_array(masks.get(other_key), n_verts)
 
                 # Kulak köşeleri (w=1) + 3 komşuluk adımlı smoothstep geçiş halkası (4. adımda 0)
                 hops = _hops_from(n_verts, nb, ear_idx, FALLOFF_HOPS + 1)
                 t_ramp = np.clip(1.0 - hops.astype(np.float64) / float(FALLOFF_HOPS + 1), 0.0, 1.0)
                 w = t_ramp * t_ramp * (3.0 - 2.0 * t_ramp)
 
-                other_key = "right_ear" if mask_key == "left_ear" else "left_ear"
-                other_idx = _clean_index_array(masks.get(other_key), n_verts)
                 ear_set = set(ear_idx.tolist())
                 prot_side = (base_protect | set(other_idx.tolist())) - ear_set
                 if prot_side:
                     w[np.array(sorted(prot_side), dtype=np.int64)] = 0.0
 
+                # 1. Aşama: Ön ve uygun ±45° görünümlerden ilk dışa açılma açısı (0–20°) kestirimi.
+                # Önce dışa açılmayı uygulamak, ±45° görünümlerde kulak çıkıntısının yanlışlıkla öteleme/genişlik
+                # ölçeği olarak soğurulmasını önler.
+                side_sign = 1.0 if float(verts_f64[ear_idx, 0].mean()) >= 0.0 else -1.0
+                diag_p0_start = len(_DIAG)
+                rot_deg, prot_views, prot_ok = _fit_ear_protrusion(
+                    verts_f64, faces_arr, vn_raw, ear_idx, other_idx, side_sign, view_list, cameras
+                )
+                diag_p0_end = len(_DIAG)
+
+                if prot_ok and rot_deg >= PROTRUSION_MIN_APPLY_DEG:
+                    p_root_0 = _ear_root_pivot(verts_f64, ear_idx)
+                    p_rot_0 = _rotate_ear_points(verts_f64, p_root_0, side_sign, rot_deg)
+                    verts_rot0 = verts_f64 + (p_rot_0 - verts_f64) * w[:, None]
+                else:
+                    verts_rot0 = verts_f64
+
+                # 2. Aşama: Profil/çapraz görünümlerden konum (shift) + tekbiçimli olmayan boyut (scale_h, scale_w)
+                shift_m, scale_h, scale_w, prof_views, prof_ok = _fit_single_ear(
+                    verts_rot0, faces_arr, vn_raw, ear_idx, view_list, cameras, masks
+                )
+
+                scale_x = math.sqrt(scale_h * scale_w)
+                scale_vec = np.array([scale_x, scale_h, scale_w], dtype=np.float64)
                 centroid = verts_f64[ear_idx].mean(axis=0)
-                disp = (scale - 1.0) * (verts_f64 - centroid[None, :]) + shift_m[None, :]
+                if prof_ok:
+                    p_scaled = (
+                        centroid[None, :]
+                        + (verts_f64 - centroid[None, :]) * scale_vec[None, :]
+                        + shift_m[None, :]
+                    )
+                    # 3. Aşama: Profil belirgin öteleme/ölçek ürettiyse dışa açılmayı ölçekli kulakta yeniden çöz
+                    # (scale_x ile açılma açısının çift sayılmasını engeller)
+                    need_refit = (
+                        float(np.linalg.norm(shift_m)) > 0.0005
+                        or abs(scale_h - 1.0) > 0.01
+                        or abs(scale_w - 1.0) > 0.01
+                    )
+                    if need_refit:
+                        del _DIAG[diag_p0_start:diag_p0_end]
+                        verts_after_ss = verts_f64 + (p_scaled - verts_f64) * w[:, None]
+                        side_sign = 1.0 if float(verts_after_ss[ear_idx, 0].mean()) >= 0.0 else -1.0
+                        rot_deg, prot_views, prot_ok = _fit_ear_protrusion(
+                            verts_after_ss, faces_arr, vn_raw, ear_idx, other_idx, side_sign, view_list, cameras
+                        )
+                else:
+                    p_scaled = verts_f64
+
+                apply_rot = prot_ok and rot_deg >= PROTRUSION_MIN_APPLY_DEG
+                if not prof_ok and not apply_rot:
+                    info[side] = dict(_empty_ear_info(), reasons=list(_DIAG))
+                    continue
+
+                if apply_rot:
+                    p_root_rot = _ear_root_pivot(p_scaled, ear_idx)
+                    p_final = _rotate_ear_points(p_scaled, p_root_rot, side_sign, rot_deg)
+                else:
+                    rot_deg = 0.0
+                    p_final = p_scaled
+
+                disp = p_final - verts_f64
                 delta_total += disp * w[:, None]
+
+                used_views = list(prof_views)
+                if apply_rot:
+                    for s_v in prot_views:
+                        if s_v not in used_views:
+                            used_views.append(s_v)
 
                 shift_mm_vec = (shift_m * 1000.0).tolist()
                 shift_norm_mm = float(np.linalg.norm(shift_m) * 1000.0)
+                scale_iso = math.sqrt(scale_h * scale_w)
                 info[side] = {
                     "ok": True,
                     "shift_mm": [round(float(x), 2) for x in shift_mm_vec],
                     "shift_norm_mm": round(shift_norm_mm, 2),
-                    "scale": round(float(scale), 4),
+                    "scale": round(float(scale_iso), 4),
+                    "scale_h": round(float(scale_h), 4),
+                    "scale_w": round(float(scale_w), 4),
+                    "rotation_deg": round(float(rot_deg), 2),
                     "used_views": used_views,
                     "reasons": list(_DIAG),
                 }
@@ -1010,7 +1760,8 @@ def fit_ears(
                 return "ok=False"
             return (
                 f"ok=True kayma={d['shift_norm_mm']:.1f}mm {d['shift_mm']} "
-                f"ölçek={d['scale']:.2f} ({d['used_views']})"
+                f"ölçek={d['scale']:.2f}(h={d['scale_h']:.2f},w={d['scale_w']:.2f}) "
+                f"açı={d['rotation_deg']:.1f}° ({d['used_views']})"
             )
 
         _safe_log(log, f"ear_fit: sol {_fmt(info['left'])}, sağ {_fmt(info['right'])}")

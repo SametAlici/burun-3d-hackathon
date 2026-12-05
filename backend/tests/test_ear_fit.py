@@ -13,14 +13,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nose3d.ear_fit import (  # noqa: E402
     MAX_APPLY_SHIFT_MM,
+    PROTRUSION_MAX_DEG,
     SCALE_MAX,
+    SCALE_MIN,
+    _ear_root_pivot,
     _hops_from,
     _neighbors,
+    _rotate_ear_points,
     fit_ears,
 )
-from nose3d.fit_fast import C_FLIP, project_points  # noqa: E402
-from nose3d.landmarks import View  # noqa: E402
-from nose3d.segment import BG, BODY_SKIN, FACE_SKIN, HAIR  # noqa: E402
+try:
+    from nose3d.fit_fast import C_FLIP, project_points  # noqa: E402
+except ImportError:
+    C_FLIP = np.diag([1.0, -1.0, -1.0])
+    from nose3d.ear_fit import project_points  # noqa: E402
+try:
+    from nose3d.landmarks import View  # noqa: E402
+except ImportError:
+    from dataclasses import dataclass
+
+    @dataclass
+    class View:  # type: ignore[no-redef]
+        slot: str
+        image: np.ndarray
+        seg: np.ndarray | None = None
+try:
+    from nose3d.segment import BG, BODY_SKIN, FACE_SKIN, HAIR  # noqa: E402
+except ImportError:
+    BG, HAIR, BODY_SKIN, FACE_SKIN = 0, 1, 2, 3
 
 
 def _icosphere(level: int = 4, r: float = 0.09) -> tuple[np.ndarray, np.ndarray]:
@@ -324,3 +344,294 @@ def test_sideburn_detection_on_connected_ear():
     assert det is not None
     cu, cv, _ = det
     assert abs((cv - fy.mean()) - 10) < 4      # aşağı kayma ≈ 10 px
+
+
+def _make_head_with_pinna_ears(r_head: float = 0.09, r_ear: float = 0.024):
+    """Ön kökten kafaya bağlı, arkaya doğru hafif dışa açılan gerçekçi sentetik kulaklı kafa üretir."""
+    v, f = _icosphere(level=4, r=r_head)
+    v = v.copy().astype(np.float64)
+    z_center = -0.012
+    d_yz = np.hypot(v[:, 1], v[:, 2] - z_center)
+    left_ear = np.nonzero((v[:, 0] > 0.0) & (d_yz <= r_ear))[0]
+    right_ear = np.nonzero((v[:, 0] < 0.0) & (d_yz <= r_ear))[0]
+
+    # Kulak kepçesi: ön kenarda (büyük z) kafaya yapışık, arkaya (-z) doğru dışa (±x) açılır
+    for side_sign, idx in ((1.0, left_ear), (-1.0, right_ear)):
+        z_front = float(v[idx, 2].max())
+        z_back = float(v[idx, 2].min())
+        back_frac = np.clip((z_front - v[idx, 2]) / max(z_front - z_back, 1e-6), 0.0, 1.0)
+        y_taper = np.clip(1.0 - 0.35 * (v[idx, 1] / max(r_ear, 1e-6)) ** 2, 0.5, 1.0)
+        # Ön kökte 0 mm, arka dış kenarda ~10 mm yanal çıkıntı (FLAME temel kulağı benzeri)
+        out_m = 0.010 * back_frac * y_taper
+        v[idx, 0] += side_sign * out_m
+
+    nose = np.nonzero((v[:, 2] > 0.082) & (np.hypot(v[:, 0], v[:, 1]) <= 0.015))[0]
+    masks = {
+        "left_ear": left_ear,
+        "right_ear": right_ear,
+        "nose": nose,
+        "scalp": np.nonzero(v[:, 1] > 0.03)[0],
+    }
+    return v.astype(np.float32), f, masks
+
+
+def _render_front_head_with_rotated_ears(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    masks: dict[str, np.ndarray],
+    cam: dict,
+    w: int,
+    h: int,
+    left_rot_deg: float = 0.0,
+    right_rot_deg: float = 0.0,
+    head_cls: int = FACE_SKIN,
+    hair_top: bool = True,
+    ear_cls: int = FACE_SKIN,
+    draw_left: bool = True,
+    draw_right: bool = True,
+    r_head: float = 0.09,
+) -> np.ndarray:
+    """Ön görünüm segmentasyonu üretir: kafa + istenen açıyla dışa döndürülmüş kulaklar."""
+    seg = np.full((h, w), BG, dtype=np.uint8)
+    tz = float(cam["t"][2])
+    rad_px = int(round(float(cam["f"]) * r_head / math.sqrt(tz * tz - r_head * r_head)))
+    cx_i = int(round(float(cam["cx"])))
+    cy_i = int(round(float(cam["cy"])))
+    cv2.circle(seg, (cx_i, cy_i), rad_px, int(head_cls), -1)
+    if hair_top:
+        # Kafa üstünde saç (kulak üstü gerçekçi saç sınırı)
+        ys = np.arange(h)[:, None]
+        seg[(seg == head_cls) & (ys < cy_i - int(0.45 * rad_px))] = HAIR
+
+    v_base = verts.astype(np.float64)
+    for side_sign, key, rot_deg, draw in (
+        (1.0, "left_ear", left_rot_deg, draw_left),
+        (-1.0, "right_ear", right_rot_deg, draw_right),
+    ):
+        if not draw:
+            continue
+        ear_idx = masks[key]
+        v_rot = v_base.copy()
+        # Bağımsız referans dönüşü: en küçük |x| (kafaya en yakın) kulak kökü etrafında R_y
+        p_root = _ear_root_pivot(v_base, ear_idx)
+        v_rot[ear_idx] = _rotate_ear_points(v_base[ear_idx], p_root, side_sign, rot_deg)
+        in_ear = np.zeros(len(verts), dtype=bool)
+        in_ear[ear_idx] = True
+        ear_faces = faces[in_ear[faces].all(axis=1)]
+        uv = project_points(v_rot, cam)
+        polys = [np.round(uv[tri]).astype(np.int32) for tri in ear_faces]
+        cv2.fillPoly(seg, polys, int(ear_cls))
+
+    return seg
+
+
+def test_front_protrusion_recovers_12deg_rotation():
+    """Ön görünümde 12° dışa döndürülmüş sentetik kulak 3° hata içinde geri kazanılmalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_pinna_ears()
+    c_front = _cam(0.0, w, h)
+
+    seg = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, left_rot_deg=12.0, right_rot_deg=12.0, head_cls=FACE_SKIN, ear_cls=FACE_SKIN
+    )
+    view = View(slot="front", image=np.zeros((h, w, 3), dtype=np.uint8), seg=seg)
+    v_out, info = fit_ears(v, f, [view], {"front": c_front}, masks, log=None)
+
+    for side, key in (("left", "left_ear"), ("right", "right_ear")):
+        assert info[side]["ok"] is True, info[side]
+        assert abs(info[side]["rotation_deg"] - 12.0) <= 3.0, info[side]
+        assert "front" in info[side]["used_views"], info[side]
+        # Yumuşak 3-hop geçiş kontrolü: 4+ adım ötedeki köşeler (ve burun) hiç oynamamalı
+        hops = _hops_from(len(v), _neighbors(len(v), f), masks[key], 4)
+        other = masks["right_ear"] if key == "left_ear" else masks["left_ear"]
+        hops_o = _hops_from(len(v), _neighbors(len(v), f), other, 4)
+        disp = np.linalg.norm((v_out - v).astype(np.float64), axis=1)
+        far = (hops >= 4) & (hops_o >= 4)
+        assert np.allclose(disp[far], 0.0, atol=1e-7)
+        # Kulak dışa (+x sol / -x sağ) açılmış olmalı
+        sign = 1.0 if side == "left" else -1.0
+        assert float(sign * (v_out[masks[key], 0].mean() - v[masks[key], 0].mean())) > 0.0015
+
+
+def test_front_protrusion_ambiguous_cases_unchanged():
+    """Ön görünümde belirsiz durumlar (saç örtülü, tüm cilt, kopuk leke, dikey duvar) değişiklik yapmamalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_pinna_ears()
+    c_front = _cam(0.0, w, h)
+    blank = np.zeros((h, w, 3), dtype=np.uint8)
+
+    # 1) Kulaklar tamamen saçla örtülü (kulak yüksekliğinde yanlarda HAIR var, cilt yok)
+    seg_hair = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, head_cls=HAIR, hair_top=False, draw_left=False, draw_right=False
+    )
+    v1, info1 = fit_ears(v, f, [View(slot="front", image=blank, seg=seg_hair)], {"front": c_front}, masks, log=None)
+    assert info1["left"]["ok"] is False and info1["right"]["ok"] is False
+    assert info1["left"]["rotation_deg"] == 0.0
+    assert np.array_equal(v1, v)
+    assert len(info1["left"]["reasons"]) > 0
+
+    # 2) Tüm görüntü FACE_SKIN (arka plan ayrımı yok)
+    seg_all = np.full((h, w), FACE_SKIN, dtype=np.uint8)
+    v2, info2 = fit_ears(v, f, [View(slot="front", image=blank, seg=seg_all)], {"front": c_front}, masks, log=None)
+    assert info2["left"]["ok"] is False and info2["right"]["ok"] is False
+    assert np.array_equal(v2, v)
+
+    # 3) Arka planda kafadan kopuk yüzen cilt lekesi (kulak yok)
+    seg_float = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, head_cls=HAIR, hair_top=False, draw_left=False, draw_right=False
+    )
+    cx_i, cy_i = int(c_front["cx"]), int(c_front["cy"])
+    seg_float[cy_i - 30 : cy_i + 30, cx_i + 175 : cx_i + 195] = FACE_SKIN
+    v3, info3 = fit_ears(v, f, [View(slot="front", image=blank, seg=seg_float)], {"front": c_front}, masks, log=None)
+    assert info3["left"]["ok"] is False
+    assert np.array_equal(v3, v)
+
+    # 4) Kafa yanında kulak üstünden altına uzanan tekdüze dikey cilt duvarı (kulak çıkıntısı değil)
+    seg_wall = np.full((h, w), BG, dtype=np.uint8)
+    seg_wall[cy_i - 160 : cy_i + 160, cx_i - 175 : cx_i + 175] = FACE_SKIN
+    v4, info4 = fit_ears(v, f, [View(slot="front", image=blank, seg=seg_wall)], {"front": c_front}, masks, log=None)
+    assert info4["left"]["ok"] is False and info4["right"]["ok"] is False
+    assert np.array_equal(v4, v)
+
+
+def test_front_protrusion_clamps_to_20deg():
+    """20° üstündeki (ör. 24°) dışa açılma PROTRUSION_MAX_DEG (20°) sınırına sıkıştırılmalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_pinna_ears()
+    c_front = _cam(0.0, w, h)
+
+    seg = _render_front_head_with_rotated_ears(
+        v, f, masks, c_front, w, h, left_rot_deg=24.0, right_rot_deg=0.0, head_cls=FACE_SKIN, ear_cls=FACE_SKIN
+    )
+    view = View(slot="front", image=np.zeros((h, w, 3), dtype=np.uint8), seg=seg)
+    _, info = fit_ears(v, f, [view], {"front": c_front}, masks, log=None)
+
+    assert info["left"]["ok"] is True
+    assert info["left"]["rotation_deg"] <= PROTRUSION_MAX_DEG + 1e-6
+    assert info["left"]["rotation_deg"] >= PROTRUSION_MAX_DEG - 1.5
+
+
+def test_non_uniform_scale_profile_height_and_width():
+    """Profil görünümünde farklı yükseklik (1.20×) ve genişlik (0.90×) ölçekleri ayrı geri kazanılmalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_ears()
+    left_ear = masks["left_ear"]
+    c_prof = _cam(90.0, w, h)
+
+    # Kafa (HAIR) + (y: 1.20×, z: 0.90×) tekbiçimli olmayan ölçekli sol kulak (FACE_SKIN)
+    seg = np.full((h, w), BG, dtype=np.uint8)
+    tz = float(c_prof["t"][2])
+    r_head = 0.09
+    rad_px = int(round(float(c_prof["f"]) * r_head / math.sqrt(tz * tz - r_head * r_head)))
+    cv2.circle(seg, (int(c_prof["cx"]), int(c_prof["cy"])), rad_px, int(HAIR), -1)
+
+    v_tgt = v.astype(np.float64).copy()
+    ec = v_tgt[left_ear].mean(axis=0)
+    sh_true, sw_true = 1.20, 0.90
+    v_tgt[left_ear, 1] = ec[1] + sh_true * (v_tgt[left_ear, 1] - ec[1])
+    v_tgt[left_ear, 2] = ec[2] + sw_true * (v_tgt[left_ear, 2] - ec[2])
+
+    in_ear = np.zeros(len(v), dtype=bool)
+    in_ear[left_ear] = True
+    ear_faces = f[in_ear[f].all(axis=1)]
+    uv = project_points(v_tgt, c_prof)
+    cv2.fillPoly(seg, [np.round(uv[tri]).astype(np.int32) for tri in ear_faces], int(FACE_SKIN))
+
+    view = View(slot="left90", image=np.zeros((h, w, 3), dtype=np.uint8), seg=seg)
+    v_out, info = fit_ears(v, f, [view], {"left90": c_prof}, masks, log=None)
+
+    assert info["left"]["ok"] is True
+    assert SCALE_MIN <= info["left"]["scale_h"] <= SCALE_MAX
+    assert SCALE_MIN <= info["left"]["scale_w"] <= SCALE_MAX
+    assert abs(info["left"]["scale_h"] - sh_true) < 0.06, info["left"]
+    assert abs(info["left"]["scale_w"] - sw_true) < 0.06, info["left"]
+
+    # 3B mesh gerçekten y ekseninde ~1.20×, z ekseninde ~0.90× ölçeklenmiş olmalı
+    y_span_0 = float(v[left_ear, 1].max() - v[left_ear, 1].min())
+    y_span_1 = float(v_out[left_ear, 1].max() - v_out[left_ear, 1].min())
+    z_span_0 = float(v[left_ear, 2].max() - v[left_ear, 2].min())
+    z_span_1 = float(v_out[left_ear, 2].max() - v_out[left_ear, 2].min())
+    assert abs((y_span_1 / y_span_0) - sh_true) < 0.06
+    assert abs((z_span_1 / z_span_0) - sw_true) < 0.06
+
+
+def test_sideburn_non_uniform_scale_and_unreliable_bottom():
+    """Favori arkası tespitte alt kenar temizse scale_h kestirilmeli; alt kenar boyna bağlıysa scale_h=1 kalmalı."""
+    from nose3d.ear_fit import _detect_ear_behind_sideburn
+
+    H = W = 220
+    flame = np.zeros((H, W), np.uint8)
+    flame[90:140, 85:130] = 1  # h ≈ 49, w ≈ 44
+    fy, fx = np.nonzero(flame)
+    cu_f, cv_f = float(fx.mean()), float(fy.mean())
+    d_ant, d_up = np.array([1.0, 0.0]), np.array([0.0, -1.0])
+
+    # Durum 1: Hem üst hem alt kenar temiz, kulak %20 daha uzun ve arka kenardan %15 daha geniş
+    skin_clean = np.zeros((H, W), np.uint8)
+    skin_clean[20:210, 125:210] = 1
+    skin_clean[85:145, 78:130] = 1  # yükseklik 60 (~1.20×), arka kenar 78 (genişlik ~52 → ~1.16×)
+    det1 = _detect_ear_behind_sideburn(
+        skin_clean.astype(bool), flame, (0, 0, W, H), cu_f, cv_f, d_ant, d_up, float(flame.sum()), return_dims=True
+    )
+    assert det1 is not None
+    _, _, _, sh1, sw1 = det1
+    assert 1.12 <= sh1 <= SCALE_MAX, det1
+    assert 1.08 <= sw1 <= SCALE_MAX, det1
+
+    # Durum 2: Alt kenar aşağı doğru boyun/çeneyle birleşik → yükseklik ölçeği güvenilmez (1.0 kalmalı)
+    skin_neck = np.zeros((H, W), np.uint8)
+    skin_neck[20:210, 125:210] = 1
+    skin_neck[90:195, 78:130] = 1  # kulak aşağıya kesintisiz akıyor
+    det2 = _detect_ear_behind_sideburn(
+        skin_neck.astype(bool), flame, (0, 0, W, H), cu_f, cv_f, d_ant, d_up, float(flame.sum()), return_dims=True
+    )
+    assert det2 is not None
+    _, _, _, sh2, sw2 = det2
+    assert abs(sh2 - 1.0) < 1e-6, det2
+    assert 1.08 <= sw2 <= SCALE_MAX, det2
+
+
+def test_combined_front_protrusion_and_profile_shift_scale():
+    """Ön (12° dışa açılma) + profil (+5 mm yukarı, h=1.18, w=1.10) birlikte çift sayım olmadan geri kazanılmalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_pinna_ears()
+    ear_idx = masks["left_ear"]
+    c_front = _cam(0.0, w, h)
+    c_l90 = _cam(90.0, w, h)
+
+    sh_true, sw_true, dy_true, rot_true = 1.18, 1.10, 0.005, 12.0
+    v_gt = v.astype(np.float64).copy()
+    ec = v_gt[ear_idx].mean(axis=0)
+    sx_gt = math.sqrt(sh_true * sw_true)
+    v_gt[ear_idx] = ec + (v_gt[ear_idx] - ec) * np.array([sx_gt, sh_true, sw_true]) + np.array([0.0, dy_true, 0.0])
+    p_root = _ear_root_pivot(v_gt, ear_idx)
+    v_gt[ear_idx] = _rotate_ear_points(v_gt[ear_idx], p_root, 1.0, rot_true)
+
+    def _render(v_src: np.ndarray, cam: dict, head_cls: int, hair_top: bool) -> np.ndarray:
+        seg = np.full((h, w), BG, dtype=np.uint8)
+        tz = float(cam["t"][2])
+        r_head = 0.09
+        rad_px = int(round(float(cam["f"]) * r_head / math.sqrt(tz * tz - r_head * r_head)))
+        cx_i, cy_i = int(round(float(cam["cx"]))), int(round(float(cam["cy"])))
+        cv2.circle(seg, (cx_i, cy_i), rad_px, int(head_cls), -1)
+        if hair_top:
+            seg[(seg == head_cls) & (np.arange(h)[:, None] < cy_i - int(0.45 * rad_px))] = HAIR
+        in_ear = np.zeros(len(v), dtype=bool)
+        in_ear[ear_idx] = True
+        uv = project_points(v_src, cam)
+        cv2.fillPoly(seg, [np.round(uv[tri]).astype(np.int32) for tri in f[in_ear[f].all(axis=1)]], int(FACE_SKIN))
+        return seg
+
+    blank = np.zeros((h, w, 3), dtype=np.uint8)
+    views = [
+        View(slot="front", image=blank, seg=_render(v_gt, c_front, FACE_SKIN, True)),
+        View(slot="left90", image=blank, seg=_render(v_gt, c_l90, HAIR, False)),
+    ]
+    _, info = fit_ears(v, f, views, {"front": c_front, "left90": c_l90}, masks, log=None)
+
+    assert info["left"]["ok"] is True, info["left"]
+    assert abs(info["left"]["shift_mm"][1] - 5.0) < 1.5, info["left"]
+    assert abs(info["left"]["scale_h"] - sh_true) < 0.06, info["left"]
+    assert abs(info["left"]["scale_w"] - sw_true) < 0.06, info["left"]
+    assert abs(info["left"]["rotation_deg"] - rot_true) <= 3.0, info["left"]
+    assert "left90" in info["left"]["used_views"] and "front" in info["left"]["used_views"]

@@ -11,16 +11,26 @@ Akış:
 from __future__ import annotations
 
 import hashlib
+import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-import torch
 
-from . import config
-from .flame import UVLayout
+try:
+    import torch
+    from . import config
+    from .flame import UVLayout
+except ImportError:  # Mac'te torch kurulu olmayabilir; saf NumPy yardımcıları yine de çalışır
+    torch = None  # type: ignore[assignment]
+    config = None  # type: ignore[assignment]
+    UVLayout = None  # type: ignore[assignment,misc]
+
+if TYPE_CHECKING:
+    from .flame import UVLayout
 
 TEX_SIZE = int(__import__("os").environ.get("NOSE_TEX_SIZE", 2048))
 BLEND_POW = float(__import__("os").environ.get("NOSE_BLEND_POW", 4.0))
@@ -30,6 +40,8 @@ WEIGHT_SIGMA = float(__import__("os").environ.get("NOSE_WEIGHT_SIGMA", 24.0))  #
 CONSIST_TOL = float(__import__("os").environ.get("NOSE_CONSIST_TOL", 0.09))   # renk sapma toleransı (0 = kapalı)
 LEVELING = int(__import__("os").environ.get("NOSE_LEVELING", 1))                # global afin renk eşitleme
 NOSE_AO = int(__import__("os").environ.get("NOSE_AO", 1))                      # burun deliği/oluk gölgesi
+NOSTRIL_CLEAN = int(__import__("os").environ.get("NOSE_NOSTRIL_CLEAN", 1))    # burun tabanı yanlış koyu leke temizliği
+EAR_WTA = int(__import__("os").environ.get("NOSE_EAR_WTA", 1))                # kulakta tek en iyi görünüm (WTA)
 CONSIST_SIGMA = float(__import__("os").environ.get("NOSE_CONSIST_SIGMA", 3.0))  # texel — karşılaştırma bulanıklığı
 
 
@@ -274,6 +286,224 @@ def _eye_opening_weight(view, u: torch.Tensor, v: torch.Tensor, H: int, W: int, 
     return mt[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)]
 
 
+def _smoothstep(x: np.ndarray) -> np.ndarray:
+    """[0, 1] aralığında C1 yumuşak geçiş (3x² − 2x³)."""
+    t = np.clip(x, 0.0, 1.0).astype(np.float32, copy=False)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def clean_nostril_blobs(
+    tex: np.ndarray,
+    nose_mask: np.ndarray,
+    ny_grid: np.ndarray,
+    y_grid: np.ndarray,
+    ao_grid: np.ndarray,
+    tip_y: float,
+    valid: np.ndarray | None = None,
+    *,
+    ny_thresh: float = -0.3,
+    dark_ratio: float = 0.55,
+    ao_open: float = 0.75,
+    inpaint_sigma: float | None = None,
+    mask_sigma: float | None = None,
+) -> np.ndarray:
+    """Burun tabanında geometriyle çakışmayan fotoğraf kaynaklı koyu delik lekelerini temizler (saf NumPy/OpenCV).
+
+    Alttan fotoğraftaki koyu burun delikleri FLAME geometrik delikleriyle birebir örtüşmediğinde,
+    açık yüzeydeki (yüksek AO) koyu lekeler yerel burun tabanı ten rengiyle (koyu olmayan texel'lerden
+    normalize Gauss bulanıklığı) doldurulur; düşük AO'lu (gerçek geometrik delik içi) texel'ler korunur.
+    Tüm geçişler yumuşak maskelerle yapılır (sert kenar oluşmaz).
+    """
+    tex_f = np.asarray(tex, dtype=np.float32)
+    if tex_f.ndim != 3 or tex_f.shape[2] != 3:
+        raise ValueError(f"tex (H, W, 3) boyutunda olmalıdır, gelen: {tex_f.shape}")
+    H, W = tex_f.shape[:2]
+    nm = np.clip(np.asarray(nose_mask, dtype=np.float32), 0.0, 1.0)
+    ny = np.asarray(ny_grid, dtype=np.float32)
+    yg = np.asarray(y_grid, dtype=np.float32)
+    ao = np.asarray(ao_grid, dtype=np.float32)
+
+    # Burun tabanı yumuşak maskesi: burun maskesi içinde, aşağı bakan normal (n_y < -0.3) ve burun ucu altı
+    down_w = _smoothstep((ny_thresh + 0.10 - ny) / 0.10)
+    below_w = _smoothstep((float(tip_y) - yg) / 0.003)
+    base_mask = nm * down_w * below_w
+    if valid is not None:
+        base_mask = base_mask * np.asarray(valid, dtype=np.float32)
+    if float(base_mask.max()) < 1e-4:
+        return tex_f.copy()
+
+    # Açık yüzey yumuşak maskesi: ao >= ao_open (~0.75) → 1, delik içi (ao <= ao_open - 0.08) → 0
+    open_w = _smoothstep((ao - (ao_open - 0.08)) / 0.08)
+
+    # Algısal parlaklık (Rec.709) ve burun tabanının yerel medyan ten parlaklığı
+    lum = 0.2126 * tex_f[..., 0] + 0.7152 * tex_f[..., 1] + 0.0722 * tex_f[..., 2]
+    ref_sel = (base_mask > 0.5) & (open_w > 0.5) & (lum > 1e-3)
+    if int(ref_sel.sum()) < 16:
+        ref_sel = (base_mask > 0.25) & (lum > 1e-3)
+    if int(ref_sel.sum()) < 8:
+        return tex_f.copy()
+    med_lum = float(np.median(lum[ref_sel]))
+    if med_lum < 1e-3:
+        return tex_f.copy()
+
+    # Fotoğraf kaynaklı koyu texel tespiti (yumuşak eşik: ~dark_ratio * med_lum etrafında geçiş)
+    dark_hi = (dark_ratio + 0.08) * med_lum
+    dark_lo = (dark_ratio - 0.07) * med_lum
+    dark_w = _smoothstep((dark_hi - lum) / max(dark_hi - dark_lo, 1e-5))
+    raw_hit = base_mask * open_w * dark_w
+    if float(raw_hit.max()) < 1e-4:
+        return tex_f.copy()
+
+    # Çözünürlüğe uyarlı varsayılan bulanıklık yarıçapları
+    m_sig = float(mask_sigma) if mask_sigma is not None else max(1.5, min(4.0, 0.002 * max(H, W)))
+    i_sig = float(inpaint_sigma) if inpaint_sigma is not None else max(4.0, 0.012 * max(H, W))
+
+    # Hız için yalnız burun tabanını kapsayan genişletilmiş kutuda çalış (sonuç tam ızgara ile özdeş)
+    ys, xs = np.nonzero(base_mask > 1e-3)
+    pad = max(8, int(math.ceil(4.0 * max(i_sig * 2.5, m_sig))))
+    r0, r1 = max(0, int(ys.min()) - pad), min(H, int(ys.max()) + pad + 1)
+    c0, c1 = max(0, int(xs.min()) - pad), min(W, int(xs.max()) + pad + 1)
+
+    tex_c = tex_f[r0:r1, c0:c1]
+    base_c = base_mask[r0:r1, c0:c1]
+    open_c = open_w[r0:r1, c0:c1]
+    dark_c = dark_w[r0:r1, c0:c1]
+
+    # Yalnız açık yüzeydeki koyu lekelerin kenar yarı gölgesini (penumbra) yumuşakça genişlet;
+    # düşük AO'lu geometrik delik içinden komşu açık deriye taşma olmaz.
+    dil_r = max(1, int(round(m_sig)))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * dil_r + 1, 2 * dil_r + 1))
+    dark_open = dark_c * open_c * base_c
+    dark_soft = cv2.GaussianBlur(cv2.dilate(dark_open, ker), (0, 0), m_sig)
+    alpha = np.clip(base_c * open_c * dark_soft, 0.0, 1.0)
+    if float(alpha.max()) < 1e-4:
+        return tex_f.copy()
+
+    # Dolgu kaynağı: koyu lekeler ve hemen çevrelerindeki yarı gölge hariç, açık burun tabanı ten texel'leri
+    dark_excl = np.clip(cv2.GaussianBlur(cv2.dilate(dark_c, ker), (0, 0), m_sig) * 1.5, 0.0, 1.0)
+    src_w = base_c * open_c * (1.0 - np.maximum(dark_c, dark_excl))
+    if float(src_w.max()) < 1e-4:
+        src_w = base_c * open_c * (1.0 - dark_c)
+    if float(src_w.max()) < 1e-4:
+        return tex_f.copy()
+
+    src_good = src_w > 0.3 * float(src_w.max())
+    med_col = np.median(tex_c[src_good], axis=0).astype(np.float32)
+
+    # İki ölçekli normalize Gauss bulanıklığı ile yerel ten rengi inpaint (büyük lekelerde siyahlaşma olmaz)
+    num1 = cv2.GaussianBlur(tex_c * src_w[..., None], (0, 0), i_sig)
+    den1 = cv2.GaussianBlur(src_w, (0, 0), i_sig)
+    num2 = cv2.GaussianBlur(tex_c * src_w[..., None], (0, 0), i_sig * 2.5)
+    den2 = cv2.GaussianBlur(src_w, (0, 0), i_sig * 2.5)
+    fill_wide = (num2 + 1e-5 * med_col[None, None, :]) / (den2 + 1e-5)[..., None]
+    fill_loc = num1 / np.maximum(den1, 1e-6)[..., None]
+    w_loc = _smoothstep(den1 / 0.05)[..., None]
+    fill = w_loc * fill_loc + (1.0 - w_loc) * fill_wide
+
+    out = tex_f.copy()
+    out[r0:r1, c0:c1] = np.clip(tex_c * (1.0 - alpha[..., None]) + fill * alpha[..., None], 0.0, 1.0)
+    return out
+
+
+def winner_take_all_weights(
+    weights: np.ndarray,
+    region_mask: np.ndarray,
+    scores: np.ndarray | None = None,
+    valid: np.ndarray | None = None,
+    *,
+    transition_px: float = 3.0,
+    min_weight: float = 1e-6,
+) -> np.ndarray:
+    """Belirli bölgede (ör. kulaklar) tek en iyi görünümü (winner-take-all) yumuşak sınır geçişiyle seçer (saf NumPy/OpenCV).
+
+    Parametreler:
+        weights: (K, H, W) float32 — görünümlerin mevcut ağırlıkları (görünürlük + segmentasyon ten kuralı dahil).
+        region_mask: (H, W) bool/float32 — WTA uygulanacak bölge maskesi (ör. sol/sağ kulak).
+        scores: (K, H, W) float32 | None — kazananı seçme ölçütü (ör. yüzey normali · kamera cos değeri;
+            profil görünümleri tercih edilir). Verilmezse ``weights`` kullanılır.
+        valid: (H, W) bool | None — geçerli UV ada maskesi (UV dikiş kenarından bölge ağırlığı sızmasın).
+        transition_px: Görünüm sınırları boyunca yumuşak geçiş genişliği (texel, varsayılan 3.0).
+        min_weight: Görünümün aday sayılması için en düşük ağırlık eşiği (seg/görünmez pikseller dışlanır).
+
+    Dönüş:
+        (K, H, W) float32 — bölge dışında özgün ağırlıklar, bölge içinde tek en iyi görünüm baskın ağırlıklar.
+    """
+    W_in = np.asarray(weights, dtype=np.float32)
+    if W_in.ndim != 3:
+        raise ValueError(f"weights (K, H, W) boyutunda olmalıdır, gelen: {W_in.shape}")
+    K, H, W = W_in.shape
+    reg = np.clip(np.asarray(region_mask, dtype=np.float32), 0.0, 1.0)
+    if reg.shape != (H, W):
+        raise ValueError(f"region_mask ({H}, {W}) boyutunda olmalıdır, gelen: {reg.shape}")
+    if scores is not None:
+        S_in = np.asarray(scores, dtype=np.float32)
+        if S_in.shape != W_in.shape:
+            raise ValueError(f"scores {W_in.shape} boyutunda olmalıdır, gelen: {S_in.shape}")
+    else:
+        S_in = W_in
+    if K <= 1 or float(reg.max()) <= 1e-6:
+        return W_in.copy()
+
+    # ~3 texel tam geçiş için Gauss sigması = transition_px / 2 (15%–85% geçişi ≈ 3.1 texel)
+    sig = max(0.0, float(transition_px) * 0.5)
+    ys, xs = np.nonzero(reg > 1e-4)
+    if len(ys) == 0:
+        return W_in.copy()
+    pad = max(8, int(math.ceil(4.5 * sig))) if sig > 0.0 else 1
+    r0, r1 = max(0, int(ys.min()) - pad), min(H, int(ys.max()) + pad + 1)
+    c0, c1 = max(0, int(xs.min()) - pad), min(W, int(xs.max()) + pad + 1)
+
+    wc = W_in[:, r0:r1, c0:c1]
+    sc = S_in[:, r0:r1, c0:c1]
+    rc = reg[r0:r1, c0:c1]
+
+    # Yalnız geçerli (görünür + segmentasyonda ten) görünümler kazanabilir
+    elig = wc > float(min_weight)
+    any_elig = elig.any(axis=0)
+    if not any_elig.any():
+        return W_in.copy()
+
+    eff_score = np.where(elig, sc, -np.inf)
+    best = np.argmax(eff_score, axis=0)
+    onehot = np.zeros_like(wc)
+    for k in range(K):
+        onehot[k] = ((best == k) & any_elig).astype(np.float32)
+
+    if sig > 0.0:
+        soft = np.zeros_like(onehot)
+        for k in range(K):
+            if onehot[k].any() and elig[k].any():
+                # Görünüm sınırında yumuşak geçiş; geçersiz/seg-dışı piksellere asla taşmaz
+                soft[k] = cv2.GaussianBlur(onehot[k], (0, 0), sig) * elig[k]
+        # Uzak kuyrukları tam sıfırla: iki-bant harmanlamada kaybeden görünümün maskesi tam 0 kalır
+        soft = np.where(soft < 1e-3, 0.0, soft)
+        soft_sum = soft.sum(axis=0, keepdims=True)
+        soft = np.where(soft_sum > 1e-8, soft / np.maximum(soft_sum, 1e-8), onehot)
+    else:
+        soft = onehot
+
+    # Kazanan görünümün ağırlık ölçeğini koru (sınırda iki görünüm arasında yumuşak interpolasyon)
+    w_scale = (wc * soft).sum(axis=0, keepdims=True)
+    w_wta = soft * w_scale
+
+    # Bölge (kulak ↔ yanak) sınırında yumuşak geçiş; UV ada kenarında geçersiz piksellerle seyrelmez
+    if sig > 0.0:
+        if valid is not None:
+            vc = np.asarray(valid[r0:r1, c0:c1], dtype=np.float32)
+            num_r = cv2.GaussianBlur(rc * vc, (0, 0), sig)
+            den_r = cv2.GaussianBlur(vc, (0, 0), sig)
+            soft_reg = np.where(vc > 0.5, num_r / np.maximum(den_r, 1e-6), 0.0)
+        else:
+            soft_reg = cv2.GaussianBlur(rc, (0, 0), sig)
+    else:
+        soft_reg = rc
+    soft_reg = np.clip(soft_reg, 0.0, 1.0)
+
+    out = W_in.copy()
+    out[:, r0:r1, c0:c1] = wc * (1.0 - soft_reg[None]) + w_wta * soft_reg[None]
+    return out
+
+
 @dataclass
 class TextureResult:
     image: np.ndarray            # (S,S,3) uint8 RGB
@@ -352,14 +582,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     # Alttan fotoğraf yalnız yüzün alt kısmına (burun altı, dudak, çene, boyun) katkı verir: kaş altını ve göz
     # kapaklarını tavan ışığıyla çok yatık gördüğü için göz bölgesine turuncu şerit taşıyordu.
     low_gate = None
+    tip_y = None
     if masks and "nose" in masks and len(masks["nose"]):
+        v_np = np.asarray(verts)
         nidx = np.asarray(masks["nose"])
-        tip_y = float(verts[nidx[np.argmax(verts[nidx, 2])], 1])
+        tip_y = float(v_np[nidx[np.argmax(v_np[nidx, 2])], 1])
         y_cut = tip_y + 0.006
         low_gate = ((y_cut - P[:, 1]) / 0.01).clamp(0, 1)
         low_gate = low_gate * low_gate * (3 - 2 * low_gate)
 
-    colors, weights, slots = [], [], []
+    colors, weights, cos_scores, slots = [], [], [], []
     for view in views:
         cam = cameras.get(view.slot)
         if cam is None:
@@ -463,6 +695,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         col = _sample(img, torch.stack([(u + 0.5) * sc - 0.5, (v + 0.5) * sc - 0.5], -1))
         colors.append(col)
         weights.append(w)
+        cos_scores.append(cos.clamp(min=0))
         slots.append(view.slot)
 
     if not colors:
@@ -512,6 +745,34 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             del Ck, Wk, out_c
         except Exception as e:  # hizalama başarısızsa hizalamasız devam
             print("UV HİZALAMA HATASI:", repr(e))
+    # Kulaklar: farklı hiza hatalı birden fazla fotoğrafı harmanlamak kulakta hayalet/bozulma yapıyor →
+    # kulak texel'lerinde en yüksek cos (profil) veren tek en iyi görünümü seç, görünüm sınırında ~3 texel yumuşak geçiş.
+    if EAR_WTA and ear.any() and len(slots) > 1:
+        r_, c_ = vi_idx[:, 0], vi_idx[:, 1]
+        ear_grid = np.zeros((S, S), bool)
+        ear_grid[r_, c_] = ear.cpu().numpy()
+        ys, xs = np.nonzero(ear_grid)
+        if len(ys):
+            pad = 16
+            r0, r1 = max(0, int(ys.min()) - pad), min(S, int(ys.max()) + pad + 1)
+            c0, c1 = max(0, int(xs.min()) - pad), min(S, int(xs.max()) + pad + 1)
+            box_idx = np.nonzero((r_ >= r0) & (r_ < r1) & (c_ >= c0) & (c_ < c1))[0]
+            if len(box_idx):
+                box_idx_t = torch.as_tensor(box_idx, dtype=torch.long, device=dev)
+                rb, cb = r_[box_idx] - r0, c_[box_idx] - c0
+                K = len(slots)
+                W_box = np.zeros((K, r1 - r0, c1 - c0), np.float32)
+                S_box = np.zeros((K, r1 - r0, c1 - c0), np.float32)
+                W_box[:, rb, cb] = Wt[:, box_idx_t].cpu().numpy()
+                S_box[:, rb, cb] = torch.stack(cos_scores)[:, box_idx_t].cpu().numpy()
+                W_box = winner_take_all_weights(
+                    W_box,
+                    ear_grid[r0:r1, c0:c1],
+                    scores=S_box,
+                    valid=valid[r0:r1, c0:c1],
+                    transition_px=3.0,
+                )
+                Wt[:, box_idx_t] = torch.as_tensor(W_box[:, rb, cb], dtype=Wt.dtype, device=dev)
     if MULTIBAND:
         # İki bantlı harmanlama (Brown & Lowe): düşük frekans (renk/ışık tonu) geniş yumuşak ağırlıklarla → dikiş ve
         # fotoğraflar arası renk sıçraması kaybolur; yüksek frekans (gözenek, kıl) en iyi gören fotoğraftan → netlik.
@@ -587,6 +848,15 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             nm_t = (torch.as_tensor(nm, device=dev)[tri] * bar).sum(1).cpu().numpy()
             nmg = np.zeros((S, S), np.float32)
             nmg[vi_idx[:, 0], vi_idx[:, 1]] = nm_t
+            if NOSTRIL_CLEAN and tip_y is not None:
+                # Burun deliklerini geometriyle tutarlı yap: burun tabanında (n_y < -0.3, burun ucu altı)
+                # açık yüzeydeki (AO > ~0.75) fotoğraf kaynaklı koyu lekeleri yerel tenle değiştir, düşük AO
+                # delik içini koru; ardından aşağıdaki AO koyulaştırması delikleri tam geometrik konumda oluşturur.
+                ny_grid = np.zeros((S, S), np.float32)
+                ny_grid[vi_idx[:, 0], vi_idx[:, 1]] = N[:, 1].cpu().numpy()
+                y_grid = np.full((S, S), tip_y + 1.0, np.float32)
+                y_grid[vi_idx[:, 0], vi_idx[:, 1]] = P[:, 1].cpu().numpy()
+                tex = clean_nostril_blobs(tex, nmg, ny_grid, y_grid, aog, tip_y, valid=valid)
             hi = 0.72 + 0.10 * nmg
             lo = 0.18 + 0.12 * nmg
             k = np.clip((hi - aog) / (hi - lo), 0, 1)

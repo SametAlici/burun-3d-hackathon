@@ -6,14 +6,25 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from nose3d.fit_fast import C_FLIP  # noqa: E402
-from nose3d.flame import UVLayout  # noqa: E402
-from nose3d.landmarks import View  # noqa: E402
-from nose3d.mesh_io import export_glb  # noqa: E402
-from nose3d.texture import bake_texture, rasterize_uv  # noqa: E402
+from nose3d.texture import clean_nostril_blobs, winner_take_all_weights  # noqa: E402
+
+try:
+    import torch as _torch  # noqa: F401
+    from nose3d.fit_fast import C_FLIP  # noqa: E402
+    from nose3d.flame import UVLayout  # noqa: E402
+    from nose3d.landmarks import View  # noqa: E402
+    from nose3d.mesh_io import export_glb  # noqa: E402
+    from nose3d.texture import bake_texture, rasterize_uv  # noqa: E402
+
+    _HAS_TORCH = True
+except ImportError:  # Mac'te torch yoksa saf NumPy testleri yine de çalışır
+    _HAS_TORCH = False
+
+_needs_torch = pytest.mark.skipif(not _HAS_TORCH, reason="torch kurulu değil")
 
 
 def uv_sphere(n_lat=40, n_lon=64, r=0.09):
@@ -40,6 +51,7 @@ def cam(yaw_deg, w, h):
     return {"R": (C_FLIP @ Ry).tolist(), "t": [0, 0, 0.45], "f": 0.9 * max(w, h), "cx": w / 2, "cy": h / 2}
 
 
+@_needs_torch
 def test_bake_texture_assigns_view_colors(tmp_path):
     v, f, uv = uv_sphere()
     raster = rasterize_uv(uv, size=256, cache_dir=tmp_path)
@@ -79,6 +91,7 @@ def test_bake_texture_assigns_view_colors(tmp_path):
     assert vmap.max() < len(v)
 
 
+@_needs_torch
 def test_hires_sampling_matches_lowres(tmp_path):
     """Tam çözünürlükten örnekleme, düşük çözünürlükle aynı dokuyu vermeli (renk geçişli görüntü)."""
     import cv2
@@ -100,6 +113,7 @@ def test_hires_sampling_matches_lowres(tmp_path):
     assert diff < 4.0, diff
 
 
+@_needs_torch
 def test_hair_detail_adds_texture_to_unseen_scalp(tmp_path):
     """Görünmeyen kafa tepesine fotoğraftaki saç parçasından yüksek frekanslı ayrıntı eklenmeli (düz 'kask' olmasın)."""
     from nose3d.segment import BG, HAIR
@@ -127,6 +141,7 @@ def test_hair_detail_adds_texture_to_unseen_scalp(tmp_path):
     assert s_rich > s_plain + 3.0, (s_plain, s_rich)
 
 
+@_needs_torch
 def test_two_band_blend_rejects_ghost_from_secondary_view():
     """İkincil görünümün taşıdığı koyu leke (hizası kaymış gölge), en iyi görünümle çelişiyorsa dokuya sızmamalı."""
     import torch
@@ -143,6 +158,7 @@ def test_two_band_blend_rejects_ghost_from_secondary_view():
     assert abs(float(out[128, 128].mean()) - 0.6) < 0.04
 
 
+@_needs_torch
 def test_vertex_ao_open_vs_enclosed():
     """Kürenin dışı açık (ao≈1), içe bakan yüzü kapalı (ao≈0) olmalı — burun deliği içi gölgesinin temeli."""
     import trimesh
@@ -156,6 +172,7 @@ def test_vertex_ao_open_vs_enclosed():
     assert ao_in.max() < 0.05
 
 
+@_needs_torch
 def test_two_band_blend_low_weights_not_dropped():
     """Yatık bölgede tüm ağırlıklar küçükken (Wt**8 float32 altı) texel'ler atılmamalı, renk korunmalı."""
     import torch
@@ -168,3 +185,167 @@ def test_two_band_blend_low_weights_not_dropped():
     out, seen = _two_band_blend(C, Wt, vi_idx, S, torch.device("cpu"))
     assert seen.all()
     assert abs(float(out[128, 128].mean()) - 0.55) < 0.02
+
+
+def test_clean_nostril_blobs_replaces_open_dark_blob_keeps_low_ao_nostril():
+    """Sentetik burun tabanı yamasında: açık yüzeydeki yanlış koyu leke ten rengine döner,
+    düşük AO geometrik delik koyu kalır; burun ucu üstü / dik yüzey dokunulmaz."""
+    H, W = 96, 96
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    # Hafif aydınlatma gradyanlı sentetik ten rengi
+    skin = np.zeros((H, W, 3), np.float32)
+    grad = 0.08 * (xx / W - 0.5)
+    skin[..., 0] = 0.72 + grad
+    skin[..., 1] = 0.54 + grad * 0.8
+    skin[..., 2] = 0.44 + grad * 0.7
+
+    tex = skin.copy()
+    nose_mask = np.ones((H, W), np.float32)
+    # Üst şerit (y < 20): burun ucu üstü ve öne bakan yüzey → dokunulmamalı
+    tip_y = 0.0
+    ny_grid = np.full((H, W), -0.65, np.float32)
+    ny_grid[:20, :] = 0.15
+    y_grid = np.full((H, W), -0.012, np.float32)
+    y_grid[:20, :] = 0.010
+
+    ao_grid = np.full((H, W), 0.92, np.float32)
+
+    # 1) Fotoğraf kaynaklı yanlış konumlu koyu delik lekesi (açık yüzey, yüksek AO)
+    false_blob = ((yy - 56) ** 2 + (xx - 28) ** 2) <= 7 ** 2
+    tex[false_blob] = np.array([0.08, 0.05, 0.05], np.float32)
+
+    # 2) Gerçek geometrik burun deliği (düşük AO = 0.30) → koyu kalmalı
+    true_nostril = ((yy - 56) ** 2 + (xx - 68) ** 2) <= 7 ** 2
+    tex[true_nostril] = np.array([0.09, 0.06, 0.05], np.float32)
+    ao_grid[true_nostril] = 0.30
+
+    # 3) Burun ucu üstünde koyu ben / gölge (burun tabanı dışı) → dokunulmamalı
+    upper_spot = ((yy - 10) ** 2 + (xx - 48) ** 2) <= 4 ** 2
+    tex[upper_spot] = np.array([0.10, 0.08, 0.07], np.float32)
+
+    out = clean_nostril_blobs(tex, nose_mask, ny_grid, y_grid, ao_grid, tip_y)
+    assert out.shape == tex.shape and out.dtype == np.float32
+
+    # Yanlış koyu lekenin merkezi yerel ten rengine yakınlaşmış olmalı
+    assert np.allclose(out[56, 28], skin[56, 28], atol=0.04), (out[56, 28], skin[56, 28])
+    # Gerçek düşük AO burun deliği koyu kalmalı
+    assert np.allclose(out[56, 68], tex[56, 68], atol=1e-4), (out[56, 68], tex[56, 68])
+    # Burun ucu üstündeki koyu nokta hiç değişmemeli
+    assert np.allclose(out[upper_spot], tex[upper_spot], atol=1e-5)
+    # Normal açık ten (lekelerden uzak) değişmemeli
+    assert np.allclose(out[82, 48], skin[82, 48], atol=1e-4)
+    # Yumuşak geçiş kontrolü: değiştirilen bölgede ani renk sıçraması olmamalı
+    patch_diff = np.abs(np.diff(out[56, 15:42, 0]))
+    assert float(patch_diff.max()) < 0.06, float(patch_diff.max())
+
+
+def test_clean_nostril_blobs_noop_when_no_dark_blobs():
+    """Koyu leke olmayan burun tabanında doku değişmeden dönmeli."""
+    H, W = 48, 48
+    tex = np.full((H, W, 3), [0.70, 0.52, 0.42], np.float32)
+    nose_mask = np.ones((H, W), np.float32)
+    ny_grid = np.full((H, W), -0.6, np.float32)
+    y_grid = np.full((H, W), -0.01, np.float32)
+    ao_grid = np.full((H, W), 0.9, np.float32)
+    out = clean_nostril_blobs(tex, nose_mask, ny_grid, y_grid, ao_grid, tip_y=0.0)
+    assert np.allclose(out, tex, atol=1e-6)
+
+
+def test_winner_take_all_weights_prefers_highest_cos_and_soft_boundary():
+    """Kulak bölgesinde en yüksek cos (profil) görünümü kazanmalı, görünüm sınırında ~3 texel
+    yumuşak geçiş olmalı, bölge dışında özgün ağırlıklar korunmalı."""
+    H, W = 48, 64
+    weights = np.zeros((3, H, W), np.float32)
+    # Görünüm 1 ham ağırlıkta daha yüksek olsa bile, cos skoru yüksek olan (profil) görünüm 0 kazanmalı
+    weights[0] = 0.45
+    weights[1] = 0.65
+    weights[2] = 0.30
+
+    cos_scores = np.zeros((3, H, W), np.float32)
+    cos_scores[0, :, :32] = 0.92   # sol yarı: görünüm 0 (profil) en yüksek cos
+    cos_scores[0, :, 32:] = 0.60
+    cos_scores[1, :, :32] = 0.65
+    cos_scores[1, :, 32:] = 0.90   # sağ yarı: görünüm 1 en yüksek cos
+    cos_scores[2, :, :] = 0.55
+
+    ear_mask = np.zeros((H, W), bool)
+    ear_mask[10:38, 8:56] = True
+
+    out = winner_take_all_weights(weights, ear_mask, scores=cos_scores, transition_px=3.0)
+    assert out.shape == weights.shape and out.dtype == np.float32
+
+    # Kulak sol içi (sınırdan uzak): yalnızca görünüm 0 (en yüksek cos) baskın, diğerleri tam 0
+    assert out[0, 24, 18] > 0.40
+    assert out[1, 24, 18] == 0.0
+    assert out[2, 24, 18] == 0.0
+
+    # Kulak sağ içi (sınırdan uzak): yalnızca görünüm 1 baskın, diğerleri tam 0
+    assert out[1, 24, 46] > 0.60
+    assert out[0, 24, 46] == 0.0
+    assert out[2, 24, 46] == 0.0
+
+    # Görünüm sınırında (x=31..32) ~3 texel yumuşak ve tekdüze (monoton) geçiş
+    row0 = out[0, 24, 28:36] / np.maximum(out[:, 24, 28:36].sum(axis=0), 1e-8)
+    assert 0.25 < row0[3] < 0.75 or 0.25 < row0[4] < 0.75, row0
+    assert np.all(np.diff(row0) <= 1e-5), row0        # soldan sağa azalan yumuşak geçiş
+    assert row0[0] > 0.90 and row0[-1] < 0.10, row0
+
+    # Kulak bölgesi dışında özgün ağırlıklar aynen korunmalı
+    assert np.allclose(out[:, 2, 2], weights[:, 2, 2], atol=1e-6)
+
+
+def test_winner_take_all_weights_respects_seg_zero_mask():
+    """Segmentasyon ten kuralıyla elenen (weight=0) görünüm yüksek cos'a sahip olsa bile
+    kulakta kazanamamalı ve sınır boyunca seg-dışı piksellere sızmamalı."""
+    H, W = 32, 48
+    weights = np.zeros((2, H, W), np.float32)
+    weights[0, :, :24] = 0.70   # görünüm 0 yalnız sol yarıda ten; sağ yarıda seg=saç/arka plan → 0
+    weights[1, :, :] = 0.50     # görünüm 1 her yerde ten
+
+    cos_scores = np.zeros((2, H, W), np.float32)
+    cos_scores[0] = 0.95        # görünüm 0 her yerde daha yüksek cos'a sahip
+    cos_scores[1] = 0.75
+
+    ear_mask = np.ones((H, W), bool)
+    out = winner_take_all_weights(weights, ear_mask, scores=cos_scores, transition_px=3.0)
+
+    # Sağ yarıda görünüm 0'ın ağırlığı (sınırın hemen yanı dahil) kesinlikle 0 kalmalı
+    assert np.all(out[0, :, 24:] == 0.0)
+    # Sağ yarıda geçerli olan görünüm 1 kazanmalı
+    assert np.all(out[1, :, 26:] > 0.45)
+    # Sol yarıda (sınırdan uzak) yüksek cos'lu görünüm 0 kazanmalı
+    assert out[0, 16, 10] > 0.65 and out[1, 16, 10] == 0.0
+
+
+@_needs_torch
+def test_bake_texture_ear_wta_prefers_profile_and_skin_seg(tmp_path):
+    """Kulak bölgesinde profil görünümü (yüksek cos) tek baskın görünüm olmalı;
+    profilde seg ten-dışıysa (ör. saç) diğer ten gören görünüm devreye girmeli."""
+    v, f, uv = uv_sphere()
+    raster = rasterize_uv(uv, size=128, cache_dir=tmp_path)
+    w, h = 240, 320
+
+    # +x tarafını kulak maskesi olarak işaretle (yaw=+90 profil kamerası buraya dik bakar)
+    ear_verts = np.nonzero((v[:, 0] > 0.07) & (np.abs(v[:, 1]) < 0.03) & (np.abs(v[:, 2]) < 0.03))[0]
+    assert len(ear_verts) > 10
+
+    img_45 = np.full((h, w, 3), (220, 40, 40), np.uint8)     # kırmızımsı (45°)
+    img_90 = np.full((h, w, 3), (40, 210, 40), np.uint8)     # yeşil (90° profil)
+    seg_skin = np.full((h, w), 3, np.uint8)                  # sınıf 3 = yüz/kulak teni
+
+    views = [
+        View(slot="right45", image=img_45, lmk=np.zeros((478, 2), np.float32), yaw=45, seg=seg_skin),
+        View(slot="right90", image=img_90, lmk=np.zeros((478, 2), np.float32), yaw=90, seg=seg_skin),
+    ]
+    cams = {"right45": cam(45, w, h), "right90": cam(90, w, h)}
+    res = bake_texture(v, f, uv, views, cams, raster=raster, masks={"left_ear": ear_verts})
+
+    valid = raster.face_id >= 0
+    tri = f[raster.face_id[valid]]
+    P = (v[tri] * raster.bary[valid][..., None]).sum(1)
+    n = P / np.linalg.norm(P, axis=1, keepdims=True)
+    ear_center = (n[:, 0] > 0.96) & (np.abs(n[:, 1]) < 0.15)
+    cols = res.image[valid][ear_center].astype(np.float32).mean(0)
+    # Profil (yeşil) baskın olmalı, 45° (kırmızı) hayalet/karışım yapmamalı
+    assert cols[1] > 160 and cols[1] > 3.0 * cols[0], cols

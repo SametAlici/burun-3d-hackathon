@@ -51,7 +51,8 @@ W_EYE = _float("W_EYE", 4.0)
 
 PHOTOMETRIC = _int("PHOTOMETRIC", 1)    # fotometrik ince ayar (3 kişide ölçüldü: foto uyumu %8–16, landmark −0,4–0,5 px)
 PHOTOMETRIC_ITERS = _int("PHOTOMETRIC_ITERS", 200)
-EAR_FIT = _int("EAR_FIT", 1)        # kulak hizalama (tam mod)
+EAR_FIT = _int("EAR_FIT", 1)
+NECK_TAPER = _int("NECK_TAPER", 1)     # alt boyun omuz genişlemesini daralt (gıdı görüntüsü)        # kulak hizalama (tam mod)
 UV_ALIGN = _int("UV_ALIGN", 1)      # dokuda görünüm hizalama (çift kaş/kirpik)
 
 # Tüm yüz siluet iyileştirmesi (tam modda): 1 = açık

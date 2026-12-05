@@ -471,6 +471,21 @@ class Engine:
                 print("SAÇ HATASI:", repr(e))
             timings["hair"] = time.time() - t
 
+        # Boyun: FLAME'in alt boyundaki omuz genişlemesi alttan bakışta "gıdı" gibi görünüyordu → gerçek boyun
+        # genişliğine yumuşakça daralt (yüz/çene/kulak sabit; doku bundan sonra işlenir)
+        neck_info = {"applied": False}
+        if config.NECK_TAPER and mode == "full":
+            t = time.time()
+            try:
+                from .neck import taper_neck
+
+                new_v, neck_info = taper_neck(fit.verts, self.flame.faces.cpu().numpy(), self.masks,
+                                              fit_views + profile_views, fit.cameras, log=print)
+                fit.verts = np.asarray(new_v, np.float32)
+            except Exception as e:
+                neck_info = {"applied": False, "error": repr(e)[:200]}
+            timings["neck"] = time.time() - t
+
         texture = None
         coverage: dict[str, float] = {}
         if self.raster is not None:
@@ -565,6 +580,7 @@ class Engine:
             "scale_check": scale_info,
             "hair": hair_info,
             "ears": ear_info,
+            "neck": neck_info,
             "photometric": photo_info,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
