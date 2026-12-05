@@ -328,6 +328,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             if k in masks:
                 bsel[masks[k]] = True
         ball = torch.as_tensor(bsel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
+    # Kulaklar: FLAME kulağı gerçek kulakla birebir örtüşmez ve ön/45° fotoğraflar kulağı çok yatık görür → kulak
+    # arkasındaki saç/arka plan kulağa boyanıp "kayma" yapıyordu. Kulağa yalnız ona dik bakan görünümler ve yalnız
+    # segmentasyonda ten olan pikseller katılır.
+    ear = torch.zeros(T, dtype=torch.bool, device=dev)
+    if masks:
+        asel = np.zeros(len(verts), bool)
+        for k in ("left_ear", "right_ear"):
+            if k in masks:
+                asel[masks[k]] = True
+        ear = torch.as_tensor(asel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
     lip_lock = torch.zeros(T, dtype=torch.bool, device=dev)
     if masks and "lips" in masks:
         lsel = np.zeros(len(verts), bool)
@@ -407,6 +417,13 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         if ball.any():
             w = torch.where(ball, w * _eye_opening_weight(view, u, v, H, W, dev), w)
         seg = getattr(view, "seg", None)
+        if ear.any():
+            k_a = ((cos - 0.5) / 0.25).clamp(0, 1)
+            w = torch.where(ear, w * k_a * k_a * (3 - 2 * k_a), w)
+            if seg is not None:
+                skin = cv2.erode(np.isin(seg, (2, 3)).astype(np.uint8), np.ones((5, 5), np.uint8))
+                sk = torch.as_tensor(skin, device=dev)[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)]
+                w = torch.where(ear, w * sk.float(), w)
         if seg is not None:
             # Arka planı (duvar) dokuya sızdırma: kişi maskesini 3 px daralt, dışında kalan örnekleri at
             person = cv2.erode((seg != 0).astype(np.uint8), np.ones((7, 7), np.uint8))
