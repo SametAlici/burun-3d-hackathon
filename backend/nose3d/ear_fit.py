@@ -741,7 +741,7 @@ def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flam
     x0, y0, _, _ = win_box
     fy, fx = np.nonzero(flame_mask)
     if len(fx) < 20:
-        return None
+        _DIAG.append("yan1"); return None
     da = np.asarray(d_ant, np.float64)
     du = np.asarray(d_up, np.float64)
     da = da / max(np.linalg.norm(da), 1e-9)
@@ -757,40 +757,40 @@ def _detect_ear_behind_sideburn(skin_win, flame_mask, win_box, cu_flame, cv_flam
     b_lo, b_hi = np.percentile(fb, [3, 97])
     h = b_hi - b_lo
     if h < 8:
-        return None
+        _DIAG.append("yan2"); return None
     sy, sx = np.nonzero(skin_win)
     if len(sx) < 50:
-        return None
+        _DIAG.append("yan3"); return None
     sa, sb = coords(sx.astype(np.float64), sy.astype(np.float64))
     band = (sb > b_hi + 0.05 * h) & (sb < b_hi + 0.6 * h)
     if band.sum() < 30:
-        return None
+        _DIAG.append("yan4"); return None
     a_line = float(np.percentile(sa[band], 3))            # favori çizgisi (yüz teninin arka sınırı)
     # Kulak satırları: teni favori çizgisinin belirgin arkasına uzanan satırlar (yanak bu satırlara katılmaz)
     rows = (sb > b_lo - 0.3 * h) & (sb < b_hi + 0.3 * h)
     post = rows & (sa < a_line - 0.12 * h)
     if post.sum() < 30:
-        return None
+        _DIAG.append(f"yan5 n={int(post.sum())} h={h:.0f}"); return None
     # Pencere kenarına dayanan bölge kırpılmış demektir (kulak penceredan büyük / yanlış bölge) → güvenme
     Hw, Ww = skin_win.shape
     px_, py_ = sx[post], sy[post]
     edge_frac = float(np.mean((px_ <= 1) | (px_ >= Ww - 2) | (py_ <= 1) | (py_ >= Hw - 2)))
     if edge_frac > 0.01:
-        return None
+        _DIAG.append(f"yan6 kenar={edge_frac:.2f}"); return None
     b_top = float(np.percentile(sb[post], 98))
     b_bot = float(np.percentile(sb[post], 2))
     a_post = float(np.percentile(sa[post], 2))
     hd = b_top - b_bot
     ratio = (hd / h) ** 2
     if not (0.6 <= ratio <= 1.6):
-        return None
+        _DIAG.append(f"yan7 oran={ratio:.2f}"); return None
     sc = hd / h
     # Arka ve üst/alt kenarları eşle: dikey = orta nokta farkı; ön-arka = arka kenar farkı (ölçek payıyla)
     cb = 0.5 * (b_top + b_bot) - 0.5 * (b_hi + b_lo)
     a_mid_f = 0.5 * (a_lo + a_hi)
     ca = (a_post - (a_mid_f + sc * (a_lo - a_mid_f)))
     if abs(ca) > 0.35 * h or abs(cb) > 0.35 * h:      # kulak yüksekliğinin %35'inden büyük kayma → güvenme
-        return None
+        _DIAG.append(f"yan8 ca={ca / h:.2f}h cb={cb / h:.2f}h"); return None
     cu = cu_flame + ca * da[0] + cb * du[0]
     cv = cv_flame + ca * da[1] + cb * du[1]
     return float(cu), float(cv), float(A_flame * ratio)
