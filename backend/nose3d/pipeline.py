@@ -14,7 +14,7 @@ import torch
 from . import config
 from .fit_fast import fit_fast, project_points
 from .flame import FLAME, landmarks_3d, load_masks, load_mediapipe_embedding, load_model_arrays, load_uv
-from .landmarks import REQUIRED, SLOT_TR, analyze_set, draw_overlay, load_image
+from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, REQUIRED, SLOT_TR, analyze_set, draw_overlay, load_image
 from .mesh_io import export_glb
 
 
@@ -44,7 +44,9 @@ class Engine:
             print(f"UV rasterizasyonu hazır ({time.time() - t_r:.1f} sn, {self.raster.size}px)")
         gpu = torch.cuda.get_device_name(0) if self.device.type == "cuda" else "cpu"
         self.info = {"device": str(self.device), "gpu": gpu, "uv": self.uv is not None,
-                     "masks": sorted(self.masks.keys()), "landmarks": int(len(self.emb.mp_idx))}
+                     "masks": sorted(self.masks.keys()), "landmarks": int(len(self.emb.mp_idx)),
+                     "eye_landmarks": int(sum(int(i) in EYE_MP_IDX for i in self.emb.mp_idx)),
+                     "nose_landmarks": int(sum(int(i) in NOSE_MP_IDX for i in self.emb.mp_idx))}
         print(f"Engine hazır ({time.time() - t:.1f} sn): {self.info}")
         # MediaPipe modelini şimdiden yükle (ilk istekte gecikme olmasın)
         from .landmarks import get_landmarker

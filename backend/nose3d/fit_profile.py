@@ -21,7 +21,7 @@ import torch
 from . import config
 from .fit_fast import C_FLIP, FitResult, vertex_normals
 from .flame import FLAME, LandmarkEmbedding, batch_rodrigues, landmarks_3d
-from .landmarks import NOSE_MP_IDX, View
+from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, View
 from .segment import ProfileEdge
 
 W_PROFILE = float(__import__("os").environ.get("NOSE_W_PROFILE", 1.0))
@@ -142,7 +142,8 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
     mp_idx = emb.mp_idx
     face_idx = torch.as_tensor(emb.face_idx, device=dev)
     bary = torch.as_tensor(emb.bary, device=dev)
-    base_w = torch.tensor([config.W_NOSE if int(i) in NOSE_MP_IDX else 1.0 for i in mp_idx], device=dev)
+    base_w = torch.tensor([config.W_NOSE if int(i) in NOSE_MP_IDX else config.W_EYE if int(i) in EYE_MP_IDX else 1.0
+                           for i in mp_idx], device=dev)
     tgt_lm = torch.stack([torch.as_tensor(v.lmk[mp_idx], device=dev) for v in lmv])
     cam0 = [fit.cameras[v.slot] for v in lmv]
     longs_lm = torch.tensor([max(v.size) for v in lmv], device=dev, dtype=torch.float32)

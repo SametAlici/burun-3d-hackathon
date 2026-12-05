@@ -42,11 +42,12 @@ HAIR = _int("HAIR", 1)
 FAST_POSE_ITERS = _int("FAST_POSE_ITERS", 150)
 FAST_FULL_ITERS = _int("FAST_FULL_ITERS", 250)
 FAST_N_SHAPE = _int("FAST_N_SHAPE", 100)
-FAST_N_EXPR = _int("FAST_N_EXPR", 10)
+FAST_N_EXPR = _int("FAST_N_EXPR", 30)
 W_SHAPE = _float("W_SHAPE", 0.05)
 W_EXPR = _float("W_EXPR", 0.2)
 W_JAW = _float("W_JAW", 20.0)
 W_NOSE = _float("W_NOSE", 3.0)
+W_EYE = _float("W_EYE", 4.0)
 
 
 def device() -> torch.device:

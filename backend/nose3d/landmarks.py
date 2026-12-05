@@ -36,6 +36,11 @@ NOSE_MP_IDX = {1, 2, 4, 5, 6, 19, 20, 44, 45, 48, 49, 51, 59, 60, 64, 75, 79, 94
                460, 461, 462}
 
 
+# MediaPipe göz konturu noktaları (iki göz) — göz açıklığının modele oturması için ek ağırlık
+EYE_MP_IDX = {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246,
+              263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466}
+
+
 @dataclass
 class View:
     slot: str

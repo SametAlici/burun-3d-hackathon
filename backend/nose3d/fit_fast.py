@@ -16,7 +16,7 @@ import torch
 
 from . import config
 from .flame import FLAME, LandmarkEmbedding, batch_rodrigues, landmarks_3d
-from .landmarks import NOSE_MP_IDX, View
+from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, View
 
 C_FLIP = np.diag([1.0, -1.0, -1.0])
 F_INIT = 0.75  # telefon ana kamerası ≈ 26 mm eşdeğer → f ≈ 0.75 × uzun kenar
@@ -71,7 +71,8 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
     bary = torch.as_tensor(emb.bary, device=dev)
     mp_idx = emb.mp_idx
     L = len(mp_idx)
-    base_w = torch.tensor([config.W_NOSE if int(i) in NOSE_MP_IDX else 1.0 for i in mp_idx], device=dev)
+    base_w = torch.tensor([config.W_NOSE if int(i) in NOSE_MP_IDX else config.W_EYE if int(i) in EYE_MP_IDX else 1.0
+                           for i in mp_idx], device=dev)
 
     # Hedef 2D noktalar ve kamera iç parametreleri
     tgt = torch.stack([torch.as_tensor(v.lmk[mp_idx], device=dev) for v in views])          # (N,L,2)
