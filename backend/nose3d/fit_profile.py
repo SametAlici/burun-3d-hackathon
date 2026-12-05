@@ -37,11 +37,50 @@ class ProfileView:
     image: np.ndarray
     edge: ProfileEdge
     weight: float = 1.0
+    f_ratio: float | None = None
 
     @property
     def size(self):
         h, w = self.image.shape[:2]
         return w, h
+
+
+def _valid_positive(val: float | None) -> float | None:
+    if val is None:
+        return None
+    try:
+        x = float(val)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) and x > 0.0 else None
+
+
+def compute_focal_deltas(
+    lm_f_ratios: list[float],
+    pr_f_ratios: list[float | None] | None = None,
+    default_f_ratio: float = 0.75,
+) -> tuple[float, list[float], list[float]]:
+    """Gelen odak oranlarından ortak medyan oranı ve görünüm başına sabit log-f ofsetlerini hesaplar.
+
+    Tüm landmark görünümlerinin odak oranı eşitse delta_lm tam 0.0 olur (eski davranışla bit düzeyinde aynı).
+    Profil görünümlerinde kendi gelen odağı yoksa delta_pr = 0.0 (ortak log_f kullanılır).
+    """
+    valid_lm = [rv for r in lm_f_ratios if (rv := _valid_positive(r)) is not None]
+    if valid_lm:
+        f_shared = float(np.median(valid_lm))
+    else:
+        valid_pr = [rv for r in (pr_f_ratios or []) if (rv := _valid_positive(r)) is not None]
+        f_shared = float(np.median(valid_pr)) if valid_pr else float(default_f_ratio)
+
+    def _delta(r: float | None) -> float:
+        rv = _valid_positive(r)
+        if rv is None or rv == f_shared:
+            return 0.0
+        return math.log(rv / f_shared)
+
+    delta_lm = [_delta(r) for r in lm_f_ratios]
+    delta_pr = [_delta(r) for r in (pr_f_ratios or [])]
+    return f_shared, delta_lm, delta_pr
 
 
 @dataclass
@@ -583,7 +622,21 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
     cam0 = [fit.cameras[v.slot] for v in lmv]
     longs_lm = torch.tensor([max(v.size) for v in lmv], device=dev, dtype=torch.float32)
     cxy_lm = torch.tensor([[c["cx"], c["cy"]] for c in cam0], device=dev, dtype=torch.float32)
-    f_ratio = float(np.median([c["f"] / max(v.size) for c, v in zip(cam0, lmv)]))
+    # Görünüm başına göreli odak ofsetlerini (EXIF / karışık lens) fit.cameras'tan koru
+    lm_f_ratios = [float(c["f"]) / max(v.size) for c, v in zip(cam0, lmv)]
+    pr_f_ratios: list[float | None] = []
+    for pv in profiles:
+        w_p, h_p = pv.size
+        long_p = max(w_p, h_p)
+        cam_p = fit.cameras.get(pv.slot)
+        f_cam_p = _valid_positive(cam_p.get("f")) if isinstance(cam_p, dict) else None
+        if f_cam_p is not None:
+            pr_f_ratios.append(f_cam_p / long_p)
+        else:
+            pr_f_ratios.append(_valid_positive(getattr(pv, "f_ratio", None)))
+    f_ratio, delta_lm_list, delta_pr_list = compute_focal_deltas(lm_f_ratios, pr_f_ratios)
+    delta_lm = torch.tensor(delta_lm_list, device=dev, dtype=torch.float32)
+    delta_pr = torch.tensor(delta_pr_list, device=dev, dtype=torch.float32)
     # fit.cameras["R"] = R_i @ C  →  R_i = R_comb @ C
     rvec_lm = torch.tensor(np.array([_rot_to_rvec(np.asarray(c["R"]) @ C_FLIP) for c in cam0]), device=dev,
                            dtype=torch.float32, requires_grad=True)
@@ -592,9 +645,10 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
 
     # --- profil görünümleri
     pr_r, pr_t, pr_tgt, pr_cxy, pr_long, pr_cov = [], [], [], [], [], []
-    for pv in profiles:
+    for k, pv in enumerate(profiles):
         w, h = pv.size
-        r, t = _profile_init(V0, mid, pv, f_ratio * max(w, h))
+        f_pr_init = f_ratio * math.exp(delta_pr_list[k]) * max(w, h)
+        r, t = _profile_init(V0, mid, pv, f_pr_init)
         pr_r.append(r)
         pr_t.append(t)
         pr_tgt.append(torch.as_tensor(pv.edge.points, device=dev))
@@ -743,7 +797,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         lm3d = landmarks_3d(verts[None], faces, face_idx, bary)[0]
         R = batch_rodrigues(rvec_lm) @ C
         Xc = torch.einsum("nij,lj->nli", R, lm3d) + tvec_lm[:, None]
-        f = torch.exp(log_f) * longs_lm
+        f = torch.exp(log_f + delta_lm) * longs_lm
         uv = Xc[..., :2] / Xc[..., 2:3].clamp(min=1e-3) * f[:, None, None] + cxy_lm[:, None]
         with torch.no_grad():
             vn = vertex_normals(verts[None], faces)[0]
@@ -755,7 +809,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         return (w * huber(res)).sum() / w.sum().clamp(min=1.0)
 
     def pr_loss(verts, k, return_err=False):
-        f = torch.exp(log_f) * pr_long[k]
+        f = torch.exp(log_f + delta_pr[k]) * pr_long[k]
         m, _ = proj(verts[mid_t], rvec_pr[k], tvec_pr[k], f, pr_cxy_t[k])
         tgt = pr_tgt[k]
         cov = pr_cov[k]
@@ -781,7 +835,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
             with torch.no_grad():
                 vn = vertex_normals(verts[None], faces)[0]
             Rl = batch_rodrigues(rvec_lm) @ C if len(lmv) else None
-            fl = torch.exp(log_f) * longs_lm if len(lmv) else None
+            fl = torch.exp(log_f + delta_lm) * longs_lm if len(lmv) else None
             errs: dict[str, float] = {}
             total = torch.zeros((), device=dev)
             w_sum = 0.0
@@ -805,7 +859,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
             if include_pr and has_pr and pr_sil:
                 Rp = batch_rodrigues(rvec_pr) @ C
                 for k, slot, wv, ft in pr_sil:
-                    fp = torch.exp(log_f) * pr_long[k]
+                    fp = torch.exp(log_f + delta_pr[k]) * pr_long[k]
                     cam_k = (Rp[k], tvec_pr[k], fp, pr_cxy_t[k])
                     if return_errs:
                         _, epx, npts = contour_loss(
@@ -912,7 +966,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         cams = dict(fit.cameras)
         errs = dict(fit.errors_px)
         Rl = batch_rodrigues(rvec_lm) @ C
-        fl = torch.exp(log_f) * longs_lm
+        fl = torch.exp(log_f + delta_lm) * longs_lm
         for i, v in enumerate(lmv):
             cams[v.slot] = {"R": Rl[i].cpu().numpy().tolist(), "t": tvec_lm[i].cpu().numpy().tolist(),
                             "f": float(fl[i]), "cx": float(cxy_lm[i, 0]), "cy": float(cxy_lm[i, 1])}
@@ -932,7 +986,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         for k, pv in enumerate(profiles):
             R = batch_rodrigues(rvec_pr[k][None])[0] @ C
             cams[pv.slot] = {"R": R.cpu().numpy().tolist(), "t": tvec_pr[k].cpu().numpy().tolist(),
-                             "f": float(torch.exp(log_f) * pr_long[k]), "cx": pr_cxy[k][0], "cy": pr_cxy[k][1]}
+                             "f": float(torch.exp(log_f + delta_pr[k]) * pr_long[k]), "cx": pr_cxy[k][0], "cy": pr_cxy[k][1]}
             perr[pv.slot] = pr_loss(verts, k, return_err=True)
         d_prim, d_face = current_offsets()
         off = float(d_prim.norm(dim=1).max()) * 1000
