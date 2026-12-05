@@ -1,4 +1,5 @@
 .landing { --page:#f6f8f8; --ink:#243b3b; --muted:#5b7068; --accent:#305e54; min-height:100%; color:var(--ink); background:var(--page); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; overflow-x:clip; }
+html:has(.landing) { scroll-behavior:smooth; }
 .landing *, .landing *::before, .landing *::after { box-sizing:border-box; }
 .landing ::selection { background:#cfe4d8; color:#203e34; }
 .landing a { color:inherit; text-decoration:none; }
@@ -30,7 +31,7 @@
 .perspective-object { position:relative; height:100%; min-width:0; }
 .sculpture-light { position:absolute; width:115%; height:70%; left:-7%; top:12%; background:#d9ece078; filter:blur(55px); border-radius:50%; pointer-events:none; }
 .sculpture-shadow { position:absolute; width:70%; height:25px; top:73%; left:15%; background:#b2cdbf55; filter:blur(22px); border-radius:50%; pointer-events:none; }
-.head-model { position:absolute; width:116%; height:calc(100% + 5px); left:-8%; top:-65px; cursor:grab; touch-action:pan-y; mask-image:linear-gradient(to bottom,black 0%,black 83%,transparent 100%); }
+.head-model { position:absolute; width:116%; height:calc(100% + 5px); left:-8%; top:-65px; cursor:grab; touch-action:pan-y; mask-image:linear-gradient(to bottom,black 0%,black 72%,transparent 92%); }
 .head-model:active { cursor:grabbing; }
 .head-model canvas { display:block; width:100%; height:100%; touch-action:pan-y !important; }
 .head-status { position:absolute; inset:42% 20px auto; font-size:13px; color:#53695b; text-align:center; }
@@ -38,6 +39,7 @@
 .nose-hotspot i { display:block; position:absolute; inset:6px; border-radius:50%; background:#4b9770; border:2px solid #bce2cc; box-shadow:0 0 0 5px #c8edda55; }
 .nose-hotspot > span { position:absolute; white-space:nowrap; right:28px; top:-2px; padding:7px 14px; background:#ffffffe0; border-radius:22px; font-size:11px; font-weight:550; color:#305e54; }
 .nose-hotspot small { display:block; position:absolute; width:190px; right:27px; top:34px; background:#fffffff0; padding:13px 15px; border-radius:15px; font-size:12px; font-weight:400; line-height:1.6; color:#3c5d4d; box-shadow:0 6px 25px #305e5414; }
+.nose-hotspot[data-side="right"] > span, .nose-hotspot[data-side="right"] small { right:auto; left:28px; }
 .sculpture-orbit { position:absolute; left:-7%; top:61%; width:114%; height:23%; color:#a4cfc0; transform:rotate(-6deg); pointer-events:none; }
 .orbit-points { position:absolute; inset:0; z-index:3; pointer-events:none; }
 .orbit-points button { position:absolute; width:17px; height:17px; border:4px solid #f6faf7; border-radius:50%; background:#3c956c; box-shadow:0 2px 9px #305e5419; pointer-events:auto; }
@@ -198,4 +200,4 @@
   .landing-footer { padding:28px 24px; flex-wrap:wrap; gap:19px; }
   .footer-notes { width:100%; align-items:start; gap:9px; }
 }
-@media (prefers-reduced-motion:reduce) { .landing *, .landing *::before, .landing *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }
+@media (prefers-reduced-motion:reduce) { html:has(.landing) { scroll-behavior:auto; } .landing *, .landing *::before, .landing *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }

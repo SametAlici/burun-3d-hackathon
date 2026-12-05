@@ -13,8 +13,8 @@ colors:
   control-text: "#546d60"
   caption: "#53695b"
   focus: "#527f70"
-  mesh-surface: "#e4e6dc"
-  mesh-wire: "#538b69"
+  mesh-surface: "#e8e4dc"
+  mesh-wire: "#4f8e70"
   footer: "#edf2ee"
   navigation-surface: "#e9efecb3"
   navigation-text: "#536a60"
@@ -134,7 +134,7 @@ components:
 
 Kullanıcının onayladığı A yönü; serin açık mint zemin, bol boşluk, sakin sistem yazısı ve solda mesaj / sağda gerçek heykel sahnesidir. Ana başlık “Yüzünüzü yeniden keşfedin.”, açıklama “Fotoğraflarınızdan size özel bir 3D model. Her açıdan, tüm detaylarıyla.” metnini taşır. Dolu yeşil stüdyo eylemine altı çizili demo bağlantısı eşlik eder.
 
-Sağdaki fildişi David başının ekranın sağ yarısına kırpılmış yeşil tel kafesi, ince elips yörüngesi, üç açı noktası ve burun ucu işareti keşif hissini kurar. Gerçek SMK dökümünün dar kaidesi korunur; seçilen AI yön görselindeki omuz siluetiyle piksel eşitliği iddia edilmez. Alt bölümler üç fotoğraf rehberi, gerçek 12 araç aralıkları, altı görünüm bilgisi, SSS ve yeşil kapanış davetidir.
+Sağdaki fildişi David başının ekranın sağ yarısına yumuşakça yayılan yeşil tel kafesi, ince elips yörüngesi, üç açı noktası ve burun ucu işareti keşif hissini kurar. Yüksek ayrıntılı SMK taramasının kaidesi çıkarılır, boyun zemine doğru yumuşakça silinir; seçilen AI yön görselindeki omuz siluetiyle piksel eşitliği iddia edilmez. Alt bölümler üç fotoğraf rehberi, gerçek 12 araç aralıkları, altı görünüm bilgisi, SSS ve yeşil kapanış davetidir.
 
 Kapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/?demo=1#/studio` doğrudan demo düzenleyicisini açar. `/studio` ve eski `?job` girişleri korunur. Stüdyonun mevcut açık zemin, yeşil vurgu, cam yüzey, hesaplama ve dışa aktarma akışları korunur.
 
@@ -151,7 +151,7 @@ Renkler beyaz ve serin nötrlerin çevresinde, düşük doygunluklu yeşil-gri v
 
 ### Primary
 - **Derin yeşil (`accent`)**: Simülasyonu keşfet eylemi ve kapanış alanı; ana eylemin hover durumunda `accent-hover` kullanılır.
-- **Tarama yeşili (`mesh-wire`)**: Gerçek David geometrisinin ekranın sağ yarısındaki çizgileri; malzeme opaklığı (0.48) katmanı hafif tutar.
+- **Tarama yeşili (`mesh-wire`)**: Gerçek David geometrisinin ekranın sağ yarısındaki çizgileri; azami opaklık (0.40), yüzeyin kameraya dönüklüğü ve yumuşak orta geçişle azalır.
 
 ### Neutral
 - **Serin açık zemin (`page`)**: Sayfanın kesintisiz tabanı.
@@ -216,11 +216,11 @@ Ana eylem dolu yeşil, beyaz yazılı kapsüldür; masaüstünde (54px), orta ek
 
 ### Navigation
 
-Ortadaki kapsül Anasayfa / Nasıl çalışır bağlantılarını taşır; aktif sayfa beyaz yüzeyle ayrılır. Mobilde kapsül gizlenir, marka ve stüdyo eylemi görünür kalır. Marka anasayfaya döner; ilk klavye bağlantısı ana içeriğe atlar.
+Ortadaki kapsül Anasayfa / Nasıl çalışır bağlantılarını taşır; aktif sayfa beyaz yüzeyle ayrılır. Mobilde kapsül gizlenir, marka ve stüdyo eylemi görünür kalır. Marka anasayfaya döner; ilk klavye bağlantısı ana içeriğe atlar. “Nasıl çalışır” ve aşağı ok, belge kökünde yumuşak kaydırmayla bölüme gider; azaltılmış harekette kaydırma anlık olur.
 
 ### Interactive sculpture
 
-SMK Open'ın KAS2232 David başı dökümü gerçek yerel GLB geometrisidir. Yüzey (100.000 üçgen), tel geometri (18.000 üçgen) kullanır; üç Taubin yumuşatma geçişi ve düzgün verteks normalleri modelde saklanır. Fildişi malzeme pürüzlülüğü (0.6), metalikliği (0) olur; yeşil tel kafes kamera yönüne göre ekranın sağ yarısına kırpılır. Kaynak dönüşü, yüz hizası ve normalleştirme sonrası model yüksekliği (3.7) birimdir. Kamera (34°), portre tuvalde (38°) görüş açısı kullanır; piksel oranı (1.75) ile sınırlıdır.
+SMK Open'ın yüksek ayrıntılı KAS2232 David başı taraması kaidesi çıkarılarak (119.999 üçgen) yerel GLB olarak kullanılır. Sekiz Taubin geçişi ve düzgün verteks normalleri yüzeyi yumuşatır. Tel kafes aynı yüzeyin üçgen koordinatlarından shader ile üretilir; ayrı, yüzeyi kesen düşük detaylı geometri kullanılmaz. Fildişi malzeme pürüzlülüğü (0.43), metalikliği (0) olur. İnce yeşil çizgiler kamera yönüne göre sağ yarıya (-0.12 / 0.42) aralığında yumuşakça yayılır; azami opaklık (0.40), çizgi kenarı (0.65 türev genişliği) ve yüzey yönüyle azalır. Poz (−0.24 radyan) yukarı eğilir; model yüksekliği (3.7), kamera (34°), portre (38°), piksel oranı üst sınırı (1.75) korunur. Tuval maskesi %72–92 arasında boynu zemine soldurur.
 
 Sürükleme modeli çevirir; yakınlaştırma ve pan kapalıdır. Ön / 45° / Profil kapsülü ve yörünge üzerindeki üç nokta aynı görünüm seçimini yapar ve otomatik dönüşü durdurur. Kamera hedefleri sırasıyla (0 / π÷4 / π÷2) açılarındadır; başlangıç 45° olur. Döndürme düğmesi otomatik dönüşü yönetir; hız (0.5), sönümleme (0.055) olur. Burun ucu işareti modelle birlikte projekte edilir; yüz kameraya dönükken görünür, düğme kısa açıklamayı açar. Azaltılmış hareket başlangıç dönüşünü kapatır ve tercih değişiklikleri izlenir; CSS geçişleri / animasyonları kaldırılır. Görünmeyen sahnede çizim durur. Yükleme ve hata metinleri okunabilir durum bildirir.
 
@@ -251,4 +251,4 @@ Güncel düzenleyici kullanıcının seçtiği A düzenidir: varsayılan Yan yan
 - **Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.
 - **Don't** Gerçek etkileşimli heykeli statik bir kafa görseliyle değiştirmeyin.
 - **Don't** Mobilde model açıklaması veya dönüş kontrollerini başka içerikle örtmeyin.
-- **Don't** Gerçek David dökümünün dar kaidesini AI yön görselindeki omuzlarla aynı diye sunmayın.
+- **Don't** Gerçek David taramasını idealize edilmiş AI yön görselinin birebir kopyası olarak sunmayın.

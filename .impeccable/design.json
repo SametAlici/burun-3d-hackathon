@@ -139,6 +139,11 @@
         "name": "studio-orbit",
         "value": "14s ease-in-out infinite alternate",
         "purpose": "Dekoratif halka: translate3d(20px,-30px,0) scale(.95) → translate3d(-140px,120px,0) scale(1.12). Atmosfer düğmesi ve azaltılmış hareket tercihiyle durur."
+      },
+      {
+        "name": "landing-anchor-scroll",
+        "value": "smooth",
+        "purpose": "Document-root section navigation on landing; auto with reduced motion."
       }
     ],
     "breakpoints": [
@@ -174,20 +179,24 @@
     "sculpture": {
       "source": "SMK Open KAS2232",
       "rights": "Public Domain Mark 1.0",
-      "surfaceTriangles": 100000,
-      "wireTriangles": 18000,
-      "smoothing": "3 Taubin passes; smooth vertex normals",
-      "wireOpacity": 0.48,
-      "surfaceRoughness": 0.6,
+      "surfaceTriangles": 119999,
+      "wireTriangles": 119999,
+      "smoothing": "8 Taubin passes; smooth vertex normals",
+      "wireOpacity": 0.4,
+      "surfaceRoughness": 0.43,
       "metalness": 0,
       "normalizedHeight": 3.7,
       "cameraFov": 34,
       "portraitFov": 38,
       "pixelRatioCap": 1.75,
       "dampingFactor": 0.055,
-      "clipping": "camera-relative screen-right half",
+      "clipping": "Smooth camera-relative right-half alpha from -0.12 to 0.42",
       "sourceFile": "frontend/public/models/SOURCE.md",
-      "silhouette": "Actual cast with narrow pedestal; not pixel-identical to AI shoulder reference."
+      "silhouette": "Pedestal removed; neck fades out at canvas 72–92%; not pixel-identical to AI shoulder reference.",
+      "surfaceColor": "#e8e4dc",
+      "wireColor": "#4f8e70",
+      "wireMethod": "Barycentric shader over identical surface positions; 0.65 derivative-width antialiasing; camera-facing fade",
+      "tiltRadians": -0.24
     },
     "homepageLayout": {
       "maxWidth": "1500px",
@@ -257,7 +266,7 @@
   ],
   "narrative": {
     "northStar": "Yeni bir perspektif",
-    "overview": "Kullanıcının onayladığı A yönü; serin açık mint zemin, bol boşluk, sakin sistem yazısı ve solda mesaj / sağda gerçek heykel sahnesidir. Ana başlık “Yüzünüzü yeniden keşfedin.”, açıklama “Fotoğraflarınızdan size özel bir 3D model. Her açıdan, tüm detaylarıyla.” metnini taşır. Dolu yeşil stüdyo eylemine altı çizili demo bağlantısı eşlik eder.\n\nSağdaki fildişi David başının ekranın sağ yarısına kırpılmış yeşil tel kafesi, ince elips yörüngesi, üç açı noktası ve burun ucu işareti keşif hissini kurar. Gerçek SMK dökümünün dar kaidesi korunur; seçilen AI yön görselindeki omuz siluetiyle piksel eşitliği iddia edilmez. Alt bölümler üç fotoğraf rehberi, gerçek 12 araç aralıkları, altı görünüm bilgisi, SSS ve yeşil kapanış davetidir.\n\nKapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/?demo=1#/studio` doğrudan demo düzenleyicisini açar. `/studio` ve eski `?job` girişleri korunur. Stüdyonun mevcut açık zemin, yeşil vurgu, cam yüzey, hesaplama ve dışa aktarma akışları korunur.",
+    "overview": "Kullanıcının onayladığı A yönü; serin açık mint zemin, bol boşluk, sakin sistem yazısı ve solda mesaj / sağda gerçek heykel sahnesidir. Ana başlık “Yüzünüzü yeniden keşfedin.”, açıklama “Fotoğraflarınızdan size özel bir 3D model. Her açıdan, tüm detaylarıyla.” metnini taşır. Dolu yeşil stüdyo eylemine altı çizili demo bağlantısı eşlik eder.\n\nSağdaki fildişi David başının ekranın sağ yarısına yumuşakça yayılan yeşil tel kafesi, ince elips yörüngesi, üç açı noktası ve burun ucu işareti keşif hissini kurar. Yüksek ayrıntılı SMK taramasının kaidesi çıkarılır, boyun zemine doğru yumuşakça silinir; seçilen AI yön görselindeki omuz siluetiyle piksel eşitliği iddia edilmez. Alt bölümler üç fotoğraf rehberi, gerçek 12 araç aralıkları, altı görünüm bilgisi, SSS ve yeşil kapanış davetidir.\n\nKapsam `/` anasayfası ile Simülasyon Stüdyosu'nun yükleme ve düzenleme ekranlarıdır. `/#/studio` bağlantısı stüdyoyu açar; `/?demo=1#/studio` doğrudan demo düzenleyicisini açar. `/studio` ve eski `?job` girişleri korunur. Stüdyonun mevcut açık zemin, yeşil vurgu, cam yüzey, hesaplama ve dışa aktarma akışları korunur.",
     "keyCharacteristics": [
       "Serin mint zemin ve ferah, soldan hizalı tipografi.",
       "Gerçek fildişi heykel üzerinde yarım yeşil tel kafes.",
@@ -277,7 +286,7 @@
       "**Don't** Görsel uyarlama sırasında mevcut model hesapları, ölçüm veya dışa aktarma akışlarını değiştirmeyin.",
       "**Don't** Gerçek etkileşimli heykeli statik bir kafa görseliyle değiştirmeyin.",
       "**Don't** Mobilde model açıklaması veya dönüş kontrollerini başka içerikle örtmeyin.",
-      "**Don't** Gerçek David dökümünün dar kaidesini AI yön görselindeki omuzlarla aynı diye sunmayın."
+      "**Don't** Gerçek David taramasını idealize edilmiş AI yön görselinin birebir kopyası olarak sunmayın."
     ]
   }
 }

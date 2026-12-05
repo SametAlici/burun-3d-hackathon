@@ -4,6 +4,46 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 export type HeadView = "front" | "angle" | "profile";
+
+function createSurfaceWire(geometry: THREE.BufferGeometry, screenRight: THREE.Vector3) {
+  const wireGeometry = geometry.toNonIndexed();
+  const barycentric = new Float32Array(wireGeometry.getAttribute("position").count * 3);
+  for (let vertex = 0; vertex < barycentric.length / 3; vertex++) barycentric[vertex * 3 + vertex % 3] = 1;
+  wireGeometry.setAttribute("barycentric", new THREE.BufferAttribute(barycentric, 3));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { screenRight: { value: screenRight }, wireColor: { value: new THREE.Color("#4f8e70") } },
+    vertexShader: `
+      attribute vec3 barycentric;
+      varying vec3 edgePosition;
+      varying vec3 worldPosition;
+      varying vec3 worldNormal;
+      void main() {
+        edgePosition = barycentric;
+        worldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+        worldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * vec4(worldPosition, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 screenRight;
+      uniform vec3 wireColor;
+      varying vec3 edgePosition;
+      varying vec3 worldPosition;
+      varying vec3 worldNormal;
+      void main() {
+        vec3 edge = smoothstep(vec3(0.0), fwidth(edgePosition) * 0.65, edgePosition);
+        float line = 1.0 - min(min(edge.x, edge.y), edge.z);
+        float halfFade = smoothstep(-0.12, 0.42, dot(worldPosition, screenRight));
+        float facing = smoothstep(0.12, 0.85, dot(normalize(worldNormal), normalize(cameraPosition - worldPosition)));
+        float opacity = line * halfFade * facing * 0.40;
+        gl_FragColor = vec4(wireColor, opacity);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+  return { geometry: wireGeometry, material };
+}
 export default function WireframeHead({ rotating, view, viewRequest }: { rotating: boolean; view: HeadView; viewRequest: number }) {
   const host = useRef<HTMLDivElement>(null);
   const controls = useRef<OrbitControls>();
@@ -29,14 +69,17 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
     let disposed = false;
     let frame = 0;
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight("#ffffff", "#becab7", 1.6));
-    const key = new THREE.DirectionalLight("#fffaf0", 2.4);
-    key.position.set(-3, 5, 7);
+    scene.add(new THREE.HemisphereLight("#fffefa", "#b9bdb7", 1));
+    const key = new THREE.DirectionalLight("#fff8eb", 2.9);
+    key.position.set(-4, 5, 6);
     scene.add(key);
-    const rim = new THREE.DirectionalLight("#e5f5ea", 2);
+    const fill = new THREE.DirectionalLight("#f2f7f5", .8);
+    fill.position.set(4, 1, 6);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight("#f4f8f5", 2);
     rim.position.set(4, 2, -3);
     scene.add(rim);
-    const wirePlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
+    const screenRight = new THREE.Vector3(1, 0, 0);
     let nose: THREE.Vector3 | null = null;
     let noseNormal: THREE.Vector3 | null = null;
     let visible = true;
@@ -45,7 +88,6 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
     camera.current = cam;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setClearColor(0x000000, 0);
-    renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = .95;
     element.appendChild(renderer.domElement);
@@ -75,8 +117,8 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
     new GLTFLoader().load(`${import.meta.env.BASE_URL}models/david-head.glb`, gltf => {
       const sourceMeshes: THREE.Mesh[] = [];
       gltf.scene.traverse(object => { if (object instanceof THREE.Mesh) sourceMeshes.push(object); });
-      const surfaceSource = sourceMeshes.find(source => source.name !== "DavidWire");
-      const alignedBounds = surfaceSource?.geometry.clone().rotateY(Math.PI / 4);
+      const surfaceSource = sourceMeshes[0];
+      const alignedBounds = surfaceSource?.geometry.clone().rotateY(Math.PI / 4).rotateX(-.24);
       alignedBounds?.computeBoundingBox();
       const bounds = alignedBounds?.boundingBox;
       const center = bounds?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
@@ -85,32 +127,28 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
       for (const source of sourceMeshes) {
         if (!disposed) {
           const geometry = source.geometry.clone();
-          geometry.rotateY(Math.PI / 4);
+          geometry.rotateY(Math.PI / 4).rotateX(-.24);
           geometry.translate(-center.x, -center.y, -center.z);
           geometry.scale(scale, scale, scale);
           if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
           resources.push(geometry);
-          if (source.name === "DavidWire") {
-            const wire = new THREE.WireframeGeometry(geometry);
-            const material = new THREE.LineBasicMaterial({ color: "#538b69", transparent: true, opacity: .48, clippingPlanes: [wirePlane] });
-            scene.add(new THREE.LineSegments(wire, material));
-            resources.push(wire, material);
-          } else {
-            const surface = new THREE.MeshStandardMaterial({ color: "#e4e6dc", roughness: .6, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-            const mesh = new THREE.Mesh(geometry, surface);
-            scene.add(mesh);
-            const positions = geometry.getAttribute("position");
-            let noseIndex = -1;
-            // Keep the marker on the face rather than the protruding curls above it.
-            for (let i = 0; i < positions.count; i++) {
-              if (positions.getY(i) < -.1 || positions.getY(i) > .12) continue;
-              if (noseIndex < 0 || positions.getZ(i) > positions.getZ(noseIndex)) noseIndex = i;
-            }
-            if (noseIndex < 0) noseIndex = 0;
-            nose = new THREE.Vector3().fromBufferAttribute(positions, noseIndex);
-            noseNormal = new THREE.Vector3().fromBufferAttribute(geometry.getAttribute("normal"), noseIndex);
-            resources.push(surface);
+          const surface = new THREE.MeshStandardMaterial({ color: "#e8e4dc", roughness: .43, metalness: 0 });
+          const mesh = new THREE.Mesh(geometry, surface);
+          scene.add(mesh);
+          const wire = createSurfaceWire(geometry, screenRight);
+          scene.add(new THREE.Mesh(wire.geometry, wire.material));
+          resources.push(wire.geometry, wire.material);
+          const positions = geometry.getAttribute("position");
+          let noseIndex = -1;
+          // Keep the marker on the face rather than the protruding curls above it.
+          for (let i = 0; i < positions.count; i++) {
+            if (positions.getY(i) < -.35 || positions.getY(i) > .15) continue;
+            if (noseIndex < 0 || positions.getZ(i) > positions.getZ(noseIndex)) noseIndex = i;
           }
+          if (noseIndex < 0) noseIndex = 0;
+          nose = new THREE.Vector3().fromBufferAttribute(positions, noseIndex);
+          noseNormal = new THREE.Vector3().fromBufferAttribute(geometry.getAttribute("normal"), noseIndex);
+          resources.push(surface);
         }
         source.geometry.dispose();
         const materials = Array.isArray(source.material) ? source.material : [source.material];
@@ -126,11 +164,13 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
       if (visible && !document.hidden) {
         orbit.autoRotate = motion.current;
         orbit.update(delta);
-        wirePlane.normal.set(1, 0, 0).applyQuaternion(cam.quaternion);
+        screenRight.set(1, 0, 0).applyQuaternion(cam.quaternion);
         if (nose && noseNormal && hotspot.current) {
           const projected = nose.clone().project(cam);
           const towardCamera = cam.position.clone().sub(nose).normalize().dot(noseNormal);
-          hotspot.current.style.left = `${(projected.x + 1) * element.clientWidth / 2}px`;
+          const markerX = (projected.x + 1) * element.clientWidth / 2;
+          hotspot.current.dataset.side = markerX < 120 ? "right" : "left";
+          hotspot.current.style.left = `${markerX}px`;
           hotspot.current.style.top = `${(1 - projected.y) * element.clientHeight / 2}px`;
           hotspot.current.style.visibility = towardCamera > .25 ? "visible" : "hidden";
         }
