@@ -46,6 +46,7 @@ class View:
     face_frac: float = 0.0
     sharpness: float = 0.0
     warnings: list[str] = field(default_factory=list)
+    weight: float = 1.0               # dokudaki katkı çarpanı (video kareleri < 1)
 
     @property
     def size(self) -> tuple[int, int]:

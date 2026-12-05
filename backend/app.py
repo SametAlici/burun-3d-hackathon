@@ -50,9 +50,9 @@ async def _save(upload: UploadFile | None, path: Path) -> Path | None:
 @app.post("/reconstruct")
 async def reconstruct(
     mode: str = Query("full", pattern="^(full|fast)$"),
-    front: UploadFile = File(...),
-    right45: UploadFile = File(...),
-    left45: UploadFile = File(...),
+    front: UploadFile | None = File(None),       # zorunluluk pipeline'da kontrol edilir (video ön kareyi tamamlayabilir)
+    right45: UploadFile | None = File(None),
+    left45: UploadFile | None = File(None),
     right90: UploadFile | None = File(None),
     left90: UploadFile | None = File(None),
     video: UploadFile | None = File(None),
@@ -70,7 +70,9 @@ async def reconstruct(
             p = await _save(up, in_dir / slot)
             if p is not None:
                 inputs[slot] = p
-        await _save(video, in_dir / "video")  # Görev 9'da kullanılacak
+        vp = await _save(video, in_dir / "video")
+        if vp is not None:
+            inputs["video"] = vp
         meta = await run_in_threadpool(ENGINE.reconstruct, inputs, job_dir, mode)
     except UserError as e:
         shutil.rmtree(job_dir, ignore_errors=True)

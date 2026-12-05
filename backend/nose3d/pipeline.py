@@ -61,8 +61,10 @@ class Engine:
         timings: dict[str, float] = {}
         warnings: list[str] = []
 
+        video_path = inputs.get("video")
         missing = [SLOT_TR[s] for s in REQUIRED if s not in inputs]
-        if missing:
+        # Video varsa eksik ön fotoğrafı videodan tamamlayabiliriz; yoksa zorunlu üçlü şart
+        if missing and not (video_path and missing == [SLOT_TR["front"]]):
             raise UserError([f"Eksik fotoğraf: {', '.join(missing)}."])
 
         images = {slot: load_image(p) for slot, p in inputs.items() if slot in SLOT_TR}
@@ -74,13 +76,40 @@ class Engine:
         warnings += notes
         for v in views.values():
             warnings += v.warnings
-        no_face = [SLOT_TR[s] for s in REQUIRED if views[s].lmk is None]
+
+        # Video: ek açılar (+5 bonus) ve gerekirse ön kare
+        video_views = []
+        if video_path:
+            t = time.time()
+            try:
+                from .video import select_video_views
+
+                photo_yaws = [v.yaw for v in views.values() if v.lmk is not None]
+                pick = select_video_views(video_path, photo_yaws)
+                video_views = pick.views
+                front = views.get("front")
+                if (front is None or front.lmk is None) and pick.front is not None:
+                    pick.front.slot = "front"
+                    pick.front.weight = 1.0
+                    views["front"] = pick.front
+                    warnings = [w for w in warnings if not w.startswith(SLOT_TR["front"])]
+                    warnings.append("Ön fotoğraf videodan alındı.")
+                    video_views = [v for v in video_views if abs(v.yaw - pick.front.yaw) >= 10]
+                timings["video"] = time.time() - t
+            except Exception as e:  # video sorunlu olsa da fotoğraflarla devam
+                print("VİDEO HATASI:", repr(e))
+                warnings.append("Video işlenemedi; yalnız fotoğraflar kullanıldı.")
+
+        no_face = [SLOT_TR[s] for s in REQUIRED if s in views and views[s].lmk is None]
+        if "front" not in views:
+            no_face.insert(0, SLOT_TR["front"])
         if no_face:
             raise UserError([f"{n}: Yüz bulunamadı. Yüzün net göründüğü, iyi ışıklı bir fotoğraf yükleyin."
                              for n in no_face])
+        fit_views = [v for v in views.values() if v.lmk is not None] + video_views
 
         t = time.time()
-        fit = fit_fast(list(views.values()), self.flame, self.emb)
+        fit = fit_fast(fit_views, self.flame, self.emb)
         timings["fit"] = time.time() - t
 
         mode_used = "fast"
@@ -97,8 +126,7 @@ class Engine:
 
                 from .texture import bake_texture
 
-                tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv,
-                                   [v for v in views.values() if v.lmk is not None], fit.cameras,
+                tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views, fit.cameras,
                                    raster=self.raster, device=self.device)
                 texture = Image.fromarray(tex.image)
                 coverage = tex.coverage
@@ -126,7 +154,7 @@ class Engine:
         timings["export"] = time.time() - t
 
         if save_overlays:
-            self._save_overlays(views, fit, job_dir / "overlays")
+            self._save_overlays({v.slot: v for v in fit_views}, fit, job_dir / "overlays")
 
         timings["total"] = time.time() - t0
         meta = {
@@ -136,7 +164,8 @@ class Engine:
             "errors_px": {k: round(v, 2) for k, v in fit.errors_px.items()},
             "texture_coverage": {k: round(v, 3) for k, v in coverage.items()},
             "textured": texture is not None,
-            "yaw": {s: round(v.yaw, 1) for s, v in views.items() if v.lmk is not None},
+            "yaw": {v.slot: round(v.yaw, 1) for v in fit_views},
+            "video_views": len(video_views),
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
             "jaw": fit.jaw.tolist(),

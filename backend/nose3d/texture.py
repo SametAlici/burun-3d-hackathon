@@ -153,7 +153,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         vis = inside & (z <= zb.view(-1)[pix] + 0.0025)
         # Görüntü kenarına yaklaşınca ağırlık azalsın
         edge = torch.minimum(torch.minimum(u, W - 1 - u), torch.minimum(v, H - 1 - v)).clamp(min=0) / (0.06 * max(W, H))
-        w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float()
+        w = cos.clamp(min=0) ** 3 * edge.clamp(max=1.0) * vis.float() * float(getattr(view, "weight", 1.0))
         col = _sample(img, torch.stack([u, v], -1))
         colors.append(col)
         weights.append(w)

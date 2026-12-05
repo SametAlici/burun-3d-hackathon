@@ -101,3 +101,26 @@ Beklenen: `/health` içinde `"uv": true`, kök adres HTML döndürür (arayüz).
 "Demo kafayla dene" ile araçlar, "Ölçüm çizgileri" ve "Pafta PNG" denenebilmeli — kullanıcıya söyle.
 Fotoğraflar `samples/` altına geldiyse İş 4 ve İş 5'i (artık dokulu) de çalıştır; İş 5 özetinde `textured: true` ve
 `texture_coverage` değerlerini kaydet, kullanıcıya `out/run/<kişi>/texture.png` ve `head.glb` dosyalarına bakmasını söyle.
+
+---
+
+## İş 8 — Gerçek kişi: WhatsApp zip'inden uçtan uca (video dahil) · BEKLIYOR
+
+Ön koşul: kullanıcı WhatsApp'tan gelen zip'i laptopta `C:\nose_foto\` klasörüne indirir (ör. `C:\nose_foto\kisi1.zip`).
+Zip'te ön fotoğraf olmayabilir; pipeline ön kareyi videodan alır (video dik çevrilir — telefon dönme etiketi).
+```bash
+cd ~/nose && git pull --rebase && cd backend
+z=$(ls /mnt/c/nose_foto/*.zip | head -1); echo "$z"
+python scripts/prepare_samples.py "$z" ../samples/kisi1
+python scripts/run_folder.py ../samples/kisi1 --mode full
+```
+Sonra sunucuyu yeni kodla yeniden başlat (İş 7'deki gibi) ve API'yi dene:
+```bash
+d=../samples/kisi1/
+curl -s -F right45=@${d}right45.jpg -F left45=@${d}left45.jpg -F video=@$(ls ${d}video.* | head -1) "localhost:8000/reconstruct?mode=full"
+```
+Kayda yaz: prepare_samples tablosu, run_folder JSON özeti (timings, errors_px, yaw, video_views, textured, texture_coverage),
+curl yanıtı. Beklenen: `textured: true`, `video_views` ≥ 3, errors_px çoğunlukla < 10, toplam süre < 60 sn.
+Görselleri COMMIT ETME. Kullanıcıya şunlara bakmasını söyle: `out/run/kisi1/overlays/*.jpg` (mavi mesh çizgileri yüze
+oturuyor mu), `out/run/kisi1/texture.png` (doku), ve laptop tarayıcısında `http://localhost:8000` → yükleme ekranı yerine
+doğrudan sonucu görmek için sunucunun döndürdüğü `job_id` ile `http://localhost:8000/?job=<job_id>` adresi.

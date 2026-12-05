@@ -31,6 +31,10 @@ def main():
             if (folder / f"{slot}{ext}").exists():
                 inputs[slot] = folder / f"{slot}{ext}"
                 break
+    for ext in (".mp4", ".mov", ".m4v", ".MP4", ".MOV"):
+        if (folder / f"video{ext}").exists():
+            inputs["video"] = folder / f"video{ext}"
+            break
     print("girdiler:", {k: v.name for k, v in inputs.items()})
     eng = Engine()
     out = config.OUT_DIR / "run" / folder.name

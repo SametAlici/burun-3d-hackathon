@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { ReconResponse } from "./lib/api";
+import { useEffect, useState } from "react";
+import { getApiBase, type ReconResponse } from "./lib/api";
 import { demoHead, loadServerHead, type HeadData } from "./lib/head";
 import Editor from "./ui/Editor";
 import UploadScreen from "./ui/UploadScreen";
@@ -25,6 +25,25 @@ export default function App() {
       setScreen({ kind: "error", message: `Model yüklenemedi: ${(e as Error).message}` });
     }
   };
+
+  // Adresle doğrudan bir sonucu aç: ?job=<12 hane>&api=<sunucu> (api yoksa kayıtlı/aynı adres)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const job = q.get("job");
+    if (!job || !/^[0-9a-f]{12}$/.test(job)) return;
+    const base = (q.get("api") ?? getApiBase()).replace(/\/+$/, "");
+    const files = `/files/${job}`;
+    (async () => {
+      let meta: { timings?: Record<string, number>; warnings?: string[]; mode_used?: "full" | "fast"; errors_px?: Record<string, number> } = {};
+      try { meta = await (await fetch(`${base}${files}/meta.json`)).json(); } catch { /* meta yoksa da açılır */ }
+      const resp: ReconResponse = {
+        job_id: job, mode_used: meta.mode_used ?? "fast", glb_url: `${files}/head.glb`, regions_url: `${files}/regions.json`,
+        vmap_url: `${files}/vmap.json`, timings: meta.timings ?? {}, warnings: meta.warnings ?? [], errors_px: meta.errors_px ?? {},
+      };
+      await onResult(resp, base, (meta.timings?.total ?? 0) * 1000);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onDemo = () => {
     setScreen({ kind: "loading", label: "Demo kafa hazırlanıyor…" });
