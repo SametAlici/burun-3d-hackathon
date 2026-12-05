@@ -869,6 +869,21 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             tex = tex * (1 - a) + np.minimum(dark, tex) * a
         except Exception as e:  # gölge eklenemezse doku olduğu gibi kalır
             print("BURUN AO HATASI:", repr(e))
+    # Derinleştirilmiş burun deliği boşluğu: iç duvarlar fotoğraflarda görünmez → gerilmiş doku / ten şeritleri yerine
+    # gerçek delik içi gibi koyu kırmızımsı kahve (kenarda yumuşak geçiş)
+    if masks is not None and masks.get("_nostril_w") is not None:
+        try:
+            nw = np.asarray(masks["_nostril_w"], np.float32)
+            nw_t = (torch.as_tensor(nw, device=dev)[tri] * bar).sum(1).cpu().numpy()
+            ng = np.zeros((S, S), np.float32)
+            ng[vi_idx[:, 0], vi_idx[:, 1]] = nw_t
+            ng = cv2.GaussianBlur(ng, (0, 0), 2)
+            a = np.clip((ng - 0.15) / 0.55, 0, 1)
+            a = (a * a * (3 - 2 * a))[..., None] * valid[..., None]
+            inner = np.array([0.11, 0.06, 0.05], np.float32)
+            tex = tex * (1 - 0.95 * a) + inner[None, None, :] * 0.95 * a
+        except Exception as e:
+            print("DELİK İÇİ BOYAMA HATASI:", repr(e))
     # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine
     # fotoğraflardaki net bir saç parçasından alınan tel dokusunu (yüksek frekans) işle. Ana renk dolgudan gelir.
     if masks and "scalp" in masks:

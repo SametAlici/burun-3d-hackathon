@@ -489,6 +489,7 @@ class Engine:
         # Burun delikleri: FLAME delikleri çok sığ → alttan bakışta oval açıklık yerine ince hilal görünüyordu.
         # Delik tabanını içeri it (kenar sabit); dokudaki AO gölgesi sonra tam açıklık gibi koyulaştırır.
         nostril_info = {"applied": False}
+        cavity_w = None
         if config.NOSTRIL_DEEPEN and mode == "full":
             t = time.time()
             try:
@@ -497,6 +498,7 @@ class Engine:
                 new_v, nostril_info = deepen_nostrils(fit.verts, self.flame.faces.cpu().numpy(), self.masks,
                                                       device=self.device, log=print)
                 fit.verts = np.asarray(new_v, np.float32)
+                cavity_w = nostril_info.pop("cavity_w", None)
             except Exception as e:
                 nostril_info = {"applied": False, "error": repr(e)[:200]}
             timings["nostril"] = time.time() - t
@@ -518,7 +520,8 @@ class Engine:
                     if e is not None and np.isfinite(e):
                         v.weight = float(getattr(v, "weight", 1.0)) / (1.0 + (e / 5.0) ** 2)
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
-                                   fit.cameras, masks=self.masks,
+                                   fit.cameras,
+                                   masks=(dict(self.masks, _nostril_w=cavity_w) if cavity_w is not None else self.masks),
                                    raster=self.raster, device=self.device)
                 texture = Image.fromarray(tex.image)
                 coverage = tex.coverage

@@ -128,6 +128,8 @@ def deepen_nostrils(verts: np.ndarray, faces: np.ndarray, masks: dict, depth_mm:
         # Burun sırtının üstüne çıkmasın
         over = out[:, 1] > tip_y + 0.008
         out[over] = v[over]
+        # Doku için boşluk ağırlığı: kenar 0.5 (geçiş), içerisi 1 — delik içi fotoğrafta görünmez, koyu boyanacak
+        info["cavity_w"] = np.where(cav, 0.5 + 0.5 * w, 0.0).astype(np.float32)
         info.update(applied=True, n_left=counts.get("left", 0), n_right=counts.get("right", 0),
                     max_depth_mm=round(float(move.max() * 1000), 2))
         return out.astype(np.asarray(verts).dtype), info
