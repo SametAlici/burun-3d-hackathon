@@ -141,16 +141,23 @@ export function computeAnchors(pos: Float32Array, noseMask?: ArrayLike<number> |
   const supratip = dorsalAt(0.82) >= 0 ? dorsalAt(0.82) : onLine(0.82);
   const columella = nearest(pos, n, [midX, (T[1] + S[1]) / 2, (T[2] + S[2]) / 2 - 0.002], (i) => midline(i, 0.004));
 
-  const side = (sgn: number, yLo: number, yHi: number) =>
-    argBest(n, (i) => mask[i] === 1 && pos[3 * i + 1] >= yLo && pos[3 * i + 1] <= yHi && sgn * (pos[3 * i] - midX) > 0,
-      (i) => sgn * (pos[3 * i] - midX));
+  // Belirli yükseklik bandında (ve istenirse yeterince önde) orta hattan en uzak maske noktası
+  const side = (sgn: number, yLo: number, yHi: number, zMin = -Infinity) => {
+    const best = argBest(n, (i) => mask[i] === 1 && pos[3 * i + 1] >= yLo && pos[3 * i + 1] <= yHi &&
+      pos[3 * i + 2] >= zMin && sgn * (pos[3 * i] - midX) > 0, (i) => sgn * (pos[3 * i] - midX));
+    return best >= 0 ? best : argBest(n, (i) => mask[i] === 1 && pos[3 * i + 1] >= yLo && pos[3 * i + 1] <= yHi &&
+      sgn * (pos[3 * i] - midX) > 0, (i) => sgn * (pos[3 * i] - midX));
+  };
   const alarBaseL = side(1, S[1] - 0.004, S[1] + 0.008);
   const alarBaseR = side(-1, S[1] - 0.004, S[1] + 0.008);
-  const alarRimL = side(1, S[1] + 0.002, T[1]);
-  const alarRimR = side(-1, S[1] + 0.002, T[1]);
+  // Kanat kenarı (lobül): kanat tabanından daha önde kalan en dış nokta
+  const alarRimL = side(1, S[1] + 0.002, T[1], S[2] - 0.004);
+  const alarRimR = side(-1, S[1] + 0.002, T[1], S[2] - 0.004);
   const Rh = get(pos, rhinion);
-  const dorsumL = side(1, Rh[1] - 0.003, Rh[1] + 0.003);
-  const dorsumR = side(-1, Rh[1] - 0.003, Rh[1] + 0.003);
+  // Sırt çizgileri: sırtın üst yüzeyi (rhinion'un en çok 4 mm gerisi). FLAME burun maskesi yan duvarları da
+  // kapsadığından bu filtre olmadan "sırt" yanaklara yakın çıkıyordu (gerçek kafada ±15 mm).
+  const dorsumL = side(1, Rh[1] - 0.003, Rh[1] + 0.003, Rh[2] - 0.004);
+  const dorsumR = side(-1, Rh[1] - 0.003, Rh[1] + 0.003, Rh[2] - 0.004);
 
   return {
     anchors: { midX, tip, nasion, rhinion, supratip, subnasale, columella, alarBaseL, alarBaseR, alarRimL, alarRimR, dorsumL, dorsumR },
@@ -266,7 +273,7 @@ export function buildRig(base: Float32Array, noseMask?: ArrayLike<number> | null
       const d = sub(p, N);
       const t = (d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]) / L2;
       const along = smooth(1 - Math.abs(t - 0.5) / 0.36);
-      const lateral = smooth(1 - Math.abs(p[0] - A.midX) / (halfW * 1.8));
+      const lateral = smooth(1 - Math.abs(p[0] - A.midX) / Math.max(halfW * 2.6, 0.009));
       // yalnız sırt yüzeyi (sırt çizgisinin 4 mm gerisinden önü)
       const tz = N[2] + (T[2] - N[2]) * t;
       const front = smooth(1 - (tz - p[2]) / 0.014);
@@ -317,7 +324,11 @@ export function buildRig(base: Float32Array, noseMask?: ArrayLike<number> | null
       const t = (d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]) / L2;
       w[i] = falloff(Math.abs(t - 0.5), 0.32, 0.1) * (mask[i] ? 1 : maskSoft[i]);
     }
-    fields.dorsumWidth = lateral("dorsumWidth", w);
+    // Çekirdek = sırt çizgileri; onların ötesinde (yan duvarlar) etki 3,5 kat uzaklıkta sıfıra iner
+    const dl = P(A.dorsumL), dr = P(A.dorsumR);
+    const half = Math.max((Math.abs(dl[0] - A.midX) + Math.abs(dr[0] - A.midX)) / 2, 0.002);
+    for (let i = 0; i < n; i++) if (w[i]) w[i] *= falloff(Math.abs(base[3 * i] - A.midX), half * 3.5, half);
+    fields.dorsumWidth = { def: def("dorsumWidth"), w, halfWidth: half, core: [A.dorsumL, A.dorsumR] };
   }
   // 7) Kök: nasion çevresi, ileri
   {
