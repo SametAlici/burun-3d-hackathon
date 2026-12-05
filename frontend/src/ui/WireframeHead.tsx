@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { SCULPTURE_COLOR, SCULPTURE_ROUGHNESS, SCULPTURE_URL } from "../lib/sculpture";
 
 export type HeadView = "front" | "angle" | "profile";
 
@@ -35,7 +36,7 @@ function createSurfaceWire(geometry: THREE.BufferGeometry, screenRight: THREE.Ve
         float line = 1.0 - min(min(edge.x, edge.y), edge.z);
         float halfFade = smoothstep(-0.12, 0.42, dot(worldPosition, screenRight));
         float facing = smoothstep(0.12, 0.85, dot(normalize(worldNormal), normalize(cameraPosition - worldPosition)));
-        float opacity = line * halfFade * facing * 0.40;
+        float opacity = line * halfFade * facing * 0.62;
         gl_FragColor = vec4(wireColor, opacity);
         #include <colorspace_fragment>
       }
@@ -114,7 +115,7 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
     visibility.observe(element);
     resize();
     const resources: { dispose(): void }[] = [];
-    new GLTFLoader().load(`${import.meta.env.BASE_URL}models/david-head.glb`, gltf => {
+    new GLTFLoader().load(SCULPTURE_URL, gltf => {
       const sourceMeshes: THREE.Mesh[] = [];
       gltf.scene.traverse(object => { if (object instanceof THREE.Mesh) sourceMeshes.push(object); });
       const surfaceSource = sourceMeshes[0];
@@ -132,7 +133,7 @@ export default function WireframeHead({ rotating, view, viewRequest }: { rotatin
           geometry.scale(scale, scale, scale);
           if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
           resources.push(geometry);
-          const surface = new THREE.MeshStandardMaterial({ color: "#e8e4dc", roughness: .43, metalness: 0 });
+          const surface = new THREE.MeshStandardMaterial({ color: SCULPTURE_COLOR, roughness: SCULPTURE_ROUGHNESS, metalness: 0 });
           const mesh = new THREE.Mesh(geometry, surface);
           scene.add(mesh);
           const wire = createSurfaceWire(geometry, screenRight);

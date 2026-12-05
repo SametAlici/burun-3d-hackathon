@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { absUrl, type ReconResponse } from "./api";
-import { makeDemoHead } from "./demoHead";
+import { SCULPTURE_COLOR, SCULPTURE_ROUGHNESS, SCULPTURE_URL } from "./sculpture";
 
 export interface HeadData {
   geometry: THREE.BufferGeometry;   // render geometrisi (GLB sırası)
@@ -94,20 +94,54 @@ export function writeToGeometry(head: HeadData, geom: THREE.BufferGeometry, base
   geom.computeBoundingSphere();
 }
 
-export function demoHead(): HeadData {
-  const d = makeDemoHead();
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(d.positions.slice(), 3));
-  geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(d.positions.length), 3));
-  geometry.setAttribute("color", new THREE.BufferAttribute(d.colors, 3));
-  geometry.setIndex(new THREE.BufferAttribute(d.index, 1));
-  const n = d.positions.length / 3;
+/** The landing sculpture in the editor's metre-based, forward-facing frame. */
+export function prepareDemoHead(source: THREE.BufferGeometry): HeadData {
+  const geometry = source.clone().rotateY(Math.PI / 4);
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!;
+  const center = bounds.getCenter(new THREE.Vector3());
+  const scale = .24 / bounds.getSize(new THREE.Vector3()).y;
+  geometry.translate(-center.x, -center.y, -center.z).scale(scale, scale, scale);
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  const positions = Float32Array.from(geometry.getAttribute("position").array);
+  const n = positions.length / 3;
+  const index = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: n }, (_, i) => i);
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  // The cast's curls protrude farther than its nose. Restrict the nose search to the face.
+  const noseMask: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const x = positions[3 * i], y = positions[3 * i + 1], z = positions[3 * i + 2];
+    if (y > .01 || y < -.065 || z < .045) continue;
+    if (((x + .009) / .027) ** 2 + ((y + .025) / .045) ** 2 + ((z - .074) / .038) ** 2 < 1) noseMask.push(i);
+  }
   const head: HeadData = {
-    geometry, material: skinMaterial(true), vmap: Int32Array.from({ length: n }, (_, i) => i),
-    base: d.positions, subPos: d.positions, subIndex: d.index, parents: null, noseMask: d.noseMask, source: "demo",
+    geometry, material: new THREE.MeshStandardMaterial({ color: SCULPTURE_COLOR, roughness: SCULPTURE_ROUGHNESS, metalness: 0 }),
+    vmap: Int32Array.from({ length: n }, (_, i) => i), base: positions, subPos: positions,
+    subIndex: index, parents: null, noseMask, source: "demo",
   };
-  writeToGeometry(head, geometry, d.positions);
   return head;
+}
+
+export async function demoHead(signal?: AbortSignal): Promise<HeadData> {
+  const response = await fetch(SCULPTURE_URL, { signal });
+  if (!response.ok) throw new Error("Örnek heykel yüklenemedi. Lütfen yeniden deneyin.");
+  const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
+  try {
+    signal?.throwIfAborted();
+    gltf.scene.updateMatrixWorld(true);
+    let first: THREE.Mesh | undefined;
+    gltf.scene.traverse(object => { if (!first && object instanceof THREE.Mesh) first = object; });
+    if (!first) throw new Error("Örnek heykel açılamadı. Lütfen yeniden deneyin.");
+    const geometry = first.geometry.clone().applyMatrix4(first.matrixWorld);
+    try { return prepareDemoHead(geometry); }
+    finally { geometry.dispose(); }
+  } finally {
+    gltf.scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      (Array.isArray(object.material) ? object.material : [object.material]).forEach(material => material.dispose());
+    });
+  }
 }
 
 async function fetchJson<T>(url: string, fallback: T): Promise<T> {

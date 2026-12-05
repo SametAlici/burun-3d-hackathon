@@ -12,7 +12,7 @@ import {
 } from "../lib/nose";
 import { computeMeasurements, findExtraAnchors, type Measurements } from "../lib/measure";
 import { makePafta } from "../lib/pafta";
-import { FOV, VIEWS, viewPose } from "../lib/views";
+import { frameHeadPose, VIEWS, viewPose } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
 import ResizableDrawer from "./ResizableDrawer";
@@ -143,11 +143,7 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const poseForView = useCallback((next: ViewId) => {
     const pose = viewPose(next, head.base, rig.anchors);
     if (next !== "bottom") {
-      const bounds = new THREE.Box3().setFromBufferAttribute(head.geometry.getAttribute("position") as THREE.BufferAttribute);
-      const direction = pose.pos.clone().sub(pose.target);
-      const fitDistance = (bounds.max.y - bounds.min.y) * 1.2 / (2 * Math.tan(FOV * Math.PI / 360));
-      pose.target.copy(bounds.getCenter(new THREE.Vector3()));
-      pose.pos.copy(pose.target).add(direction.setLength(Math.max(direction.length(), fitDistance)));
+      return frameHeadPose(pose, head.geometry, head.source === "demo" ? 1.35 : 1.2);
     }
     return pose;
   }, [head, rig]);

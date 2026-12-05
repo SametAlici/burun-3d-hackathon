@@ -27,6 +27,16 @@ export const DISTANCE = 0.5;
 
 export interface CamPose { pos: THREE.Vector3; target: THREE.Vector3 }
 
+/** Centre the whole head and leave room for its silhouette, including a sculpture's curls. */
+export function frameHeadPose(pose: CamPose, geometry: THREE.BufferGeometry, margin = 1.2): CamPose {
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!;
+  const direction = pose.pos.clone().sub(pose.target);
+  const fitDistance = (bounds.max.y - bounds.min.y) * margin / (2 * Math.tan(FOV * Math.PI / 360));
+  const target = bounds.getCenter(new THREE.Vector3());
+  return { target, pos: target.clone().add(direction.setLength(Math.max(direction.length(), fitDistance))) };
+}
+
 export function viewPose(view: ViewId, base: Float32Array, a: Anchors): CamPose {
   const tip = new THREE.Vector3(base[3 * a.tip], base[3 * a.tip + 1], base[3 * a.tip + 2]);
   const target = new THREE.Vector3(a.midX, tip.y + 0.004, tip.z - 0.045);

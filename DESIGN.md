@@ -151,7 +151,7 @@ Renkler beyaz ve serin nötrlerin çevresinde, düşük doygunluklu yeşil-gri v
 
 ### Primary
 - **Derin yeşil (`accent`)**: Simülasyonu keşfet eylemi ve kapanış alanı; ana eylemin hover durumunda `accent-hover` kullanılır.
-- **Tarama yeşili (`mesh-wire`)**: Gerçek David geometrisinin ekranın sağ yarısındaki çizgileri; azami opaklık (0.40), yüzeyin kameraya dönüklüğü ve yumuşak orta geçişle azalır.
+- **Tarama yeşili (`mesh-wire`)**: Gerçek David geometrisinin ekranın sağ yarısındaki çizgileri; azami opaklık (0.62), yüzeyin kameraya dönüklüğü ve yumuşak orta geçişle azalır.
 
 ### Neutral
 - **Serin açık zemin (`page`)**: Sayfanın kesintisiz tabanı.
@@ -220,13 +220,16 @@ Ortadaki kapsül Anasayfa / Nasıl çalışır bağlantılarını taşır; aktif
 
 ### Interactive sculpture
 
-SMK Open'ın yüksek ayrıntılı KAS2232 David başı taraması kaidesi çıkarılarak (119.999 üçgen) yerel GLB olarak kullanılır. Sekiz Taubin geçişi ve düzgün verteks normalleri yüzeyi yumuşatır. Tel kafes aynı yüzeyin üçgen koordinatlarından shader ile üretilir; ayrı, yüzeyi kesen düşük detaylı geometri kullanılmaz. Fildişi malzeme pürüzlülüğü (0.43), metalikliği (0) olur. İnce yeşil çizgiler kamera yönüne göre sağ yarıya (-0.12 / 0.42) aralığında yumuşakça yayılır; azami opaklık (0.40), çizgi kenarı (0.65 türev genişliği) ve yüzey yönüyle azalır. Poz (−0.24 radyan) yukarı eğilir; model yüksekliği (3.7), kamera (34°), portre (38°), piksel oranı üst sınırı (1.75) korunur. Tuval maskesi %72–92 arasında boynu zemine soldurur.
+SMK Open'ın yüksek ayrıntılı KAS2232 David başı taraması kaidesi çıkarılarak (119.999 üçgen) yerel GLB olarak kullanılır. Sekiz Taubin geçişi ve düzgün verteks normalleri yüzeyi yumuşatır. Tel kafes aynı yüzeyin üçgen koordinatlarından shader ile üretilir; ayrı, yüzeyi kesen düşük detaylı geometri kullanılmaz. Fildişi malzeme pürüzlülüğü (0.43), metalikliği (0) olur. İnce yeşil çizgiler kamera yönüne göre sağ yarıya (-0.12 / 0.42) aralığında yumuşakça yayılır; azami opaklık (0.62), çizgi kenarı (0.65 türev genişliği) ve yüzey yönüyle azalır. Poz (−0.24 radyan) yukarı eğilir; model yüksekliği (3.7), kamera (34°), portre (38°), piksel oranı üst sınırı (1.75) korunur. Tuval maskesi %72–92 arasında boynu zemine soldurur.
 
 Sürükleme modeli çevirir; yakınlaştırma ve pan kapalıdır. Ön / 45° / Profil kapsülü ve yörünge üzerindeki üç nokta aynı görünüm seçimini yapar ve otomatik dönüşü durdurur. Kamera hedefleri sırasıyla (0 / π÷4 / π÷2) açılarındadır; başlangıç 45° olur. Döndürme düğmesi otomatik dönüşü yönetir; hız (0.5), sönümleme (0.055) olur. Burun ucu işareti modelle birlikte projekte edilir; yüz kameraya dönükken görünür, düğme kısa açıklamayı açar. Azaltılmış hareket başlangıç dönüşünü kapatır ve tercih değişiklikleri izlenir; CSS geçişleri / animasyonları kaldırılır. Görünmeyen sahnede çizim durur. Yükleme ve hata metinleri okunabilir durum bildirir.
 
 Görünür kaynak bağlantısı **David başı · SMK Open · Public Domain** metnini taşır. Ayrıntılı kaynak, haklar ve işleme kaydı `frontend/public/models/SOURCE.md` içindedir. Heykel örnek modeldir; kişiye özgü rekonstrüksiyon değildir. Önceki Lee Perry-Smith dosyası ve CC BY 3.0 lisansı depoda korunur; güncel anasayfa bu modeli kullanmaz.
 
 ### Studio workspace
+
+Demo girişleri anasayfayla aynı `david-head.glb` dosyasını açar; ayrı prosedürel kafa kullanılmaz. Yerel model asenkron yüklenir; yükleme iptali, Türkçe hata ve yeniden deneme akışı vardır. Düzenleme için yükseklik 0.24 metreye normalleştirilir ve yüz +z yönüne hizalanır. Burun maskesi saç ve yanakları dışarıda tutar; 12 araç, ölçümler, geçmiş ve dışa aktarma aynı heykel geometrisinde çalışır. Bu ölçek örnek simülasyon içindir, kişiye ait metrik tarama değildir. Fildişi malzeme değerleri tanıtımla ortaktır. Demoda tam kafa kadrajı 1.35 pay kullanır; kişisel modelin 1.2 payı değişmez.
+
 
 Yüzer cam başlıkta anasayfanın özgün SVG yüz ikonu ve burun 3D yazısı korunur; logo ayrı bir anasayfa bağlantısıdır. Sağ üstteki kenarlıklı Anasayfa kapsül bağlantısı mobilde de erişilir; dışa aktarma menüsü varken mobilde yalnızca ok ikonu gösterilir. Bağlantı yüksekliği masaüstünde (42px), mobilde (38px); mobilde stüdyo adı rozeti gizlenir. Atmosfer duraklatma düğmesi yanında kalır. Üç bulanık leke (12s / 17s / 15s) sürelerle `translate3d(-6vw,-4vh,0) scale(.9)` ile `translate3d(18vw,14vh,0) scale(1.18)` arasında hareket eder; ikinci leke ters yönde başlar. Arka plan halkası (14s) süreyle ayrı hareket eder. `studio-still` her iki hareketi kapatır. Azaltılmış hareket tercihi başlangıç hareketini kapatır; tercih değişikliği izlenir ve CSS atmosfer animasyonunu devre dışı bırakır. Duraklatma yalnızca dekoratif arka planı yönetir.
 

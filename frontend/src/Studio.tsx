@@ -12,12 +12,21 @@ type Screen =
 
 export default function Studio({ initialDemo = false }: { initialDemo?: boolean }) {
   const [screen, setScreen] = useState<Screen>({ kind: "upload" });
+  const [demoRequest, setDemoRequest] = useState(() => initialDemo && !new URLSearchParams(window.location.search).has("job") ? 1 : 0);
   useEffect(() => {
-    if (!initialDemo || new URLSearchParams(window.location.search).has("job")) return;
-    setScreen({ kind: "loading", label: "Demo kafa hazırlanıyor…" });
-    const timer = window.setTimeout(() => setScreen({ kind: "editor", head: demoHead(), totalMs: null, warnings: [] }), 30);
-    return () => window.clearTimeout(timer);
-  }, [initialDemo]);
+    if (!demoRequest) return;
+    const controller = new AbortController();
+    let loaded: HeadData | undefined;
+    setScreen({ kind: "loading", label: "Örnek heykel hazırlanıyor…" });
+    void demoHead(controller.signal).then(head => {
+      if (controller.signal.aborted) { head.geometry.dispose(); head.material.dispose(); return; }
+      loaded = head;
+      setScreen({ kind: "editor", head, totalMs: null, warnings: [] });
+    }).catch(() => {
+      if (!controller.signal.aborted) setScreen({ kind: "error", message: "Örnek heykel yüklenemedi. Lütfen yeniden deneyin." });
+    });
+    return () => { controller.abort(); loaded?.geometry.dispose(); loaded?.material.dispose(); };
+  }, [demoRequest]);
 
   const onResult = async (resp: ReconResponse, apiBase: string, elapsedMs: number) => {
     const t0 = performance.now();
@@ -51,10 +60,7 @@ export default function Studio({ initialDemo = false }: { initialDemo?: boolean 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const onDemo = () => {
-    setScreen({ kind: "loading", label: "Demo kafa hazırlanıyor…" });
-    setTimeout(() => setScreen({ kind: "editor", head: demoHead(), totalMs: null, warnings: [] }), 30);
-  };
+  const onDemo = () => setDemoRequest(value => value + 1);
 
   if (screen.kind === "upload") return <UploadScreen onResult={onResult} onDemo={onDemo} />;
   if (screen.kind === "editor")

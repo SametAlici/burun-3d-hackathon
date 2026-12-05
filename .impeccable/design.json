@@ -182,7 +182,7 @@
       "surfaceTriangles": 119999,
       "wireTriangles": 119999,
       "smoothing": "8 Taubin passes; smooth vertex normals",
-      "wireOpacity": 0.4,
+      "wireOpacity": 0.62,
       "surfaceRoughness": 0.43,
       "metalness": 0,
       "normalizedHeight": 3.7,
@@ -196,7 +196,18 @@
       "surfaceColor": "#e8e4dc",
       "wireColor": "#4f8e70",
       "wireMethod": "Barycentric shader over identical surface positions; 0.65 derivative-width antialiasing; camera-facing fade",
-      "tiltRadians": -0.24
+      "tiltRadians": -0.24,
+      "demo": {
+        "asset": "models/david-head.glb",
+        "normalizedHeightMetres": 0.24,
+        "surfaceColor": "#e8e4dc",
+        "surfaceRoughness": 0.43,
+        "tools": 12,
+        "noseMask": "Asset-specific face ellipsoid, excluding hair",
+        "cameraMargin": 1.35,
+        "loading": "async; AbortController; Turkish error and retry",
+        "scaleNote": "Illustrative normalized sculpture, not a person-specific metric reconstruction"
+      }
     },
     "homepageLayout": {
       "maxWidth": "1500px",

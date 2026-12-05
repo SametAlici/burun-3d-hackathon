@@ -14,3 +14,7 @@ Changes: the high-resolution 1,083,370-triangle scan is cropped above the pedest
 
 `lee-perry-smith.glb` remains available from the prior design. Source: https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith
 Original scan: Lee Perry-Smith / Infinite-Realities. License: Creative Commons Attribution 3.0 Unported, see `LeePerrySmith_License.txt`.
+
+## Editable studio demo
+
+The demo loads this same GLB, aligns it to the editor frame (+Y up, +Z face forward), normalizes head height to 0.24 m and supplies an asset-specific nose mask for the existing 12 deformation tools. Geometry, source material color and roughness are shared with the landing sculpture. The normalized scale is illustrative, not a measured patient head. No external model generation service is used.

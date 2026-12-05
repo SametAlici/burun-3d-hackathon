@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { download } from "./exporter";
 import type { HeadData } from "./head";
 import { changeList, formatValue, type NoseRig, type ToolValues } from "./nose";
-import { FOV, VIEWS, viewPose } from "./views";
+import { FOV, frameHeadPose, VIEWS, viewPose } from "./views";
 
 export interface PaftaInput {
   head: HeadData;
@@ -270,7 +270,8 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
       ctx.textBaseline = "alphabetic";
       ctx.fillText(view.label, colX + TILE_SIZE / 2, 290);
 
-      const pose = viewPose(view.id, input.rig.base, input.rig.anchors);
+      let pose = viewPose(view.id, input.rig.base, input.rig.anchors);
+      if (input.head.source === "demo" && view.id !== "bottom") pose = frameHeadPose(pose, input.before, 1.35);
       camera.position.copy(pose.pos);
       camera.lookAt(pose.target);
       camera.updateMatrixWorld();
