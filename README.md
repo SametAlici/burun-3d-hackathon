@@ -38,6 +38,7 @@ FLAME dosyaları lisans gereği repoda yoktur: https://flame.is.tue.mpg.de/ adre
 | [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | Türevlenebilir render | NVIDIA Source Code License (ticari olmayan) ⚠️ |
 | [PyTorch](https://pytorch.org/) | Optimizasyon | BSD |
 | [Three.js](https://threejs.org/) | 3D görüntüleme | MIT |
+| [Lee Perry-Smith / Infinite-Realities kafa taraması](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith) | Anasayfadaki örnek tel kafes kafa (hasta verisi değildir) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); kaynak ve lisans `frontend/public/models/` içinde |
 
 ⚠️ = ticari kullanıma izin vermeyen bileşen.
 
