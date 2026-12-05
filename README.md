@@ -32,14 +32,16 @@ FLAME dosyaları lisans gereği repoda yoktur: https://flame.is.tue.mpg.de/ adre
 | [FLAME 2023 Open](https://flame.is.tue.mpg.de/) | Kafa şablonu, sabit topoloji | CC-BY-4.0 |
 | FLAME texture/UV, vertex maskeleri, MediaPipe embedding | UV, burun bölgesi, landmark eşlemesi | FLAME lisansı (araştırma) |
 | [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker) | 478 yüz noktası, poz, iris (ölçek kontrolü) | Apache 2.0 |
-| [MediaPipe Image Segmenter (selfie_multiclass)](https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter) | Profil fotoğraflarında kişi/saç/cilt ayrımı → profil çizgisi | Apache 2.0 |
-| [face-parsing (SegFormer)](https://huggingface.co/jonathandinu/face-parsing) | Yüz/ten maskesi | Ticari olmayan araştırma ⚠️ |
-| [MICA](https://github.com/Zielon/MICA) | Metrik şekil başlangıcı | Ticari olmayan araştırma ⚠️ |
-| [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | Türevlenebilir render | NVIDIA Source Code License (ticari olmayan) ⚠️ |
+| [MediaPipe Image Segmenter (selfie_multiclass)](https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter) | Kişi/saç/ten/kıyafet ayrımı → profil çizgisi, yüz siluet iyileştirmesi, kulak hizalama, saç hacmi, doku maskeleri | Apache 2.0 |
+| [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | Doku izdüşümünde kesin görünürlük (rasterizasyon) | NVIDIA Source Code License (ticari olmayan) ⚠️ |
 | [PyTorch](https://pytorch.org/) | Optimizasyon | BSD |
 | [Three.js](https://threejs.org/) | 3D görüntüleme | MIT |
 
 ⚠️ = ticari kullanıma izin vermeyen bileşen.
+
+Gerçek akış: MediaPipe (478 nokta + segmentasyon) → çok-görüşlü FLAME landmark fit → profil ve tüm yüz siluet
+ince ayarı + kulak hizalama + saç hacmi → nvdiffrast görünürlüklü UV doku (renk eşitleme, UV hizalama, iki bantlı
+harmanlama) → Loop alt bölümleme → GLB. Ek eğitilmiş model kullanılmaz; MICA ve SegFormer denenmedi/kullanılmıyor.
 
 ## Gizlilik
 

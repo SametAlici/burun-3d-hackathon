@@ -21,9 +21,9 @@ docs/                      Görev listeleri ve durum kayıtları.
 ```
 
 Backend akışı (hedef toplam < 60 sn, RTX 5060):
-1. Kalite kontrolü (MediaPipe, yaw, bulanıklık) → 2. 478 landmark + face-parsing maskesi →
-3. MICA ile metrik FLAME β başlangıcı → 4. Çok-görüşlü FLAME fitting (landmark + siluet + burun kontürü) →
-5. Burun bölgesi vertex ofseti (Laplacian düzgünlük) → 6. UV doku izdüşümü + harmanlama → 7. GLB + regions.
+1. Kalite kontrolü (MediaPipe, yaw, bulanıklık) → 2. 478 landmark + MediaPipe segmentasyon →
+3. Çok-görüşlü FLAME landmark fitting → 4. Profil + tüm yüz siluet ince ayarı, kulak hizalama, saç hacmi →
+5. Burun/göz kapağı vertex ofseti (Laplacian düzgünlük) → 6. UV doku izdüşümü + harmanlama → 7. GLB + regions.
 
 İki mod: `mode=fast` (yalnız landmark fitting, render yok, < 15 sn — YEDEK, asla sıfır çıktı verme)
 ve `mode=full`. full 10 dakikayı aşarsa veya hata verirse otomatik fast'e düşer.
