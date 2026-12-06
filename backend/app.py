@@ -116,7 +116,8 @@ async def reconstruct(
         saved = {}
         for item in filter(None, cfg.split(",")):
             key, _, val = item.partition(":")
-            if key in ("FACE_SIL", "EAR_FIT", "HAIR", "UV_ALIGN", "PHOTOMETRIC", "NECK_TAPER", "NOSTRIL_DEEPEN") and val in ("0", "1"):
+            if key in ("FACE_SIL", "EAR_FIT", "HAIR", "UV_ALIGN", "PHOTOMETRIC", "NECK_TAPER", "NOSTRIL_DEEPEN",
+                       "NOSE_SIL") and val in ("0", "1"):
                 saved[key] = getattr(config, key)
                 setattr(config, key, int(val))
         try:

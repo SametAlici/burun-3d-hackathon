@@ -747,6 +747,12 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         if eye_lock.any():
             k_e = ((cos - 0.55) / 0.2).clamp(0, 1)
             w = torch.where(eye_lock, w * k_e * k_e * (3 - 2 * k_e), w)
+            # Kötü oturan ek fotoğraf / video karesi (hizası > TEX_EYE_MAX_ERR_PX) göz bölgesine hiç katılmaz:
+            # birkaç px kayık kaş/kirpik ön fotoğrafınkinin üstüne binip çift kaş ve grileşmiş göz yapıyordu.
+            err = getattr(view, "align_err", None)
+            if (has_front and err is not None and err > config.TEX_EYE_MAX_ERR_PX
+                    and view.slot not in ("front", "right45", "left45")):
+                w = torch.where(eye_lock, torch.zeros_like(w), w)
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
             w = torch.where(strict, w * k_s * k_s * (3 - 2 * k_s), w)

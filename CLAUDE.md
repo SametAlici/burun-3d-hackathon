@@ -14,7 +14,8 @@ frontend/  (Mac'ler)       React + Vite + Three.js (react-three-fiber). Yükleme
                            karşılaştırma, ölçüm, pafta, dışa aktarma. Burun deformasyonu TAMAMEN tarayıcıda.
 backend/   (GPU laptop)    Python 3.10 + PyTorch cu128 + nvdiffrast + MediaPipe + FastAPI. WSL2 Ubuntu,
                            RTX 5060 8 GB. Fotoğraftan dokulu FLAME kafa üretir.
-assets/regions/            12 burun aracının FLAME vertex bölgeleri (JSON) — git'te.
+                           (Burun bölgesi: sunucu her iş için regions.json → nose_mask gönderir; 12 aracın
+                           ağırlıkları tarayıcıda frontend/src/lib/nose.ts içinde hesaplanır. assets/regions/ yok.)
 backend/assets/flame/      FLAME dosyaları — LİSANS gereği git'e KONMAZ (.gitignore).
 setup/                     Kurulum betikleri (wsl_setup.sh, check_gpu.py).
 docs/                      Görev listeleri ve durum kayıtları.
@@ -26,7 +27,8 @@ Backend akışı (hedef toplam < 60 sn, RTX 5060):
 5. Burun/göz kapağı vertex ofseti (Laplacian düzgünlük) → 6. UV doku izdüşümü + harmanlama → 7. GLB + regions.
 
 İki mod: `mode=fast` (yalnız landmark fitting, render yok, < 15 sn — YEDEK, asla sıfır çıktı verme)
-ve `mode=full`. full 10 dakikayı aşarsa veya hata verirse otomatik fast'e düşer.
+ve `mode=full`. full hata verirse otomatik fast'e düşer. Süre bütçesi (`NOSE_TIME_BUDGET_S`, varsayılan 420 sn)
+aşılırsa fast'e düşülmez: profil ince ayarı kesilir, fotometrik ayar atlanır, doku yine üretilir.
 
 **Arayüz şartnamesi:** `docs/ARAYUZ.md` (organizasyonun örnek sunumundaki "Araçlar" ekranı birebir referans).
 
@@ -64,7 +66,7 @@ GLB'deki vertex sırası FLAME topolojisi ile aynı kalır (subdivision yapılı
 
 - **GPU laptop ajanı** yalnızca `backend/`, `setup/`, `docs/LAPTOP_DURUM.md` dosyalarına dokunur.
   Görev listesi: `docs/LAPTOP_GOREVLERI.md`.
-- **Mac tarafı** `frontend/`, `assets/regions/` üzerinde çalışır.
+- **Mac tarafı** `frontend/` üzerinde çalışır (backend kodunu da Mac yazar; laptop `docs/CALISTIR.md` kuyruğunu çalıştırır).
 - Ortak dosyalar (bu dosya, README) için küçük ve ayrı commit.
 - Her push'tan önce `git pull --rebase`. Küçük ve sık commit.
 - Takıldığın yeri ve ölçtüğün süreleri `docs/LAPTOP_DURUM.md`'ye yaz ve push'la; diğer taraf oradan okur.
