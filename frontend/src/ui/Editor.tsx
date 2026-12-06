@@ -58,6 +58,7 @@ import ResizableDrawer from "./ResizableDrawer";
 import useViewerFullscreen from "./useViewerFullscreen";
 import NoseTemplateCatalog from "./NoseTemplateCatalog";
 import { NOSE_TEMPLATES, type NoseTemplate } from "./noseTemplates";
+import { fitTemplate } from "../lib/templateFit";
 
 const fmtDeg = (v: number): string => `${Math.round(v)}°`;
 const fmtMm = (v: number): string => `${v.toFixed(1).replace(".", ",")} mm`;
@@ -503,7 +504,9 @@ export default function Editor({
   const selectTemplate = (template: NoseTemplate) => {
     // Şablonun araç değerleri hazır ayar olarak uygulanır (geri al/ileri al geçmişine girer)
     setSelectedTemplateId(template.id);
-    applyPreset({ id: `template-${template.id}`, label: template.name, values: template.values, view: template.view });
+    // Kişinin kendi burnu ölçülüp şablonun hedef aralıklarına göre araç değerleri hesaplanır
+    const values = fitTemplate(rig, head.base, extraAnchors, template.target);
+    applyPreset({ id: `template-${template.id}`, label: template.name, values, view: template.view });
   };
 
   const poseForView = useCallback(
