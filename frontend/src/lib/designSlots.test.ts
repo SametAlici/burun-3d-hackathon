@@ -111,6 +111,30 @@ describe("kişiye özel kalıcı tasarımlar", () => {
     expect(currentDesignValues(state).hump).toBe(-2);
     saveDesigns("job", state, storage); expect(loadDesigns("job", storage).saved).toEqual(state.saved);
   });
+  it("boş eski A/B/C profilleri isimleri değişmiş olsa da başlangıç listesine eklenmez", () => {
+    const storage = memoryStorage();
+    storage.records.set(designStorageKey("job"), JSON.stringify({ version: 1, selection: "A", names: { A: "dene" }, slots: { A: zeroValues(), B: zeroValues(), C: zeroValues() } }));
+    const state = loadDesigns("job", storage);
+    expect(state.saved).toEqual([]);
+    expect(state.selection).toBe("draft");
+    expect(loadDesigns("new-job", storage).saved).toEqual([]);
+  });
+  it("daha önce taşınmış boş profilleri temizler; yeni kullanıcı kaydı sıfır olsa bile korunur", () => {
+    const storage = memoryStorage();
+    storage.records.set(designStorageKey("job"), JSON.stringify({ version: 2, selection: "legacy-A", draft: values(-1.5), saved: [
+      { id: "legacy-A", name: "dene", values: zeroValues() },
+      { id: "legacy-B", name: "Dengeli", values: zeroValues() },
+      { id: "legacy-C", name: "Belirgin", values: zeroValues() },
+      { id: "design-user", name: "deneme", values: zeroValues() },
+      { id: "legacy-ABC", name: "Benim kaydım", values: zeroValues() },
+    ] }));
+    const state = loadDesigns("job", storage);
+    expect(state.saved.map((item) => item.name)).toEqual(["deneme", "Benim kaydım"]);
+    expect(state.selection).toBe("draft");
+    expect(state.draft.values.hump).toBe(-1.5);
+    saveDesigns("job", state, storage);
+    expect(loadDesigns("job", storage).saved).toEqual(state.saved);
+  });
   it("bozuk JSON/sürüm güvenli başlangıca döner", () => {
     const storage = memoryStorage();
     for (const raw of ["{bad", "null", '{"version":99,"saved":[]}', '[]']) {

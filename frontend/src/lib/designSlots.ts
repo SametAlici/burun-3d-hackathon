@@ -41,6 +41,8 @@ function parseValues(raw: unknown): ToolValues | null {
 }
 
 const ORIGINAL_VALUES = zeroValues();
+const isEmptyLegacyDesign = (id: string, values: ToolValues): boolean =>
+  /^legacy-[ABC]$/.test(id) && areToolValuesEqual(values, ORIGINAL_VALUES);
 
 export function currentDesignValues(state: DesignState): ToolValues {
   if (state.selection === "before") return ORIGINAL_VALUES;
@@ -57,7 +59,9 @@ export function loadDesigns(jobId: string | null, storage?: Pick<Storage, "getIt
     if (data?.version === 1 && data.slots && typeof data.slots === "object") {
       for (const [id, label] of [["A", "Minimal"], ["B", "Dengeli"], ["C", "Belirgin"]]) {
         const values = parseValues(data.slots[id]);
-        if (values) result.saved.push({ id: `legacy-${id}`, name: typeof data.names?.[id] === "string" ? cleanName(data.names[id]) || label : label, values });
+        if (values && !isEmptyLegacyDesign(`legacy-${id}`, values)) {
+          result.saved.push({ id: `legacy-${id}`, name: typeof data.names?.[id] === "string" ? cleanName(data.names[id]) || label : label, values });
+        }
       }
       const selected = result.saved.find((item) => item.id === `legacy-${data.selection}`);
       if (selected) { result.selection = selected.id; result.draft = draft(selected.values); }
@@ -72,7 +76,7 @@ export function loadDesigns(jobId: string | null, storage?: Pick<Storage, "getIt
       if (!item || !validId(item.id) || seen.has(item.id) || typeof item.name !== "string") continue;
       const name = cleanName(item.name);
       const values = parseValues(item.values);
-      if (!name || !values) continue;
+      if (!name || !values || isEmptyLegacyDesign(item.id, values)) continue;
       seen.add(item.id);
       result.saved.push({ id: item.id, name, values });
     }
