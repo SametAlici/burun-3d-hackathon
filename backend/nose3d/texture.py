@@ -1181,6 +1181,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 ng = ng * _smoothstep((0.86 - nose_ao_grid) / 0.30)
                 _dbg["cav_px_before"] = _ng0
                 _dbg["cav_px_after"] = float((ng > 0.3).sum())
+            medial_paint = None
             # Deliğin direğe bakan iç (medial) duvarı: alttan bakınca direğin yan yüzü gibi görünür; gerçekte
             # girişte ten rengidir. Boşluk boyaması orada iki koyu çubuk ("4 delik") yapıyordu → iç duvarda
             # (deliğin merkezinden orta hatta daha yakın ve yana, deliğe dönük normal) boyama kademeli zayıflar.
@@ -1200,9 +1201,10 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                     facing = _smoothstep((sgn * nxg + 0.05) / 0.35)
                     medial_w = medial_pos * facing
                     _m0 = float((ng > 0.3).sum())
-                    # İç duvar silinmez (altındaki fotoğraf koyuluğu açığa çıkıyordu): delik girişi (vestibül) tonuyla
-                    # boyanır — boşluk ağırlığı ~0.40'a sabitlenir → sıcak ten rengi, derin koyu kahve yok
-                    ng = ng * (1.0 - medial_w) + medial_w * np.clip(ng * 3.0, 0.0, 0.40)
+                    # İç duvar boşluk boyamasından çıkarılır ve aşağıda direğin kendi teniyle (hafif gölgeli) boyanır:
+                    # yalnız silmek altındaki fotoğraf koyuluğunu açığa çıkarıyor, giriş tonu ise kırmızı şerit yapıyordu
+                    medial_paint = medial_w * _smoothstep(ng / 0.10)     # iç duvarın boşluk sayılan kısmı
+                    ng = ng * (1.0 - medial_w)
                     _dbg["cav_medial_w"] = float((medial_w > 0.5).sum())
             except Exception as e:
                 print("DELİK İÇ DUVAR HATASI:", repr(e))
@@ -1221,6 +1223,10 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 else:
                     nose_skin_ref = np.array([0.62, 0.44, 0.36], np.float32)
             tex = shade_nostril_cavity(tex, ng, nose_skin_ref, valid=valid)
+            if medial_paint is not None and float(medial_paint.max()) > 1e-3:
+                mp = cv2.GaussianBlur(medial_paint.astype(np.float32), (0, 0), 1.2)
+                a_m = np.clip(0.92 * mp, 0.0, 1.0)[..., None]
+                tex = tex * (1.0 - a_m) + (nose_skin_ref * 0.86)[None, None, :] * a_m
         except Exception as e:
             print("DELİK İÇİ BOYAMA HATASI:", repr(e))
     # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine
