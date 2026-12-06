@@ -1196,11 +1196,11 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                     nxg[vi_idx[:, 0], vi_idx[:, 1]] = N[:, 0].cpu().numpy()
                     sgn = np.sign(xg)
                     c_abs = np.where(xg > 0, float(np.abs(cx_l.mean())), float(np.abs(cx_r.mean())))
-                    medial_pos = _smoothstep((c_abs - np.abs(xg)) / 0.002)
-                    facing = _smoothstep((sgn * nxg - 0.15) / 0.35)
+                    medial_pos = _smoothstep((c_abs - np.abs(xg) + 0.0005) / 0.0025)
+                    facing = _smoothstep((sgn * nxg + 0.05) / 0.35)
                     medial_w = medial_pos * facing
                     _m0 = float((ng > 0.3).sum())
-                    ng = ng * (1.0 - 0.85 * medial_w)
+                    ng = ng * (1.0 - medial_w)
                     _dbg["cav_medial_removed"] = _m0 - float((ng > 0.3).sum())
             except Exception as e:
                 print("DELİK İÇ DUVAR HATASI:", repr(e))
