@@ -784,6 +784,8 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
         sub_y = float(Pn[near_mid, 1].min()) if near_mid.any() else float(Pn[:, 1].min())
         cut_y = sub_y + float(config.NOSE_SIL_BASE_FRAC) * max(tip_y - sub_y, 0.0)
         keep = ~((np.abs(Pn[:, 0] - mid_x) < 0.007) & (Pn[:, 1] < cut_y))
+        # Kök/üst sırt hariç: 45°'de bu kısmın dış hattı göz çukuru/kaşla karışıyor (Kişi 1'de kök 2,1→3,4 mm kötüleşti)
+        keep &= Pn[:, 1] < tip_y + float(config.NOSE_SIL_TOP_MM) / 1000.0
         nose_sel_t = torch.as_tensor(ni[keep], device=dev)
         for i, slot, wv, ft in lm_sil:
             yaw_i = abs(float(getattr(lmv[i], "yaw", 0.0)))

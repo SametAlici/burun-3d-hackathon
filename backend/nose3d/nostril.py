@@ -14,6 +14,9 @@ import numpy as np
 DEPTH_MM = 2.6          # en derin noktada içeri itme (mm — dik siyah duvar yapmadan doğal açıklık)
 AO_SEED = 0.80          # bu değerin altındaki AO → delik tohumu
 MID_GAP_M = 0.0015      # kolumella şeridi (orta hat ±1,5 mm) korunur
+PHOTO_DARK_RATIO = 0.55     # alttan fotoğrafta delik: yerel burun teninin bu oranından koyu
+PHOTO_MID_GAP_M = 0.0010    # fotoğraf modunda kolumella şeridi (gerçek kolumella FLAME'inkinden ince)
+PHOTO_MAX_ERR_PX = 8.0      # alttan görünüm bundan kötü oturduysa fotoğraf kullanılmaz
 
 
 def _normals(v: np.ndarray, f: np.ndarray) -> np.ndarray:
@@ -55,9 +58,75 @@ def _largest_component(sel: np.ndarray, nb: list[np.ndarray]) -> np.ndarray:
     return out
 
 
+def photo_nostril_seeds(v: np.ndarray, vn: np.ndarray, cand: np.ndarray, mid_x: float, image: np.ndarray,
+                        cam: dict, nb: list[np.ndarray], info: dict) -> np.ndarray | None:
+    """Alttan fotoğraftaki gerçek delik (koyu) alanına düşen aday vertex'ler. Güvenilmezse None (AO yöntemine dönülür).
+
+    FLAME'in delik çukuru küçük ve yuvarlak; gerçek delikler daha büyük, damla biçimli. Delik ağzını fotoğraftaki koyu
+    bölgeye göre seçmek hem geometriyi (derinleştirme) hem dokuyu (delik boyaması / direk temizliği) gerçeğe uydurur.
+    """
+    R = np.asarray(cam["R"], np.float64)
+    t = np.asarray(cam["t"], np.float64)
+    H, W = image.shape[:2]
+    Xc = v @ R.T + t
+    z = np.clip(Xc[:, 2], 1e-3, None)
+    u = cam["f"] * Xc[:, 0] / z + cam["cx"]
+    w = cam["f"] * Xc[:, 1] / z + cam["cy"]
+    n_cam = vn @ R.T
+    to_cam = -Xc / np.maximum(np.linalg.norm(Xc, axis=1, keepdims=True), 1e-9)
+    facing = (n_cam * to_cam).sum(1) > 0.10
+    inside = (u >= 2) & (u < W - 2) & (w >= 2) & (w < H - 2)
+    sel = cand & facing & inside
+    if sel.sum() < 20:
+        info["photo_reason"] = "alttan görünen aday az"
+        return None
+    img = np.asarray(image, np.float32)
+    lum = (0.2126 * img[..., 0] + 0.7152 * img[..., 1] + 0.0722 * img[..., 2]) / 255.0
+    lum_s = np.asarray(__import__("cv2").blur(lum, (3, 3)))
+    ids = np.nonzero(sel)[0]
+    lv = lum_s[np.round(w[ids]).astype(int), np.round(u[ids]).astype(int)]
+    skin = float(np.percentile(lv, 80))
+    if skin < 0.18:
+        info["photo_reason"] = "burun tabanı çok karanlık"
+        return None
+    thr = PHOTO_DARK_RATIO * skin
+    dark_ids = ids[lv < thr]
+    frac = len(dark_ids) / max(len(ids), 1)
+    info["photo_dark_frac"] = round(frac, 3)
+    if not (0.04 <= frac <= 0.55):
+        info["photo_reason"] = f"koyu oran makul değil ({frac:.2f})"
+        return None
+    dark = np.zeros(len(v), bool)
+    dark[dark_ids] = True
+    dark &= np.abs(v[:, 0] - mid_x) > PHOTO_MID_GAP_M
+    out = np.zeros(len(v), bool)
+    for side, sgn in (("left", 1.0), ("right", -1.0)):
+        s = dark & ((v[:, 0] - mid_x) * sgn > 0)
+        if s.sum() < 3:
+            info["photo_reason"] = f"{side} delik fotoğrafta bulunamadı"
+            return None
+        comp = _largest_component(s, nb)
+        out |= comp
+        info[f"photo_{side}"] = int(comp.sum())
+    na, nr = info.get("photo_left", 0), info.get("photo_right", 0)
+    if max(na, nr) > 3.0 * max(min(na, nr), 1):
+        info["photo_reason"] = "sol/sağ delik çok farklı (gölge/poz şüphesi)"
+        return None
+    # Hafif büyütme: koyuluğun yumuşak kenarı (eşiğin %130'una kadar) da ağza katılsın
+    soft = np.zeros(len(v), bool)
+    soft[ids[lv < thr * 1.3]] = True
+    grow = out.copy()
+    for i in np.nonzero(out)[0]:
+        for j in nb[i]:
+            if soft[j] and abs(v[j, 0] - mid_x) > PHOTO_MID_GAP_M:
+                grow[j] = True
+    return grow
+
+
 def deepen_nostrils(verts: np.ndarray, faces: np.ndarray, masks: dict, depth_mm: float = DEPTH_MM,
                     ao: np.ndarray | None = None, device=None,
-                    log: Callable[..., Any] | None = print) -> tuple[np.ndarray, dict]:
+                    log: Callable[..., Any] | None = print, bottom_image: np.ndarray | None = None,
+                    bottom_cam: dict | None = None, bottom_err: float | None = None) -> tuple[np.ndarray, dict]:
     """verts (V,3) metre → (yeni verts, info). `ao` verilmezse texture.vertex_ao ile hesaplanır."""
     info: dict[str, Any] = {"applied": False}
     try:
@@ -86,7 +155,21 @@ def deepen_nostrils(verts: np.ndarray, faces: np.ndarray, masks: dict, depth_mm:
         seeds = cand & (ao < AO_SEED) & (np.abs(v[:, 0] - mid_x) > MID_GAP_M)
         cav = np.zeros(n, bool)
         counts = {}
-        for side, sgn in (("left", 1.0), ("right", -1.0)):
+        photo_cav = None
+        if bottom_image is not None and bottom_cam is not None:
+            if bottom_err is not None and np.isfinite(bottom_err) and bottom_err > PHOTO_MAX_ERR_PX:
+                info["photo_reason"] = f"alttan görünüm kötü oturdu ({bottom_err:.1f} px)"
+            else:
+                try:
+                    photo_cav = photo_nostril_seeds(v, vn, cand, mid_x, bottom_image, bottom_cam, nb, info)
+                except Exception as pe:
+                    info["photo_reason"] = repr(pe)[:120]
+                    photo_cav = None
+        info["from_photo"] = photo_cav is not None
+        if photo_cav is not None:
+            cav = photo_cav
+            counts = {"left": info.get("photo_left", 0), "right": info.get("photo_right", 0)}
+        for side, sgn in (() if photo_cav is not None else (("left", 1.0), ("right", -1.0))):
             s = seeds & ((v[:, 0] - mid_x) * sgn > 0)
             if s.sum() < 3:
                 counts[side] = 0

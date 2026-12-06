@@ -269,8 +269,9 @@ class Engine:
             warnings.append(f"En fazla {MAX_EXTRA_VIEWS} ek fotoğraf kullanılabilir; {dropped} fotoğraf atlandı.")
 
         missing = [SLOT_TR[s] for s in REQUIRED if s not in inputs]
-        # Video veya ek fotoğraf varsa eksik ön fotoğrafı tamamlayabiliriz; yoksa zorunlu üçlü şart
-        if missing and not ((video_path or extra_paths) and missing == [SLOT_TR["front"]]):
+        # Video varsa eksik ön/çapraz fotoğraflar videodan tamamlanır (yalnız videodan üretim);
+        # yalnız ek fotoğraf varsa yalnız ön fotoğraf tamamlanabilir; ikisi de yoksa zorunlu üçlü şart
+        if missing and not video_path and not (extra_paths and missing == [SLOT_TR["front"]]):
             raise UserError([f"Eksik fotoğraf: {', '.join(missing)}."])
 
         images_hi = {}
@@ -326,19 +327,26 @@ class Engine:
                 photo_yaws = [v.yaw for v in views.values() if v.lmk is not None] + [v.yaw for v in extra_lmk_views]
                 pick = select_video_views(video_path, photo_yaws)
                 video_views = pick.views
-                front = views.get("front")
-                if (front is None or front.lmk is None) and pick.front is not None:
-                    pick.front.slot = "front"
-                    pick.front.weight = 1.0
-                    views["front"] = pick.front
-                    warnings = [w for w in warnings if not w.startswith(SLOT_TR["front"])]
-                    warnings.append("Ön fotoğraf videodan alındı.")
-                    video_views = [v for v in video_views if abs(v.yaw - pick.front.yaw) >= 10]
+                for slot_v, cand in (("front", pick.front), ("right45", pick.right45), ("left45", pick.left45)):
+                    cur = views.get(slot_v)
+                    if (cur is None or cur.lmk is None) and cand is not None:
+                        video_views = [v for v in video_views if v is not cand and abs(v.yaw - cand.yaw) >= 10]
+                        cand.slot = slot_v
+                        cand.weight = 1.0
+                        views[slot_v] = cand
+                        warnings = [w for w in warnings if not w.startswith(SLOT_TR[slot_v])]
+                        warnings.append(f"{SLOT_TR[slot_v]} videodan alındı.")
                 timings["video"] = time.time() - t
             except Exception as e:  # video sorunlu olsa da fotoğraflarla devam
                 print("VİDEO HATASI:", repr(e))
                 warnings.append("Video işlenemedi; yalnız fotoğraflar kullanıldı.")
 
+        if video_path:
+            still = [s for s in ("right45", "left45") if s not in views or views[s].lmk is None]
+            if still:
+                raise UserError([f"{SLOT_TR[s]}: Videoda bu açı bulunamadı. Videoda başınızı yavaşça önce bir yana, "
+                                 f"sonra diğer yana yaklaşık 45° çevirin ya da çapraz fotoğrafları yükleyin."
+                                 for s in still])
         no_face = [SLOT_TR[s] for s in REQUIRED if s in views and views[s].lmk is None]
         if "front" not in views:
             no_face.insert(0, SLOT_TR["front"])
@@ -538,8 +546,14 @@ class Engine:
             try:
                 from .nostril import deepen_nostrils
 
-                new_v, nostril_info = deepen_nostrils(fit.verts, self.flame.faces.cpu().numpy(), self.masks,
-                                                      device=self.device, log=print)
+                bv = views.get("bottom")
+                use_bottom = bool(config.NOSTRIL_FROM_BOTTOM) and bv is not None and bv.lmk is not None \
+                    and "bottom" in fit.cameras
+                new_v, nostril_info = deepen_nostrils(
+                    fit.verts, self.flame.faces.cpu().numpy(), self.masks, device=self.device, log=print,
+                    bottom_image=bv.image if use_bottom else None,
+                    bottom_cam=fit.cameras.get("bottom") if use_bottom else None,
+                    bottom_err=fit.errors_px.get("bottom") if use_bottom else None)
                 fit.verts = np.asarray(new_v, np.float32)
                 cavity_w = nostril_info.pop("cavity_w", None)
             except Exception as e:
@@ -580,7 +594,9 @@ class Engine:
                             v.weight = float(getattr(v, "weight", 1.0)) * float(np.clip(r, 0.05, 1.0)) ** 2
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
                                    fit.cameras,
-                                   masks=(dict(self.masks, _nostril_w=cavity_w) if cavity_w is not None else self.masks),
+                                   masks=(dict(self.masks, _nostril_w=cavity_w,
+                                               _nostril_photo=bool(nostril_info.get("from_photo")))
+                                          if cavity_w is not None else self.masks),
                                    raster=self.raster, device=self.device)
                 texture = Image.fromarray(tex.image)
                 coverage = tex.coverage

@@ -35,9 +35,9 @@ Gemini 4 Neon (High), yalnızca test senaryosu taslağı çıkarmak için kullan
 
 ### Bu dalda alınan sonuçlar
 
-- Frontend: **121 test geçti**; `npm run build:backend` başarılı ve dağıtım dosyaları yenilendi.
+- Frontend: **124 test geçti**; `npm run build:backend` başarılı ve dağıtım dosyaları yenilendi.
 - İlgili backend paketi: **28 test geçti** (`test_close_neck`, `test_region_material`, `test_mouth`, `test_subdivide`, `test_texture`). Yeni eklenen yedi test bu pakete dahildir.
-- Güncel `main` (`6f3327c`) ile rebase sonrası tam backend: **125 geçti, 2 başarısız, 1 atlandı, 1 beklenen başarısızlık**. `test_bench_all_sends_non_slot_images_as_extra` Windows'un dosya adı sıralamasından, `test_performance_k8_t3m_under_budget` bu CPU ortamının 0.3 saniye eşiğini aşmasından etkilenir. Her iki hata başlangıç commit'i `1f001d0` kopyasında da yeniden üretilmiştir; testler veya eşikler bu özellik için değiştirilmemiştir.
+- Güncel `main` (`8b925b9`) ile birleştirme sonrası tam backend: **127 geçti, 2 başarısız, 1 atlandı, 1 beklenen başarısızlık**. `test_bench_all_sends_non_slot_images_as_extra` Windows'un dosya adı sıralamasından, `test_performance_k8_t3m_under_budget` bu CPU ortamının 0.3 saniye eşiğini aşmasından etkilenir. Her iki hata başlangıç commit'i `1f001d0` kopyasında da yeniden üretilmiştir; testler veya eşikler bu özellik için değiştirilmemiştir.
 - Gerçek WebGL sentetik yüzey kontrolü: eski/yeni haritasız shader arasında **0 değişen piksel kanalı**; kornea kontrolünde **iki ayrı ışık bölgesi** saptandı.
 - Sentetik GLB/PNG ile gerçek istemci akışında 512px bölge dokusu `flipY=false` ve `NoColorSpace` ile yüklendi. Yeni fotoğraflara geçişte doku bir kez dispose edildi. Eski haritasız işte bölge dokusu için **0 ağ isteği** yapıldı.
 - Standart ve gereksinim denetimleri: bulgu yok. Gerçek kişi/GPU sonucu aşağıdaki ekip kontrolüne bırakılmıştır.

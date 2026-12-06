@@ -614,6 +614,14 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     N = torch.nn.functional.normalize((VN[tri] * bar[..., None]).sum(1), dim=-1)
     T = P.shape[0]
 
+    # Fotoğraf modu (alttan fotoğraftan seçilmiş delik ağzı): delik içi texel'leri doğrudan alttan fotoğraftan alınır
+    nostril_photo = bool(masks and masks.get("_nostril_photo") and masks.get("_nostril_w") is not None)
+    cav_tex = None
+    if nostril_photo:
+        nw_v = torch.as_tensor(np.asarray(masks["_nostril_w"], np.float32), device=dev)
+        cav_tex = (nw_v[tri] * bar).sum(1) > 0.02                    # deliğin vestibül + iç kısmı (kenar hariç)
+        _dbg["nostril_photo_texels"] = float(cav_tex.sum())
+
     # Boyun + çene altı: göz hizasındaki fotoğraflar buraları çok yatık görür; gölge ve sakal sınırı yüzeye gerilerek
     # dikey çizgiler / "çift çene" yapar. Bu texel'lerde yalnız yüzeye neredeyse dik bakan görünümler (alttan foto,
     # ön) kullanılır; gerisi yumuşak dolgudan gelir ve en sonda bölge yumuşatılır.
@@ -775,6 +783,9 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             w = w * depth_soft
         if view.slot == "bottom" and low_gate is not None:
             w = w * low_gate
+        if cav_tex is not None:
+            # Delik içini en iyi alttan fotoğraf görür; diğer açılar deliğe çok yatık bakıp ten rengi sürüyordu
+            w = torch.where(cav_tex, w * (4.0 if view.slot == "bottom" else 0.1), w)
         # Dudaklar: alttan fotoğraf dudak arasını çok yatık görüp parlak çizgi taşıyordu → dudaklara katılmaz;
         # diğer görünümlerden de yalnız dudağa dik bakanlar
         if lip_lock.any():
@@ -1138,7 +1149,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             nm_t = (torch.as_tensor(nm, device=dev)[tri] * bar).sum(1).cpu().numpy()
             nmg = np.zeros((S, S), np.float32)
             nmg[vi_idx[:, 0], vi_idx[:, 1]] = nm_t
-            if NOSTRIL_CLEAN and tip_y is not None:
+            if NOSTRIL_CLEAN and tip_y is not None and not nostril_photo:
                 # Burun deliklerini geometriyle tutarlı yap: burun tabanında (n_y < -0.3, burun ucu altı)
                 # açık yüzeydeki (AO > ~0.75) fotoğraf kaynaklı koyu lekeleri yerel tenle değiştir, düşük AO
                 # delik içini koru; ardından aşağıdaki AO koyulaştırması delikleri tam geometrik konumda oluşturur.
@@ -1269,7 +1280,11 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                     )
                 else:
                     nose_skin_ref = np.array([0.62, 0.44, 0.36], np.float32)
-            tex = shade_nostril_cavity(tex, ng, nose_skin_ref, valid=valid)
+            if nostril_photo:
+                _sh = shade_nostril_cavity(tex, ng, nose_skin_ref, valid=valid)
+                tex = 0.75 * tex + 0.25 * _sh
+            else:
+                tex = shade_nostril_cavity(tex, ng, nose_skin_ref, valid=valid)
             if medial_paint is not None and float(medial_paint.max()) > 1e-3:
                 mp = cv2.GaussianBlur(medial_paint.astype(np.float32), (0, 0), 1.2)
                 a_m = np.clip(0.92 * mp, 0.0, 1.0)[..., None]
