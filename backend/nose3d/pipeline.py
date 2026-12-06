@@ -232,6 +232,11 @@ class Engine:
         t0 = time.time()
         timings: dict[str, float] = {}
         warnings: list[str] = []
+        # Süre bütçesi: tam mod yavaşlarsa hızlı moda DÜŞMEZ — ağır ince ayarlar kısaltılır/atlanır, doku her zaman yapılır
+        budget_s = float(config.TIME_BUDGET_S)
+        budget = {"budget_s": budget_s, "truncated": [], "skipped": []}
+        refine_deadline = t0 + 0.55 * budget_s         # profil/şekil ince ayarı en geç burada biter
+        photo_start_max = t0 + 0.60 * budget_s         # fotometrik ince ayar bundan sonra başlamaz
 
         video_path = inputs.get("video")
         raw_extra = inputs.get("extra")
@@ -369,7 +374,8 @@ class Engine:
                 # tam modda her zaman (profil yoksa da burun/göz kapağı ince ayarı landmark'larla yapılır)
                 t = time.time()
                 fit_in = fit
-                ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks)
+                ref = refine_with_profiles(fit, fit_views, profile_views, self.flame, self.emb, self.masks,
+                                           deadline=refine_deadline)
                 # Sigorta: bir profil fotoğrafı kötü oturduysa (uzun sakal/saç profil çizgisini bozar, yanlış kamera
                 # ölçeği burnu çökertir) o profili at ve ince ayarı onsuz tekrarla
                 bad = [k for k, e in (ref.profile_err_px or {}).items()
@@ -379,7 +385,10 @@ class Engine:
                         warnings.append(f"{SLOT_TR.get(k, k)}: Profil çizgisi yüzle uyuşmadı (sakal/saç örtüyor "
                                         f"olabilir); bu profil kullanılmadı.")
                     profile_views = [pv for pv in profile_views if pv.slot not in bad]
-                    ref = refine_with_profiles(fit_in, fit_views, profile_views, self.flame, self.emb, self.masks)
+                    ref = refine_with_profiles(fit_in, fit_views, profile_views, self.flame, self.emb, self.masks,
+                                               deadline=refine_deadline)
+                if time.time() > refine_deadline:
+                    budget["truncated"].append("refine")
                 fit = ref.fit
                 profile_err = ref.profile_err_px
                 mode_used = "full"
@@ -433,6 +442,10 @@ class Engine:
         photo_info = {"ok": False, "reason": "kapalı"}
         use_photo = config.PHOTOMETRIC if getattr(self, "photometric_override", None) is None \
             else self.photometric_override
+        if use_photo and mode == "full" and self.uv is not None and time.time() > photo_start_max:
+            use_photo = False
+            photo_info = {"ok": False, "reason": "süre bütçesi"}
+            budget["skipped"].append("photometric")
         if use_photo and mode == "full" and self.uv is not None:
             t = time.time()
             try:
@@ -532,6 +545,7 @@ class Engine:
                     e = errs.get(v.slot)
                     if e is not None and np.isfinite(e):
                         v.weight = float(getattr(v, "weight", 1.0)) / (1.0 + (e / 5.0) ** 2)
+                        v.align_err = float(e)          # texture: kötü oturan ek/video karesi göz bölgesine katılmaz
                 # Çözünürlük: yüzü küçük (uzaktan / boydan / düşük çözünürlüklü) fotoğraflar dokuyu bulandırıp çift göz
                 # gölgesi yapıyordu → dokuya katkı, yüzün yüksek çözünürlüklü görüntüdeki piksel genişliğiyle orantılı
                 # (en büyük yüzlü görünüme göre oranın karesi). Geometriye katkıları değişmez.
@@ -614,6 +628,8 @@ class Engine:
             self._save_overlays({v.slot: v for v in fit_views + profile_views}, fit, job_dir / "overlays")
 
         extra_meta.sort(key=lambda item: _extra_sort_key(str(item["name"])))
+        if budget["truncated"] or budget["skipped"]:
+            warnings.append("İşlem uzun sürdüğü için bazı ince ayarlar kısaltıldı; model yine dokulu olarak üretildi.")
         timings["total"] = time.time() - t0
         meta = {
             "mode_used": mode_used,
@@ -633,6 +649,7 @@ class Engine:
             "neck": neck_info,
             "nostril": nostril_info,
             "photometric": photo_info,
+            "budget": budget,
             "shape": fit.shape.tolist(),
             "expr": fit.expr.tolist(),
             "jaw": fit.jaw.tolist(),

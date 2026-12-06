@@ -58,6 +58,19 @@ def vertex_normals(verts: torch.Tensor, faces: torch.Tensor) -> torch.Tensor:
     return torch.nn.functional.normalize(vn, dim=-1)
 
 
+def view_landmark_weights(base_w: torch.Tensor, slots: list[str], mp_idx) -> torch.Tensor:
+    """Görünüm başına landmark ağırlıkları (N,L). Alttan fotoğrafta burun noktaları `W_NOSE_BOTTOM` kat ağırlık alır:
+    burun tabanı ve uç en iyi oradan görünür, alt görünüm en kötü oturan görünümdü (~6,4 px)."""
+    w = base_w[None].repeat(len(slots), 1)
+    k = float(config.W_NOSE_BOTTOM)
+    if k != 1.0 and "bottom" in slots:
+        nose = torch.tensor([int(i) in NOSE_MP_IDX for i in mp_idx], device=base_w.device)
+        for n, s in enumerate(slots):
+            if s == "bottom":
+                w[n] = torch.where(nose, w[n] * k, w[n])
+    return w
+
+
 def _pnp_init(obj: np.ndarray, img: np.ndarray, f: float, cx: float, cy: float, yaw_deg: float):
     K = np.array([[f, 0, cx], [0, f, cy], [0, 0, 1]], np.float64)
     obj_c = (C_FLIP @ obj.T).T.astype(np.float64)
@@ -88,6 +101,7 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
     L = len(mp_idx)
     base_w = torch.tensor([config.W_NOSE if int(i) in NOSE_MP_IDX else config.W_EYE if int(i) in EYE_MP_IDX else 1.0
                            for i in mp_idx], device=dev)
+    view_w = view_landmark_weights(base_w, [v.slot for v in views], mp_idx)          # (N,L)
 
     # Hedef 2D noktalar ve kamera iç parametreleri
     tgt = torch.stack([torch.as_tensor(v.lmk[mp_idx], device=dev) for v in views])          # (N,L,2)
@@ -166,7 +180,7 @@ def fit_fast(views: list[View], flame: FLAME, emb: LandmarkEmbedding, log=print)
                           pose=pose_vec())
             lm3d = landmarks_3d(verts, faces, face_idx, bary)[0]
             uv, R = project(lm3d)
-            w = base_w[None] * visibility(verts, R)
+            w = view_w * visibility(verts, R)
             res = (uv - tgt).norm(dim=-1)                                   # (N,L) px
             hub = torch.where(res < 4.0, 0.5 * res**2, 4.0 * (res - 2.0))
             loss = (w * hub).sum() / w.sum().clamp(min=1.0)

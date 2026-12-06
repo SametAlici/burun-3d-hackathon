@@ -48,6 +48,14 @@ W_EXPR = _float("W_EXPR", 0.2)
 W_JAW = _float("W_JAW", 20.0)
 W_NOSE = _float("W_NOSE", 3.0)
 W_EYE = _float("W_EYE", 4.0)
+# Alttan fotoğrafta burun noktaları ek ağırlık alır (burun tabanı/uç en iyi oradan görünür; alt görünüm en kötü oturandı)
+W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 2.0)
+# Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
+TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
+
+# Süre bütçesi (sn): tam mod bu süreye sığmazsa hızlı moda DÜŞMEZ; isteğe bağlı ince ayarlar kısaltılır/atlanır,
+# doku ve dışa aktarma her zaman yapılır. Normal iş ~40–60 sn; test şartı 10 dk.
+TIME_BUDGET_S = _float("TIME_BUDGET_S", 420.0)
 
 PHOTOMETRIC = _int("PHOTOMETRIC", 1)    # fotometrik ince ayar (3 kişide ölçüldü: foto uyumu %8–16, landmark −0,4–0,5 px)
 PHOTOMETRIC_ITERS = _int("PHOTOMETRIC_ITERS", 200)

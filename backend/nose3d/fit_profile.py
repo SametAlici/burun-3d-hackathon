@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from . import config
-from .fit_fast import C_FLIP, FitResult, vertex_normals
+from .fit_fast import C_FLIP, FitResult, vertex_normals, view_landmark_weights
 from .flame import FLAME, LandmarkEmbedding, batch_rodrigues, landmarks_3d
 from .landmarks import EYE_MP_IDX, NOSE_MP_IDX, View
 from .segment import BODY_SKIN, FACE_SKIN, HAIR, ProfileEdge
@@ -602,7 +602,9 @@ def _profile_init(verts: np.ndarray, mid: np.ndarray, pv: ProfileView, f: float)
 
 def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[ProfileView], flame: FLAME,
                          emb: LandmarkEmbedding, masks: dict[str, np.ndarray], iters: int = REFINE_ITERS,
-                         log=print) -> RefineResult:
+                         log=print, deadline: float | None = None) -> RefineResult:
+    """`deadline` (time.time() cinsinden): aşılırsa optimizasyon adımları erken biter (o ana kadarki en iyi durum
+    korunur) — süre bütçesi için; hızlı moda düşülmez."""
     t0 = time.time()
     dev = flame.v_template.device
     C = torch.tensor(C_FLIP, device=dev, dtype=torch.float32)
@@ -618,6 +620,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
     bary = torch.as_tensor(emb.bary, device=dev)
     base_w = torch.tensor([config.W_NOSE if int(i) in NOSE_MP_IDX else config.W_EYE if int(i) in EYE_MP_IDX else 1.0
                            for i in mp_idx], device=dev)
+    view_w_lm = view_landmark_weights(base_w, [v.slot for v in lmv], mp_idx)   # (N,L) alttan foto: burun ×2
     tgt_lm = torch.stack([torch.as_tensor(v.lmk[mp_idx], device=dev) for v in lmv])
     cam0 = [fit.cameras[v.slot] for v in lmv]
     longs_lm = torch.tensor([max(v.size) for v in lmv], device=dev, dtype=torch.float32)
@@ -804,7 +807,7 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
             n = (vn[faces[face_idx]] * bary[..., None]).sum(1)
             cos = -torch.einsum("nij,lj->nli", R, n)[..., 2]
             vis = ((cos - 0.05) / 0.3).clamp(0, 1)
-        w = base_w[None] * vis
+        w = view_w_lm * vis
         res = (uv - tgt_lm).norm(dim=-1)
         return (w * huber(res)).sum() / w.sum().clamp(min=1.0)
 
@@ -900,6 +903,9 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
             else None
         )
         for it in range(n_it):
+            if deadline is not None and time.time() > deadline:
+                log(f"refine: süre bütçesi doldu, {it}/{n_it} adımda kesildi")
+                break
             opt.zero_grad()
             verts = current_verts()
             loss = lm_loss(verts) if len(lmv) else torch.zeros((), device=dev)
