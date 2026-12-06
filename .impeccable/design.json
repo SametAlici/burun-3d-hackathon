@@ -3,6 +3,15 @@
   "generatedAt": "2026-12-05T20:27:39.263385+00:00",
   "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
+    "viewerCamera": {
+      "interactionModes": ["rotate", "pan"],
+      "synchronizedComparison": true,
+      "panPlane": "screen",
+      "reset": "selected-reference-view",
+      "fullscreen": "viewer-only; native with window fallback; Escape exits",
+      "toolbarSecondRowMaxWidth": 1200,
+      "mobileIconSize": 36
+    },
     "colorMeta": {
       "accent": {
         "role": "primary",

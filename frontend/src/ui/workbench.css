@@ -19,6 +19,28 @@
 .workbench-compare button[aria-pressed="true"] { background: #305e54; color: #fff; }
 .workbench-source { position: absolute; bottom: 19px; right: 34px; color: #53695b; font-size: 11px; }
 .workbench-new { position: absolute; top: 12px; left: 30px; padding: 8px 13px; border-radius: 20px; background: #ffffffa6; color: #53695b; font-size: 11px !important; }
+.workbench-view-tools { position: absolute; z-index: 7; top: 7px; right: 24px; display: flex; align-items: center; gap: 6px; }
+.workbench-interaction { display: flex; padding: 4px; border-radius: 25px; background: #ffffffd9; }
+.workbench-view-tools button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 8px 12px; border-radius: 22px; color: #305e54; font-size: 12px; }
+.workbench-view-tools svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.workbench-interaction button[aria-pressed="true"] { background: #305e54; color: #fff; }
+.workbench-view-action { background: #ffffffd9; }
+.workbench-viewer.is-fullscreen { position: fixed; inset: 0; z-index: 100; width: 100%; height: 100dvh; min-height: 0; background: radial-gradient(ellipse at 0 55%,#d7eade 0,transparent 58%),radial-gradient(ellipse at 100% 70%,#dceaf0 0,transparent 58%),#f6f8f8; }
+.studio-content:has(.workbench-viewer.is-fullscreen) { z-index: 30; }
+.workbench-viewer.is-fullscreen .workbench-new { display: none; }
+.workbench-viewer::backdrop { background: #f6f8f8; }
+@media (max-width: 1200px) {
+  .workbench-view-tools { top: 55px; right: 16px; }
+  .workbench .workbench-stage { top: 108px; }
+  .workbench .workbench-new { top: 63px; left: 16px; }
+  .workbench .workbench-before, .workbench .workbench-after-label { top: 114px; }
+}
+@media (max-width: 640px) {
+  .workbench-view-tools button { min-height: 36px; width: 36px; padding: 8px; }
+  .workbench-view-tools button span { display: none; }
+  .workbench-view-tools { gap: 5px; }
+  .workbench-interaction { padding: 3px; }
+}
 .workbench-curtain { position: absolute; top: 0; bottom: 0; width: 36px; margin-left: -18px; touch-action: none; cursor: ew-resize; z-index: 6; display: flex; justify-content: center; }
 .workbench-curtain > span { width: 1px; height: 100%; background: #5c927aa6; pointer-events: none; }
 .workbench-curtain > i { position: absolute; top: 65%; width: 42px; height: 42px; border-radius: 50%; background: #fffffff2; display: grid; place-items: center; color: #305e54; font-style: normal; font-size: 24px; box-shadow: 0 5px 15px #305e5426; pointer-events: none; }

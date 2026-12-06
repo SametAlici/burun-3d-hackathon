@@ -241,6 +241,8 @@ Güncel düzenleyici kullanıcının seçtiği A düzenidir: varsayılan Yan yan
 
 Üst çubuktaki Dışa aktar menüsü üç mevcut çıktıyı sunar: 3D model + JSON, Pafta PNG ve Pafta PDF. Düzenleme çekmecesi modelin üzerine yerleştirilmez; görünümü sadeleştirmek için gizlenir. Mevcut deformasyon, ölçüm ve dışa aktarma hesapları korunur.
 
+Görünümün sağ üstündeki kamera araçları Döndür / Taşı, Kamerayı ortala ve Tam ekran eylemlerini toplar. Taşı seçiliyken tek parmak veya sol fareyle sürükleme kamera konumu ve hedefini ekran düzleminde birlikte kaydırır; sağ fare ve iki parmakla taşıma da kullanılabilir. İki karşılaştırma kamerası eşleşir. Ortala seçili referans görünümünün kadrajına döner. Tam ekran yalnızca görüntüleyiciyi büyütür; araç çekmecesi ve üst menü dışarıda kalır. Destekleniyorsa tarayıcının tam ekranı, aksi hâlde pencereyi dolduran görünüm kullanılır. Çık düğmesi veya Esc önceki düzene döner; model, araç değerleri ve karşılaştırma modu korunur. Dışarıdaki kontroller tam ekranda odak alamaz; çıkış odağı Tam ekran düğmesine geri verir. (1200px) ve altında kamera araçları referans kapsülünün altındaki ayrı satıra geçer; sahne üstten (108px), etiketler (114px) konumlanır. Mobilde (36px) ikon düğmeleri erişilebilir Türkçe adlarını korur. Anasayfanın heykel kontrolleri bu değişiklikten etkilenmez.
+
 ## Do's and Don'ts
 
 ### Do:

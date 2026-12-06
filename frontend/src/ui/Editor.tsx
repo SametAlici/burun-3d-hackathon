@@ -13,9 +13,10 @@ import {
 import { computeMeasurements, findExtraAnchors, type Measurements } from "../lib/measure";
 import { makePafta } from "../lib/pafta";
 import { frameHeadPose, VIEWS, viewPose } from "../lib/views";
-import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
+import HeadCanvas, { animateTo, newCamState, type CameraInteraction, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
 import ResizableDrawer from "./ResizableDrawer";
+import useViewerFullscreen from "./useViewerFullscreen";
 
 const fmtNum = (v: number, unit: string) => `${v.toFixed(1).replace(".", ",")} ${unit}`;
 
@@ -150,6 +151,9 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   const cam = useRef(newCamState(poseForView("right45")));
   const [tab, setTab] = useState<"bridge" | "tip" | "wings" | "all" | "measurements">("bridge");
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [interaction, setInteraction] = useState<CameraInteraction>("rotate");
+  const viewer = useRef<HTMLElement>(null);
+  const { fullscreen, toggleFullscreen, fullscreenTrigger } = useViewerFullscreen(viewer);
 
   // Deformasyonu uygula
   useEffect(() => {
@@ -264,15 +268,23 @@ export default function Editor({ head, timing, warnings = [], onNew }: EditorPro
   return <main className="workbench" aria-label="Simülasyon düzenleyicisi">
     <h1 className="sr-only">Simülasyon Stüdyosu — model düzenleme</h1>
     {actionsHost ? createPortal(exportActions, actionsHost) : <div className="workbench-export-fallback">{exportActions}</div>}
-    <section className="workbench-viewer" aria-label="3D karşılaştırma alanı">
+    <section ref={viewer} className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`} aria-label="3D karşılaştırma alanı">
       <div className="workbench-cameras" role="group" aria-label="Referans görünüm">{VIEWS.map(item => <button key={item.id} aria-pressed={view === item.id} onClick={() => selectView(item.id)}>{item.short}</button>)}</div>
+      <div className="workbench-view-tools">
+        <div role="group" aria-label="Kamera hareketi" className="workbench-interaction">
+          <button aria-label="Kamerayı döndür" aria-pressed={interaction === "rotate"} onClick={() => setInteraction("rotate")} title="Sürükleyerek döndür"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5" /></svg><span>Döndür</span></button>
+          <button aria-label="Kamerayı taşı" aria-pressed={interaction === "pan"} onClick={() => setInteraction("pan")} title="Sürükleyerek yukarı, aşağı veya yanlara taşı"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg><span>Taşı</span></button>
+        </div>
+        <button className="workbench-view-action" aria-label="Kamerayı ortala" title="Kamerayı seçili görünüme geri getir" onClick={() => selectView(view)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /><circle cx="12" cy="12" r="3" /></svg></button>
+        <button ref={fullscreenTrigger} className="workbench-view-action workbench-fullscreen" aria-label={fullscreen ? "Tam ekrandan çık" : "Tam ekran"} aria-pressed={fullscreen} title={fullscreen ? "Tam ekrandan çık (Esc)" : "Görünümü tam ekran aç"} onClick={() => void toggleFullscreen()}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d={fullscreen ? "M3 8h5V3M16 3v5h5M8 21v-5H3M21 16h-5v5" : "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"} /></svg><span>{fullscreen ? "Çık" : "Tam ekran"}</span></button>
+      </div>
       <div className="workbench-stage">
         {mode === "side" ? <div className="workbench-side">
-          <div><HeadCanvas transparent id="before" geometry={before} material={baseMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mBefore} /> : null} /></div>
-          <div><HeadCanvas transparent id="after" geometry={after} material={afterMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
+          <div><HeadCanvas transparent id="before" geometry={before} material={baseMat} cam={cam} look={look} interaction={interaction} overlay={showMeasure ? <MeasureOverlay m={mBefore} /> : null} /></div>
+          <div><HeadCanvas transparent id="after" geometry={after} material={afterMat} cam={cam} look={look} interaction={interaction} overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
         </div> : <>
-          <div className="workbench-render workbench-after" style={{ "--curtain-position": `${curtain}%` } as React.CSSProperties}><HeadCanvas transparent id="after" geometry={after} material={afterMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
-          <div className="workbench-render" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}><HeadCanvas transparent id="before" geometry={before} material={baseMat} cam={cam} look={look} overlay={showMeasure ? <MeasureOverlay m={mBefore} /> : null} /></div>
+          <div className="workbench-render workbench-after" style={{ "--curtain-position": `${curtain}%` } as React.CSSProperties}><HeadCanvas transparent id="after" geometry={after} material={afterMat} cam={cam} look={look} interaction={interaction} overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null} /></div>
+          <div className="workbench-render" style={{ clipPath: `inset(0 ${100 - curtain}% 0 0)` }}><HeadCanvas transparent id="before" geometry={before} material={baseMat} cam={cam} look={look} interaction={interaction} overlay={showMeasure ? <MeasureOverlay m={mBefore} /> : null} /></div>
           <div className="workbench-curtain" style={{ left: `${curtain}%` }} role="slider" tabIndex={0} aria-label="Öncesi sonrası perdesi" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(curtain)} aria-orientation="horizontal"
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); updateCurtain(event); }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateCurtain(event); }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)}
             onKeyDown={event => { const delta = event.key === "ArrowLeft" ? -2 : event.key === "ArrowRight" ? 2 : 0; if (delta || event.key === "Home" || event.key === "End") { event.preventDefault(); setCurtain(value => event.key === "Home" ? 0 : event.key === "End" ? 100 : Math.max(0, Math.min(100, value + delta))); } }}><span /><i aria-hidden="true">‹ ›</i></div>

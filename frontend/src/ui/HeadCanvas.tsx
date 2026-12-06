@@ -25,7 +25,9 @@ export function animateTo(cam: CamState, to: CamPose, dur = 900) {
   };
 }
 
-function CamSync({ cam, id, keyIntensity }: { cam: MutableRefObject<CamState>; id: string; keyIntensity: number }) {
+export type CameraInteraction = "rotate" | "pan";
+
+function CamSync({ cam, id, keyIntensity, interaction }: { cam: MutableRefObject<CamState>; id: string; keyIntensity: number; interaction: CameraInteraction }) {
   const { camera, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
   const key = useRef<THREE.DirectionalLight>(null);
@@ -58,7 +60,10 @@ function CamSync({ cam, id, keyIntensity }: { cam: MutableRefObject<CamState>; i
       <OrbitControls
         ref={controls as never}
         enableDamping={false}
-        enablePan={false}
+        enablePan
+        screenSpacePanning
+        mouseButtons={{ LEFT: interaction === "pan" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
+        touches={{ ONE: interaction === "pan" ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
         minDistance={0.18}
         maxDistance={1.0}
         onStart={() => {
@@ -99,9 +104,10 @@ export interface HeadCanvasProps {
   overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
   onCreated?: (gl: THREE.WebGLRenderer) => void;
   transparent?: boolean;
+  interaction?: CameraInteraction;
 }
 
-export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated, look = "studio", transparent = false }: HeadCanvasProps) {
+export default function HeadCanvas({ id, geometry, material, cam, overlay, onCreated, look = "studio", transparent = false, interaction = "rotate" }: HeadCanvasProps) {
   const k = look === "photo" ? 0.45 : 1;
   return (
     <Canvas
@@ -123,7 +129,7 @@ export default function HeadCanvas({ id, geometry, material, cam, overlay, onCre
       <directionalLight position={[0, 0.3, -0.8]} intensity={0.5 * k} />
       <mesh geometry={geometry} material={material} />
       {overlay}
-      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} />
+      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} interaction={interaction} />
     </Canvas>
   );
 }
