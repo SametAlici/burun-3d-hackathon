@@ -243,6 +243,10 @@ Güncel düzenleyici kullanıcının seçtiği A düzenidir: varsayılan Yan yan
 
 Görünümün sağ üstündeki kamera araçları Döndür / Taşı, Kamerayı ortala ve Tam ekran eylemlerini toplar. Taşı seçiliyken tek parmak veya sol fareyle sürükleme kamera konumu ve hedefini ekran düzleminde birlikte kaydırır; sağ fare ve iki parmakla taşıma da kullanılabilir. İki karşılaştırma kamerası eşleşir. Ortala seçili referans görünümünün kadrajına döner. Tam ekran yalnızca görüntüleyiciyi büyütür; araç çekmecesi ve üst menü dışarıda kalır. Destekleniyorsa tarayıcının tam ekranı, aksi hâlde pencereyi dolduran görünüm kullanılır. Çık düğmesi veya Esc önceki düzene döner; model, araç değerleri ve karşılaştırma modu korunur. Dışarıdaki kontroller tam ekranda odak alamaz; çıkış odağı Tam ekran düğmesine geri verir. (1200px) ve altında kamera araçları referans kapsülünün altındaki ayrı satıra geçer; sahne üstten (108px), etiketler (114px) konumlanır. Mobilde (36px) ikon düğmeleri erişilebilir Türkçe adlarını korur. Anasayfanın heykel kontrolleri bu değişiklikten etkilenmez.
 
+### Burun şablonları kataloğu
+
+Görüntüleyicinin sol altındaki ikincil katalog kapsülü, alt karşılaştırma kapsülünden ve kaynak bilgisinden ayrı kalır; mobilde erişilebilir adı korunan (36px) ikon düğmesidir. Katalog sağda (620px) genişlik, en çok (900px) yükseklik, (16px) dış boşluk ve (26px) köşeyle açılan yerel bir `dialog` kullanır. Mobilde kenar boşluğu (10px), köşe (23px) olur. Başlık ve seçim altlığı sabittir; iç gövde dikey kayar. Açık nötr panel, gri heykel yakın planları ve seçili kartta yeşil çizgi mevcut stüdyo dünyasını sürdürür. Altı stil masaüstünde üç, (580px) ve altında iki sütundur. Büyük önizlemede 45° / Profil seçimi vardır. Stili seç düğmesi yalnızca arayüz seçimini kaydeder; model uygulanmış gibi gösterilmez. Kapatma, arka perde ve Esc taslağı iptal eder; odak katalog düğmesine geri döner. Görseller yerel WebP dosyalarıdır; kaynakları aynı Public Domain David heykelidir.
+
 ## Do's and Don'ts
 
 ### Do:

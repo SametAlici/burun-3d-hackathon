@@ -33,7 +33,7 @@ export default function useViewerFullscreen(viewer: RefObject<HTMLElement>) {
       child = child.parentElement;
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.fullscreenElement) setFullscreen(false);
+      if (event.key === "Escape" && !document.fullscreenElement && !viewer.current?.querySelector("dialog[open]")) setFullscreen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => {
