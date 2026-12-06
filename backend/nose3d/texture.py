@@ -41,6 +41,7 @@ CONSIST_TOL = float(__import__("os").environ.get("NOSE_CONSIST_TOL", 0.09))   # 
 LEVELING = int(__import__("os").environ.get("NOSE_LEVELING", 1))                # global afin renk eşitleme
 NOSE_AO = int(__import__("os").environ.get("NOSE_AO", 1))                      # burun deliği/oluk gölgesi
 NOSTRIL_CLEAN = int(__import__("os").environ.get("NOSE_NOSTRIL_CLEAN", 1))    # burun tabanı yanlış koyu leke temizliği
+ALAR_FRONT = int(__import__("os").environ.get("NOSE_ALAR_FRONT", 1))          # kanat–yanak bandında ön fotoğraf
 EAR_WTA = int(__import__("os").environ.get("NOSE_EAR_WTA", 1))                # kulakta tek en iyi görünüm (WTA)
 CONSIST_SIGMA = float(__import__("os").environ.get("NOSE_CONSIST_SIGMA", 3.0))  # texel — karşılaştırma bulanıklığı
 
@@ -847,6 +848,41 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 Wt = torch.where(rel_dark, Wt * att, Wt)
         except Exception as e:
             print("KİRPİK HAYALETİ FİLTRE HATASI:", repr(e))
+    # Burun kanadı–yanak birleşimi: 3B kanat gerçeğinden birkaç mm dar/kayık olunca 45° ve ek fotoğraflarda kanadın
+    # yanındaki yanak texel'leri fotoğrafta kanadın kenarına düşer → kanat kenarı yanağa "ikinci çizgi/basamak" olarak
+    # basılıyordu. Bu bantta ön fotoğraf iyi görüyorsa (ağırlığı en iyinin ≥%25'i) yan görünümlerin payı düşer;
+    # ön fotoğrafın göremediği yerler (burun deliği altı) etkilenmez.
+    if ALAR_FRONT and masks and "nose" in masks and len(masks["nose"]) and "front" in slots and len(slots) > 1:
+        try:
+            F_np = np.asarray(faces)
+            vv = np.asarray(verts)
+            nidx = np.asarray(masks["nose"])
+            tip_y = float(vv[nidx[np.argmax(vv[nidx, 2])], 1])
+            low = np.zeros(len(vv), bool)
+            low[nidx[vv[nidx, 1] < tip_y + 0.012]] = True          # alt burun: kanatlar + uç + kolumella
+            # Köşe başına bant gücü: alt burun ve ilk 2 halka tam, 3–5. halkalarda yumuşakça azalır (dikiş olmasın)
+            strength = low.astype(np.float32)
+            band = low.copy()
+            for ring, val in enumerate((1.0, 1.0, 0.7, 0.4, 0.15)):
+                grow = np.zeros(len(vv), bool)
+                grow[F_np[band[F_np].any(1)].ravel()] = True
+                new_v = grow & ~band
+                strength[new_v] = val
+                band |= grow
+            for k in ("lips", "left_eyeball", "right_eyeball"):
+                if k in masks and len(masks[k]):
+                    strength[np.asarray(masks[k])] = 0.0
+            fs = torch.as_tensor(strength[F_np].mean(1), dtype=Wt.dtype, device=dev)[fid]   # (T,)
+            if bool((fs > 0).any()):
+                kf = slots.index("front")
+                wmax = Wt.max(0).values
+                front_ok = (fs > 0) & (Wt[kf] >= 0.25 * wmax) & (Wt[kf] > 1e-4)
+                damp = 1.0 - 0.92 * fs
+                for k_i in range(len(slots)):
+                    if k_i != kf:
+                        Wt[k_i] = torch.where(front_ok, Wt[k_i] * damp, Wt[k_i])
+        except Exception as e:
+            print("BURUN KANADI ÖN TERCİH HATASI:", repr(e))
     coverage = {s: float((Wt[k] > 0).float().mean()) for k, s in enumerate(slots)}
     vi_idx = np.argwhere(valid)
     if config.UV_ALIGN and len(slots) > 1:
