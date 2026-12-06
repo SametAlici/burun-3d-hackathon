@@ -27,7 +27,7 @@ Backend akışı (hedef toplam < 60 sn, RTX 5060):
 5. Burun/göz kapağı vertex ofseti (Laplacian düzgünlük) → 6. UV doku izdüşümü + harmanlama → 7. GLB + regions.
 
 İki mod: `mode=fast` (yalnız landmark fitting, render yok, < 15 sn — YEDEK, asla sıfır çıktı verme)
-ve `mode=full`. full hata verirse otomatik fast'e düşer. Süre bütçesi (`NOSE_TIME_BUDGET_S`, varsayılan 420 sn)
+ve `mode=full`. full hata verirse otomatik fast'e düşer. Burun 45° siluetiyle de oturtulur (`NOSE_SIL`, varsayılan açık). Süre bütçesi (`NOSE_TIME_BUDGET_S`, varsayılan 420 sn)
 aşılırsa fast'e düşülmez: profil ince ayarı kesilir, fotometrik ayar atlanır, doku yine üretilir.
 
 **Arayüz şartnamesi:** `docs/ARAYUZ.md` (organizasyonun örnek sunumundaki "Araçlar" ekranı birebir referans).

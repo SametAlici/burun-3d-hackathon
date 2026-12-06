@@ -54,7 +54,8 @@ W_EYE = _float("W_EYE", 4.0)
 W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 1.0)
 # Burun silueti (45° fotoğraflar): burun ofseti adımında burnun 45°'deki dış hattı fotoğraftaki kişi sınırına çekilir.
 # Ölçüm (Ali): 45°'de burun ucu/altı gerçek siluetin 1,5–3,2 mm gerisindeydi; profil (90°) 0,5–0,7 mm.
-NOSE_SIL = _int("NOSE_SIL", 0)
+# Ali (6 foto) ölçümü, burun dış hattı ort. sapma: kapalı 1,43 mm → açık (W=1) 0,84 mm; profil 0,56/0,70 → 0,25/0,42 mm.
+NOSE_SIL = _int("NOSE_SIL", 1)
 W_NOSE_SIL = _float("W_NOSE_SIL", 1.0)
 NOSE_SIL_BASE_FRAC = _float("NOSE_SIL_BASE_FRAC", 0.45)   # subnasale→uç yüksekliğinin alt bu kadarı (orta hat) hariç
 # Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
