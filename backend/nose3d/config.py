@@ -69,10 +69,10 @@ TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
 # kademeli uygulanır. Sınırda ön/45° fotoğraf arasında ani geçiş, kapak kıvrımı farklı yerde duran iki fotoğraftan
 # üst kapağın dış kısmında kısa "çift kapak çizgisi" bırakıyordu (Ali, sağ göz). 90° profili çıkarmak işe yaramadı.
 TEX_EYE_SOFT = _int("TEX_EYE_SOFT", 0)
-# 1 = UV hizalaması göz kapaklarına da uygulanır (mevcut davranış). 0 = kapak bölgesi (göz küresi merkezinin en fazla
+# 1 = UV hizalaması göz kapaklarına da uygulanır (eski davranış). 0 (varsayılan) = kapak bölgesi (göz küresi merkezinin en fazla
 # ~10 mm üstüne kadar; kaşlar hariç) hizalamasız fotoğraf rengini kullanır: kapak kıvrımında optik akış yırtılıp
 # keskin "çift kapak çizgisi" bırakıyordu (Ali, sağ göz; UV_ALIGN:0 ile kayboldu).
-UV_ALIGN_EYE = _int("UV_ALIGN_EYE", 1)
+UV_ALIGN_EYE = _int("UV_ALIGN_EYE", 0)   # 3 kişide (Ali, Kişi 1, Kişi 2) sınandı: Ali düzeldi, kaş/kapak bozulmadı
 
 # Süre bütçesi (sn): tam mod bu süreye sığmazsa hızlı moda DÜŞMEZ; isteğe bağlı ince ayarlar kısaltılır/atlanır,
 # doku ve dışa aktarma her zaman yapılır. Normal iş ~40–60 sn; test şartı 10 dk.
