@@ -168,12 +168,45 @@ export function computeAnchors(pos: Float32Array, noseMask?: ArrayLike<number> |
   }
 
   const faceMidline = (i: number, tol = 0.004) => Math.abs(pos[3 * i] - headMidX) < tol;
-  // Nasion: yüz orta hattında, ucun 25–60 mm üstünde, en geride (z en küçük) kalan nokta — kaşlar arası çukur.
-  // Önce dar bantta (±1,5 mm) ara ki kavisli yüzeyde kenara kaymasın; bulunamazsa ±4 mm'ye genişlet.
-  const findNasion = (tol: number) => argBest(n,
-    (i) => faceMidline(i, tol) && pos[3 * i + 1] > T[1] + 0.025 && pos[3 * i + 1] < T[1] + 0.06 && pos[3 * i + 2] > T[2] - 0.05,
-    (i) => -pos[3 * i + 2]);
-  const nasion = findNasion(0.0015) >= 0 ? findNasion(0.0015) : findNasion(0.004);
+  // Nasion: yüz orta hattında, ucun 25–60 mm üstünde aşağıdan yukarı çıkarken kaş kemeri (glabella)
+  // yükselmeden önceki ilk en gerideki (z minimum) çukur nokta. Küresel z-minimum alınırsa geriye
+  // eğimli alın (T.y + 55–60 mm) yanlışlıkla nasion seçilebiliyordu.
+  const findNasion = (tol: number): number => {
+    const cands: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (
+        faceMidline(i, tol) &&
+        pos[3 * i + 1] > T[1] + 0.025 &&
+        pos[3 * i + 1] < T[1] + 0.06 &&
+        pos[3 * i + 2] > T[2] - 0.05
+      ) {
+        cands.push(i);
+      }
+    }
+    if (cands.length === 0) return -1;
+    cands.sort((a, b) => pos[3 * a + 1] - pos[3 * b + 1]);
+    let best = cands[0];
+    let bestY = pos[3 * best + 1];
+    let bestZ = pos[3 * best + 2];
+    for (let k = 1; k < cands.length; k++) {
+      const idx = cands[k];
+      const y = pos[3 * idx + 1];
+      const z = pos[3 * idx + 2];
+      if (z < bestZ) {
+        best = idx;
+        bestY = y;
+        bestZ = z;
+      } else if (y > bestY + 0.002 && z > bestZ + 0.001 && bestY > T[1] + 0.028) {
+        // Profil glabellaya doğru ≥ 1 mm öne yükseldi → burun kökü çukuru geçildi, alına atlama.
+        // Yalnız kök yüksekliğinde (ucun ≥ 28 mm üstü): belirgin kemerli burunda kemerin tepesi
+        // aramanın alt ucuna denk gelirse kemer "kaş kemeri" sanılıp sırt ortası kök seçilmesin.
+        break;
+      }
+    }
+    return best;
+  };
+  const nTight = findNasion(0.0015);
+  const nasion = nTight >= 0 ? nTight : findNasion(0.004);
   // Subnasale: ucun 5–25 mm altında, yüz orta hattında en geride kalan nokta (kolumella–dudak birleşimi)
   const findSubnasale = (tol: number) => argBest(n,
     (i) => faceMidline(i, tol) && pos[3 * i + 1] < T[1] - 0.004 && pos[3 * i + 1] > T[1] - 0.025 && pos[3 * i + 2] > T[2] - 0.035,
@@ -204,16 +237,29 @@ export function computeAnchors(pos: Float32Array, noseMask?: ArrayLike<number> |
     return nearest(pos, n, [rx, N[1] + (T[1] - N[1]) * t, N[2] + (T[2] - N[2]) * t + 0.002],
       (i) => Math.abs(pos[3 * i] - rx) < 0.005 && pos[3 * i + 2] > Math.min(N[2], T[2]) - 0.01);
   };
-  // Sırt noktalarını yüzeyde bulmak için: o yükseklikte sırt çizgisine yakın en öndeki vertex
+  // Sırt noktalarını yüzeyde bulmak için: N→T sırt eğimine dik (sagittal) dış normal boyunca en çıkıntılı vertex.
+  // Ham z kullanıldığında y'de 2–3 mm daha aşağıda ve yana kaymış vertex'ler eğim yüzünden orta hattı yenebiliyordu.
+  const dyNT = N[1] - T[1];
+  const dzNT = T[2] - N[2];
+  const lNT = Math.hypot(dyNT, dzNT) || 1;
+  const nyOut = dzNT / lNT;
+  const nzOut = dyNT / lNT;
   const dorsalAt = (t: number) => {
     const rx = N[0] + (T[0] - N[0]) * t;
     const y = N[1] + (T[1] - N[1]) * t;
-    return argBest(n, (i) => Math.abs(pos[3 * i] - rx) < 0.005 && Math.abs(pos[3 * i + 1] - y) < 0.003, (i) => pos[3 * i + 2]);
+    const tz = N[2] + (T[2] - N[2]) * t;
+    return argBest(
+      n,
+      (i) => Math.abs(pos[3 * i] - rx) < 0.005 && Math.abs(pos[3 * i + 1] - y) < 0.003,
+      (i) => (pos[3 * i + 1] - y) * nyOut + (pos[3 * i + 2] - tz) * nzOut,
+    );
   };
   const rhinion = dorsalAt(0.5) >= 0 ? dorsalAt(0.5) : onLine(0.5);
   const supratip = dorsalAt(0.82) >= 0 ? dorsalAt(0.82) : onLine(0.82);
   const colX = (T[0] + S[0]) / 2;
-  const columella = nearest(pos, n, [colX, (T[1] + S[1]) / 2, (T[2] + S[2]) / 2 - 0.002], (i) => Math.abs(pos[3 * i] - colX) < 0.005);
+  const colTarget: Vec3 = [colX, (T[1] + S[1]) / 2, (T[2] + S[2]) / 2 - 0.002];
+  const colTight = nearest(pos, n, colTarget, (i) => Math.abs(pos[3 * i] - colX) < 0.002);
+  const columella = colTight >= 0 ? colTight : nearest(pos, n, colTarget, (i) => Math.abs(pos[3 * i] - colX) < 0.005);
 
   // Kanat kenarı (lobül): kanat tabanından daha önde kalan en dış nokta
   const alarRimL = side(1, S[1] + 0.002, T[1], S[2] - 0.004, midX);
@@ -421,9 +467,6 @@ export function buildRig(
   };
   const maskSoft = soft(0.006);
   const wideSoft = soft(0.016);
-  // Kök (nasion) maskenin dışında kalabilir: kök çevresine ayrıca yumuşak alan
-  const rootSoft = new Float32Array(n);
-  for (let i = 0; i < n; i++) rootSoft[i] = Math.max(maskSoft[i], smooth(1 - dist(P(i), N) / 0.012));
 
   const noseLen = Math.max(dist(N, T), 0.02);
   const fields: Record<string, ToolField> = {};
@@ -498,22 +541,34 @@ export function buildRig(
     for (let i = 0; i < n; i++) if (w[i]) w[i] *= falloff(Math.abs(base[3 * i] - A.midX), half * 3.5, half);
     fields.dorsumWidth = { def: def("dorsumWidth"), w, halfWidth: half, core: [A.dorsumL, A.dorsumR] };
   }
-  // 7) Kök: nasion çevresi, ileri
+  // 7) Kök: nasion çevresi, ileri — yukarıda (glabella/alın) dar, aşağıda (sırt) yumuşak geçişli anizotropik alan
   {
-    const w = radial(base, n, N, 0.013, rootSoft, 0.002);
+    const w = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = P(i);
+      const dx = p[0] - N[0];
+      const dy = p[1] - N[1];
+      const dz = p[2] - N[2];
+      // Yukarı (kaş arası/glabella) 6,2 mm'de 0'a iner; aşağı (burun sırtı) 12 mm'de; yan (göz pınarı) 10 mm'de
+      const ry = dy > 0 ? 0.0062 : 0.012;
+      const u = Math.hypot(dx / 0.01, dy / ry, dz / 0.012);
+      w[i] = falloff(u, 1, 0.12);
+    }
     normalizeAt(w, A.nasion);
     fields.radix = { def: def("radix"), w, dir: [0, 0, 1] };
   }
-  // 8) Uzunluk: alt yarı (uç tarafı) kök→uç yönünde
+  // 8) Uzunluk: alt yarı (uç tarafı) kök→uç yönünde; üst dudak (subnasale altı) ve maske dışı sabit kalır
   {
     const w = new Float32Array(n);
     const axis = sub(T, N);
     const L2 = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
     for (let i = 0; i < n; i++) {
-      if (wideSoft[i] <= 0) continue;
-      const d = sub(P(i), N);
+      if (maskSoft[i] <= 0) continue;
+      const p = P(i);
+      const d = sub(p, N);
       const t = (d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]) / L2;
-      w[i] = smooth((t - 0.2) / 0.75) * falloff(dist(P(i), T), 0.03, 0.004) * wideSoft[i];
+      const aboveLip = smooth((p[1] - S[1] + 0.0015) / 0.009);
+      w[i] = smooth((t - 0.2) / 0.75) * falloff(dist(p, T), 0.03, 0.004) * aboveLip * maskSoft[i];
     }
     normalizeAt(w, A.tip);
     fields.length = { def: def("length"), w, dir: norm(sub(T, N)) };

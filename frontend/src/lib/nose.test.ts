@@ -175,6 +175,55 @@ describe("davranış kuralları", () => {
     expect(Math.abs(noMaskShifted.midX - noMaskRef.midX)).toBeLessThan(0.0003);
   });
 
+  it("burun kökü (radix): eğimli alın nasion'u kandırmaz ve glabella/alın sabit kalır", () => {
+    // Alnı (kaş üstü) nasion'dan daha geriye iterek eğimli alın senaryosu oluştur (Kişi 3 / Kişi 8 durumu)
+    const sloped = demo.positions.slice();
+    const nasY = y(A.nasion);
+    for (let i = 0; i < sloped.length / 3; i++) {
+      const py = sloped[3 * i + 1];
+      if (py > nasY + 0.015) {
+        sloped[3 * i + 2] -= (py - (nasY + 0.015)) * 0.45;
+      }
+    }
+    const slopedRig = buildRig(sloped, demo.noseMask, demo.index);
+    // Nasion alına atlamamalı; orijinal nasion yüksekliğinin ±3 mm içinde kalmalı
+    expect(Math.abs(sloped[3 * slopedRig.anchors.nasion + 1] - nasY)).toBeLessThan(0.003);
+
+    const moved = applyTools(slopedRig, { ...zeroValues(), radix: 3 });
+    const nY = sloped[3 * slopedRig.anchors.nasion + 1];
+    let maxGlabForehead = 0;
+    for (let i = 0; i < slopedRig.n; i++) {
+      if (sloped[3 * i + 1] >= nY + 0.0065) {
+        const d = Math.hypot(
+          moved[3 * i] - sloped[3 * i],
+          moved[3 * i + 1] - sloped[3 * i + 1],
+          moved[3 * i + 2] - sloped[3 * i + 2],
+        );
+        if (d > maxGlabForehead) maxGlabForehead = d;
+      }
+    }
+    expect(maxGlabForehead).toBeLessThan(0.0003); // < 0,3 mm
+  });
+
+  it("burun uzunluğu (length ±5 mm): üst dudağa (subnasale altına) > 0,3 mm sızmaz", () => {
+    const subY = y(A.subnasale);
+    for (const v of [-5, 5]) {
+      const moved = applyTools(rig, { ...zeroValues(), length: v });
+      let maxLip = 0;
+      for (let i = 0; i < rig.n; i++) {
+        if (rig.mask[i] === 0 && y(i) < subY - 0.001) {
+          const d = Math.hypot(
+            moved[3 * i] - x(i),
+            moved[3 * i + 1] - y(i),
+            moved[3 * i + 2] - z(i),
+          );
+          if (d > maxLip) maxLip = d;
+        }
+      }
+      expect(maxLip).toBeLessThan(0.0003); // < 0,3 mm
+    }
+  });
+
   it("biçimlendirme Türkçe ondalık virgül", () => {
     expect(formatValue(-2, "mm")).toBe("−2,0 mm");
     expect(formatValue(1.25, "mm")).toBe("+1,3 mm");
