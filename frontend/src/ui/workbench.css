@@ -215,3 +215,16 @@
 /* Telefon: iş bilgisi alttaki Yan yana/Perde/Hayalet çubuğuyla çakışmasın — Süre detayı satırına çık */
 @media (max-width: 640px) { .workbench-source { display: none; } }
 @media (max-width: 640px) { .workbench-warnings { top: 146px; right: 12px; padding: 7px 12px; font-size: 11px; border-radius: 14px; } }
+/* Kafa görünümü (Tam / Saçsız / Yüz) — görüntü araçlarında her sekmede erişilir */
+.workbench-head-mode button { min-width: 0; padding: 8px 11px; font-size: 12px; }
+.workbench-head-mode button:disabled { opacity: .4; }
+@media (max-width: 640px) {
+  .workbench-view-tools .workbench-head-mode button { width: auto; padding: 6px 8px; font-size: 10px; }
+}
+@media (max-width: 640px) {
+  .workbench .workbench-new { font-size: 0 !important; padding: 6px 10px; }
+  .workbench .workbench-new::before { content: "+ Yeni"; font-size: 10px; }
+}
+@media (max-width: 400px) {
+  .workbench-view-tools > .workbench-view-action:not(.workbench-fullscreen) { display: none; }
+}

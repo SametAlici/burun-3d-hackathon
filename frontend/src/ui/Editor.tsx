@@ -831,6 +831,28 @@ export default function Editor({
               <circle cx="12" cy="12" r="3" />
             </svg>
           </button>
+          <div className="workbench-interaction workbench-head-mode" role="group" aria-label="Kafa görünümü">
+            {(["full", "hairless", "face"] as HeadDisplayMode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={headDisplay === m}
+                disabled={m === "hairless" && !head.hairOffsets}
+                onClick={() => updateHeadDisplay(m)}
+                title={
+                  m === "full"
+                    ? "Tam kafa (saçla birlikte)"
+                    : m === "hairless"
+                      ? head.hairOffsets
+                        ? "Saç hacmi çıkarılmış kafa"
+                        : "Bu modelde saç katmanı yok — yeniden üretilen modellerde çalışır"
+                      : "Yalnız yüz: kulak arkası ve ense yumuşakça gizlenir"
+                }
+              >
+                {m === "full" ? "Tam" : m === "hairless" ? "Saçsız" : "Yüz"}
+              </button>
+            ))}
+          </div>
           <button
             ref={fullscreenTrigger}
             type="button"
