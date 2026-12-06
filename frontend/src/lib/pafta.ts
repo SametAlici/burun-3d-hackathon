@@ -12,7 +12,7 @@ import {
   type Measurements,
 } from "./measure";
 import { applyTools, changeList, formatValue, type NoseRig, type ToolValues } from "./nose";
-import { effectiveDistance, fovForDistance, VIEWS, viewPose, type PerspectiveMode } from "./views";
+import { effectiveDistance, fovForDistance, frameHeadPose, VIEWS, viewPose, type PerspectiveMode } from "./views";
 
 export interface PaftaInput {
   head: HeadData;
@@ -425,13 +425,17 @@ export async function makePafta(input: PaftaInput, format: "png" | "pdf"): Promi
       ctx.textBaseline = "alphabetic";
       ctx.fillText(view.label, colX + TILE_SIZE / 2, 290);
 
-      const pose = viewPose(view.id, input.rig.base, input.rig.anchors, dist);
-      // Kare karede kafa kenardan kesilmesin: kamerayı hedeften %35 uzaklaştır; profil/çaprazda hedefi kafa merkezine kaydır
-      const isProfile = view.id === "right90" || view.id === "left90";
-      if (isProfile) pose.target.z -= 0.05;
-      else if (view.id !== "front" && view.id !== "bottom") pose.target.z -= 0.03;
-      const k = view.id === "bottom" ? 1.15 : isProfile ? 1.6 : 1.35;
-      pose.pos.sub(pose.target).multiplyScalar(k).add(pose.target);
+      let pose = viewPose(view.id, input.rig.base, input.rig.anchors, dist);
+      if (input.head.source === "demo" && view.id !== "bottom") {
+        pose = frameHeadPose(pose, input.before, 1.35, fov);
+      } else {
+        // Kare karede kafa kenardan kesilmesin: kamerayı hedeften %35 uzaklaştır; profil/çaprazda hedefi kafa merkezine kaydır
+        const isProfile = view.id === "right90" || view.id === "left90";
+        if (isProfile) pose.target.z -= 0.05;
+        else if (view.id !== "front" && view.id !== "bottom") pose.target.z -= 0.03;
+        const k = view.id === "bottom" ? 1.15 : isProfile ? 1.6 : 1.35;
+        pose.pos.sub(pose.target).multiplyScalar(k).add(pose.target);
+      }
       camera.position.copy(pose.pos);
       camera.lookAt(pose.target);
       camera.updateMatrixWorld();

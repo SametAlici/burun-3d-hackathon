@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
+  clearRecentPersons,
+  filterRecentPersons,
   geometryMinY,
   loadRecentPersons,
   MAX_RECENT_PERSONS,
@@ -9,6 +11,7 @@ import {
   removeRecentPerson,
   renameRecentPerson,
   saveRecentPersons,
+  sortRecentPersonsNewestFirst,
   upsertRecentPerson,
   type RecentPerson,
 } from "./head";
@@ -89,22 +92,33 @@ describe("photoMaterial gölgelendirici ve uniformlar", () => {
 });
 
 describe("son yüklenen kişiler deposu", () => {
-  it("kişileri en yeni en sonda olacak şekilde sıralar, en fazla 6 tutar ve Kişi N etiketler", () => {
+  it("kişileri en yeni en sonda olacak şekilde sıralar, en fazla 200 tutar ve Kişi N etiketler", () => {
+    expect(MAX_RECENT_PERSONS).toBe(200);
     let list: RecentPerson[] = [];
     for (let i = 1; i <= MAX_RECENT_PERSONS + 2; i++) {
       list = upsertRecentPerson(list, {
-        jobId: `job00000000${i}`,
+        jobId: `job${String(i).padStart(9, "0")}`,
         apiBase: "http://127.0.0.1:8000/",
         createdAt: 1000 * i,
       });
     }
     expect(list).toHaveLength(MAX_RECENT_PERSONS);
     expect(list[0].label).toBe("Kişi 3");
-    expect(list[list.length - 1].label).toBe("Kişi 8");
+    expect(list[list.length - 1].label).toBe(`Kişi ${MAX_RECENT_PERSONS + 2}`);
     expect(list[0].apiBase).toBe("http://127.0.0.1:8000");
+
+    // En yeniden en eskiye sıralama ve arama filtresi
+    const newestFirst = sortRecentPersonsNewestFirst(list);
+    expect(newestFirst[0].label).toBe(`Kişi ${MAX_RECENT_PERSONS + 2}`);
+    expect(newestFirst[newestFirst.length - 1].label).toBe("Kişi 3");
+
+    expect(filterRecentPersons(newestFirst, "Kişi 15")).toEqual(
+      expect.arrayContaining([expect.objectContaining({ label: "Kişi 15" })]),
+    );
+    expect(filterRecentPersons(newestFirst, "job000000042")).toHaveLength(1);
   });
 
-  it("yeniden adlandırma, tekrar yüklemede etiketi koruma ve silme işlemlerini destekler", () => {
+  it("yeniden adlandırma, tekrar yüklemede etiketi koruma, silme ve tümünü temizleme işlemlerini destekler", () => {
     let list = upsertRecentPerson([], { jobId: "aaaaaaaaaaaa", apiBase: "", createdAt: 1 });
     list = upsertRecentPerson(list, { jobId: "bbbbbbbbbbbb", apiBase: "http://host:8000", createdAt: 2 });
     list = renameRecentPerson(list, "aaaaaaaaaaaa", "Ahmet");
@@ -114,17 +128,16 @@ describe("son yüklenen kişiler deposu", () => {
     list = renameRecentPerson(list, "aaaaaaaaaaaa", "   ");
     expect(list[0].label).toBe("Ahmet");
 
-    // Aynı job_id yeniden yüklenince özel ad ve konum korunur
+    // Aynı job_id yeniden yüklenince özel ad ve konum korunur, çoğaltılmaz
     list = upsertRecentPerson(list, { jobId: "aaaaaaaaaaaa", apiBase: "http://host2:8000/", createdAt: 3 });
+    expect(list).toHaveLength(2);
     expect(list[0].label).toBe("Ahmet");
     expect(list[0].apiBase).toBe("http://host2:8000");
     expect(list[1].label).toBe("Kişi 2");
 
     list = removeRecentPerson(list, "aaaaaaaaaaaa");
     expect(list.map((p) => p.jobId)).toEqual(["bbbbbbbbbbbb"]);
-  });
 
-  it("localStorage okuma/yazma hatalarını sessizce yakalar ve geçerli veriyi korur", () => {
     const store = new Map<string, string>();
     const fakeStorage = {
       getItem: (k: string) => store.get(k) ?? null,
@@ -132,6 +145,35 @@ describe("son yüklenen kişiler deposu", () => {
         store.set(k, v);
       },
     };
+    saveRecentPersons(list, fakeStorage);
+    expect(loadRecentPersons(fakeStorage)).toHaveLength(1);
+    expect(clearRecentPersons(fakeStorage)).toEqual([]);
+    expect(loadRecentPersons(fakeStorage)).toEqual([]);
+  });
+
+  it("localStorage okuma/yazma hatalarını sessizce yakalar ve eski biçim kayıtları sorunsuz geçirir", () => {
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    // Eski kayıtların göçü (eksik alanlar veya snake_case alanlar + 6'dan fazla kayıt)
+    const legacy = [
+      { jobId: "111111111111", apiBase: "http://host:8000/", createdAt: 100, label: "Kişi 1" },
+      { job_id: "222222222222", api_base: "", created_at: 200, name: "Ayşe" },
+      { jobId: "111111111111", apiBase: "", createdAt: 300, label: "Tekrar" }, // yinelenen atlanmalı
+      { jobId: "333333333333" }, // eksik label → Kişi 3
+    ];
+    store.set(RECENT_PERSONS_KEY, JSON.stringify(legacy));
+    const migrated = loadRecentPersons(fakeStorage);
+    expect(migrated).toEqual([
+      { jobId: "111111111111", apiBase: "http://host:8000", createdAt: 100, label: "Kişi 1" },
+      { jobId: "222222222222", apiBase: "", createdAt: 200, label: "Ayşe" },
+      { jobId: "333333333333", apiBase: "", createdAt: 0, label: "Kişi 3" },
+    ]);
+
     const list = upsertRecentPerson([], { jobId: "123456abcdef", apiBase: "", createdAt: 100 });
     saveRecentPersons(list, fakeStorage);
     expect(store.has(RECENT_PERSONS_KEY)).toBe(true);
@@ -151,5 +193,16 @@ describe("son yüklenen kişiler deposu", () => {
     };
     expect(() => saveRecentPersons(list, brokenStorage)).not.toThrow();
     expect(loadRecentPersons(brokenStorage)).toEqual([]);
+  });
+});
+
+
+describe("upsertRecentPerson ad parametresi", () => {
+  it("linkteki adı kullanır ve var olan kaydın adını günceller", () => {
+    let list = upsertRecentPerson([], { jobId: "aaaaaaaaaaaa", apiBase: "", createdAt: 1, label: "Kişi 3" });
+    expect(list[0].label).toBe("Kişi 3");
+    list = upsertRecentPerson(list, { jobId: "aaaaaaaaaaaa", apiBase: "", label: "Kişi 4" });
+    expect(list).toHaveLength(1);
+    expect(list[0].label).toBe("Kişi 4");
   });
 });

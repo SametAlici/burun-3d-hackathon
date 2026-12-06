@@ -141,6 +141,21 @@ export function computePhotoDistance(
 
 export interface CamPose { pos: THREE.Vector3; target: THREE.Vector3 }
 
+/** Tüm kafayı ortalar ve heykel bukleleri dâhil silüet için pay bırakır. */
+export function frameHeadPose(
+  pose: CamPose,
+  geometry: THREE.BufferGeometry,
+  margin = 1.2,
+  fov = FOV,
+): CamPose {
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!;
+  const direction = pose.pos.clone().sub(pose.target);
+  const fitDistance = ((bounds.max.y - bounds.min.y) * margin) / (2 * Math.tan((fov * Math.PI) / 360));
+  const target = bounds.getCenter(new THREE.Vector3());
+  return { target, pos: target.clone().add(direction.setLength(Math.max(direction.length(), fitDistance))) };
+}
+
 export function viewPose(view: ViewId, base: Float32Array, a: Anchors, distance = DISTANCE): CamPose {
   const tip = new THREE.Vector3(base[3 * a.tip], base[3 * a.tip + 1], base[3 * a.tip + 2]);
   const target = frontTarget(base, a);

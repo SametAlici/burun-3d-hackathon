@@ -6,8 +6,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { absUrl, metaUrl, type JobMeta, type ReconResponse } from "./api";
-import { makeDemoHead } from "./demoHead";
 import { computeAnchors } from "./nose";
+import { SCULPTURE_COLOR, SCULPTURE_ROUGHNESS, SCULPTURE_URL } from "./sculpture";
 import { computePhotoDistance, frontTarget } from "./views";
 
 export interface HeadData {
@@ -249,20 +249,54 @@ export function writeToGeometry(head: HeadData, geom: THREE.BufferGeometry, base
   geom.computeBoundingSphere();
 }
 
-export function demoHead(): HeadData {
-  const d = makeDemoHead();
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(d.positions.slice(), 3));
-  geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(d.positions.length), 3));
-  geometry.setAttribute("color", new THREE.BufferAttribute(d.colors, 3));
-  geometry.setIndex(new THREE.BufferAttribute(d.index, 1));
-  const n = d.positions.length / 3;
+/** The landing sculpture in the editor's metre-based, forward-facing frame. */
+export function prepareDemoHead(source: THREE.BufferGeometry): HeadData {
+  const geometry = source.clone().rotateY(Math.PI / 4);
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!;
+  const center = bounds.getCenter(new THREE.Vector3());
+  const scale = .24 / bounds.getSize(new THREE.Vector3()).y;
+  geometry.translate(-center.x, -center.y, -center.z).scale(scale, scale, scale);
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  const positions = Float32Array.from(geometry.getAttribute("position").array);
+  const n = positions.length / 3;
+  const index = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: n }, (_, i) => i);
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  // The cast's curls protrude farther than its nose. Restrict the nose search to the face.
+  const noseMask: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const x = positions[3 * i], y = positions[3 * i + 1], z = positions[3 * i + 2];
+    if (y > .01 || y < -.065 || z < .045) continue;
+    if (((x + .009) / .027) ** 2 + ((y + .025) / .045) ** 2 + ((z - .074) / .038) ** 2 < 1) noseMask.push(i);
+  }
   const head: HeadData = {
-    geometry, material: skinMaterial(true), vmap: Int32Array.from({ length: n }, (_, i) => i),
-    base: d.positions, subPos: d.positions, subIndex: d.index, parents: null, noseMask: d.noseMask, source: "demo",
+    geometry, material: new THREE.MeshStandardMaterial({ color: SCULPTURE_COLOR, roughness: SCULPTURE_ROUGHNESS, metalness: 0 }),
+    vmap: Int32Array.from({ length: n }, (_, i) => i), base: positions, subPos: positions,
+    subIndex: index, parents: null, noseMask, source: "demo",
   };
-  writeToGeometry(head, geometry, d.positions);
   return head;
+}
+
+export async function demoHead(signal?: AbortSignal): Promise<HeadData> {
+  const response = await fetch(SCULPTURE_URL, { signal });
+  if (!response.ok) throw new Error("Örnek heykel yüklenemedi. Lütfen yeniden deneyin.");
+  const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
+  try {
+    signal?.throwIfAborted();
+    gltf.scene.updateMatrixWorld(true);
+    let first: THREE.Mesh | undefined;
+    gltf.scene.traverse(object => { if (!first && object instanceof THREE.Mesh) first = object; });
+    if (!first) throw new Error("Örnek heykel açılamadı. Lütfen yeniden deneyin.");
+    const geometry = first.geometry.clone().applyMatrix4(first.matrixWorld);
+    try { return prepareDemoHead(geometry); }
+    finally { geometry.dispose(); }
+  } finally {
+    gltf.scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      (Array.isArray(object.material) ? object.material : [object.material]).forEach(material => material.dispose());
+    });
+  }
 }
 
 async function fetchJson<T>(url: string, fallback: T): Promise<T> {
@@ -353,7 +387,7 @@ export interface RecentPerson {
 }
 
 export const RECENT_PERSONS_KEY = "burun3d.recentPersons";
-export const MAX_RECENT_PERSONS = 6;
+export const MAX_RECENT_PERSONS = 200;
 
 function normalizeBase(base: string): string {
   return base.trim().replace(/\/+$/, "");
@@ -371,7 +405,10 @@ function nextPersonLabel(list: readonly RecentPerson[]): string {
   return `Kişi ${maxNum + 1}`;
 }
 
-/** Kayıtlı son kişileri localStorage'dan okur (en yeni en sonda, en fazla 6). */
+/**
+ * Kayıtlı kişileri localStorage'dan okur ve eski biçimdeki kayıtları yeni yapıya geçirir.
+ * En fazla MAX_RECENT_PERSONS (200) benzersiz kayıt tutulur.
+ */
 export function loadRecentPersons(storage?: Pick<Storage, "getItem"> | null): RecentPerson[] {
   try {
     const s = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
@@ -384,13 +421,17 @@ export function loadRecentPersons(storage?: Pick<Storage, "getItem"> | null): Re
     const seen = new Set<string>();
     for (const item of parsed) {
       if (!item || typeof item !== "object") continue;
-      const jobId = typeof item.jobId === "string" ? item.jobId.trim() : "";
+      const rec = item as Record<string, unknown>;
+      const rawId = typeof rec.jobId === "string" ? rec.jobId : typeof rec.job_id === "string" ? rec.job_id : "";
+      const jobId = rawId.trim();
       if (!jobId || seen.has(jobId)) continue;
       seen.add(jobId);
-      const apiBase = typeof item.apiBase === "string" ? normalizeBase(item.apiBase) : "";
-      const createdAt = typeof item.createdAt === "number" && Number.isFinite(item.createdAt) ? item.createdAt : 0;
-      const label =
-        typeof item.label === "string" && item.label.trim() ? item.label.trim() : `Kişi ${valid.length + 1}`;
+      const rawBase = typeof rec.apiBase === "string" ? rec.apiBase : typeof rec.api_base === "string" ? rec.api_base : "";
+      const apiBase = normalizeBase(rawBase);
+      const rawCreated = rec.createdAt ?? rec.created_at;
+      const createdAt = typeof rawCreated === "number" && Number.isFinite(rawCreated) ? rawCreated : 0;
+      const rawLabel = typeof rec.label === "string" ? rec.label : typeof rec.name === "string" ? rec.name : "";
+      const label = rawLabel.trim() ? rawLabel.trim() : `Kişi ${valid.length + 1}`;
       valid.push({ jobId, apiBase, createdAt, label });
     }
     return valid.slice(-MAX_RECENT_PERSONS);
@@ -399,7 +440,7 @@ export function loadRecentPersons(storage?: Pick<Storage, "getItem"> | null): Re
   }
 }
 
-/** Son kişileri localStorage'a kaydeder (hataları sessizce yutar). */
+/** Kayıtlı kişileri localStorage'a kaydeder (hataları sessizce yutar). */
 export function saveRecentPersons(
   list: readonly RecentPerson[],
   storage?: Pick<Storage, "setItem"> | null,
@@ -413,28 +454,36 @@ export function saveRecentPersons(
   }
 }
 
+/** Tüm kayıtlı kişi listesini temizler (localStorage hatalarını sessizce yutar). */
+export function clearRecentPersons(storage?: Pick<Storage, "setItem"> | null): RecentPerson[] {
+  saveRecentPersons([], storage);
+  return [];
+}
+
 /**
- * Başarıyla yüklenen bir işi listeye ekler veya günceller (en fazla 6, en yeni en sonda).
- * Aynı job_id zaten varsa konumu ve kullanıcı etiketi korunur.
+ * Başarıyla yüklenen bir işi listeye ekler veya günceller (en fazla 200, en yeni en sonda).
+ * Aynı job_id zaten varsa çoğaltılmaz; kullanıcı etiketi ve konumu korunur.
  */
 export function upsertRecentPerson(
   list: readonly RecentPerson[],
-  entry: { jobId: string; apiBase: string; createdAt?: number },
+  entry: { jobId: string; apiBase: string; createdAt?: number; label?: string },
 ): RecentPerson[] {
   const jobId = entry.jobId.trim();
   if (!jobId) return [...list];
   const apiBase = normalizeBase(entry.apiBase);
+  // Linkteki ad (?name=Kişi 3): verilmişse etiket onu kullanır (var olan kaydın adını da günceller)
+  const given = (entry.label ?? "").trim().slice(0, 60);
   const idx = list.findIndex((p) => p.jobId === jobId);
   if (idx >= 0) {
     const next = list.slice();
-    next[idx] = { ...next[idx], apiBase };
+    next[idx] = { ...next[idx], apiBase, ...(given ? { label: given } : {}) };
     return next;
   }
   const created: RecentPerson = {
     jobId,
     apiBase,
     createdAt: entry.createdAt ?? Date.now(),
-    label: nextPersonLabel(list),
+    label: given || nextPersonLabel(list),
   };
   return [...list, created].slice(-MAX_RECENT_PERSONS);
 }
@@ -453,4 +502,23 @@ export function renameRecentPerson(
 /** Verilen job_id kaydını listeden kaldırır. */
 export function removeRecentPerson(list: readonly RecentPerson[], jobId: string): RecentPerson[] {
   return list.filter((p) => p.jobId !== jobId);
+}
+
+/** Kayıtlı kişileri en yeniden en eskiye sıralar (eşit tarihte son eklenen üstte). */
+export function sortRecentPersonsNewestFirst(list: readonly RecentPerson[]): RecentPerson[] {
+  return list
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => (b.item.createdAt - a.item.createdAt) || (b.idx - a.idx))
+    .map((entry) => entry.item);
+}
+
+/** Kişi listesini ad veya iş kimliğine göre (Türkçe büyük/küçük harf duyarsız) süzer. */
+export function filterRecentPersons(list: readonly RecentPerson[], query: string): RecentPerson[] {
+  const q = query.trim().toLocaleLowerCase("tr-TR");
+  if (!q) return [...list];
+  return list.filter(
+    (p) =>
+      p.label.toLocaleLowerCase("tr-TR").includes(q) ||
+      p.jobId.toLocaleLowerCase("tr-TR").includes(q),
+  );
 }

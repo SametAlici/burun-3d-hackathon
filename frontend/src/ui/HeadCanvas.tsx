@@ -180,10 +180,20 @@ export interface HeadCanvasProps {
   ghostGeometry?: THREE.BufferGeometry | null; // aktifse "öncesi" geometrisini yarı saydam teal olarak çizer
   overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
   onCreated?: (gl: THREE.WebGLRenderer) => void;
+  transparent?: boolean;
 }
 
 export default function HeadCanvas({
-  id, geometry, material, cam, ghostGeometry, overlay, onCreated, look = "studio", fov = FOV,
+  id,
+  geometry,
+  material,
+  cam,
+  ghostGeometry,
+  overlay,
+  onCreated,
+  look = "studio",
+  fov = FOV,
+  transparent = false,
 }: HeadCanvasProps) {
   const k = look === "photo" ? 0.45 : 1;
   return (
@@ -198,7 +208,7 @@ export default function HeadCanvas({
         onCreated?.(gl);
       }}
     >
-      <StudioBackground />
+      {!transparent && <StudioBackground />}
       <LookSetup look={look} />
       <hemisphereLight args={["#ffffff", "#cbbcb2", 0.55 * k]} />
       <directionalLight position={[-0.6, 0.2, 0.6]} intensity={0.45 * k} />

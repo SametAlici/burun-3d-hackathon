@@ -20,16 +20,11 @@ import {
   type ReconResponse,
   type Slot,
 } from "../lib/api";
-import type { RecentPerson } from "../lib/head";
 import PoseIcon from "./PoseIcon";
 
 export interface UploadScreenProps {
   onResult: (resp: ReconResponse, apiBase: string, elapsedMs: number) => void;
   onDemo: () => void;
-  recentPersons?: RecentPerson[];
-  onSelectPerson?: (person: RecentPerson) => void;
-  onRenamePerson?: (jobId: string, label: string) => void;
-  onRemovePerson?: (jobId: string) => void;
 }
 
 type ReconMode = "full" | "fast";
@@ -223,6 +218,8 @@ function SlotTile({
   return (
     <div
       role="button"
+      data-required={required}
+      data-slot={slot}
       tabIndex={disabled ? -1 : 0}
       aria-label={`${SLOT_LABELS[slot]} ${required ? "(Zorunlu)" : "(İsteğe bağlı)"} ${file ? "değiştir" : "yükle"}`}
       aria-disabled={disabled}
@@ -243,7 +240,7 @@ function SlotTile({
       <input
         ref={inputRef}
         type="file"
-        accept={isVideo ? "video/*" : "image/*"}
+        accept={isVideo ? "video/*" : "image/*,.heic,.heif"}
         disabled={disabled}
         onChange={handleInputChange}
         className="hidden"
@@ -358,7 +355,6 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
   const extraIdSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
-  const personClickTimerRef = useRef<number | null>(null);
 
   extraPhotosRef.current = extraPhotos;
 
@@ -368,36 +364,11 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
       if (timerRef.current !== null) {
         window.clearInterval(timerRef.current);
       }
-      if (personClickTimerRef.current !== null) {
-        window.clearTimeout(personClickTimerRef.current);
-      }
       for (const item of extraPhotosRef.current) {
         URL.revokeObjectURL(item.previewUrl);
       }
     };
   }, []);
-
-  const recentPersons = props.recentPersons ?? [];
-  const cancelPersonClick = () => {
-    if (personClickTimerRef.current !== null) {
-      window.clearTimeout(personClickTimerRef.current);
-      personClickTimerRef.current = null;
-    }
-  };
-  const handlePersonClick = (person: RecentPerson) => {
-    if (isGenerating || !props.onSelectPerson) return;
-    cancelPersonClick();
-    personClickTimerRef.current = window.setTimeout(() => {
-      personClickTimerRef.current = null;
-      props.onSelectPerson?.(person);
-    }, 220);
-  };
-  const handlePersonDoubleClick = (person: RecentPerson) => {
-    cancelPersonClick();
-    if (!props.onRenamePerson) return;
-    const next = window.prompt("Kişi adını düzenle:", person.label);
-    if (next && next.trim()) props.onRenamePerson(person.jobId, next.trim());
-  };
 
   // Ön fotoğraf yoksa video yüklendiğinde ön kare backend tarafından videodan alınır
   const hasFrontOrVideo = Boolean(files.front || files.video);
@@ -706,7 +677,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
           : "3 zorunlu fotoğraf hazır. Model oluşturabilirsiniz.";
 
   return (
-    <div className="min-h-full bg-mist text-ink">
+    <div className="studio-upload min-h-full text-ink">
       {/* Keyframes for smooth indeterminate progress bar */}
       <style>{`
         @keyframes burun3d-indeterminate {
@@ -715,58 +686,16 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
         }
       `}</style>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
-        {recentPersons.length > 0 && (
-          <nav
-            aria-label="Son yüklenen kişiler"
-            className="card px-4 py-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs"
-          >
-            <span className="label mr-1.5">Son kişiler</span>
-            {recentPersons.map((person, idx) => (
-              <span key={person.jobId} className="inline-flex items-center gap-1.5">
-                {idx > 0 && <span className="text-slate-300 select-none" aria-hidden="true">·</span>}
-                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-mist/60 pl-2.5 pr-1 py-0.5 text-slate-700 hover:border-teal/60 hover:text-teal-dark transition">
-                  <button
-                    type="button"
-                    disabled={isGenerating}
-                    onClick={() => handlePersonClick(person)}
-                    onDoubleClick={() => handlePersonDoubleClick(person)}
-                    title="Yüklemek için tıkla · yeniden adlandırmak için çift tıkla"
-                    className="leading-tight focus:outline-none disabled:opacity-50"
-                  >
-                    {person.label}
-                  </button>
-                  {props.onRemovePerson && (
-                    <button
-                      type="button"
-                      disabled={isGenerating}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        cancelPersonClick();
-                        props.onRemovePerson?.(person.jobId);
-                      }}
-                      aria-label={`${person.label} kaydını kaldır`}
-                      title="Listeden kaldır"
-                      className="w-4 h-4 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition disabled:opacity-40"
-                    >
-                      ×
-                    </button>
-                  )}
-                </span>
-              </span>
-            ))}
-          </nav>
-        )}
+      <main className="upload-workspace">
         {/* Header */}
-        <header className="space-y-3">
-          <p className="label">01 — Fotoğraf yükleme</p>
-          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-ink">
-            Üç fotoğraf, bir <span className="text-teal">dakika</span>.
+        <header className="upload-intro">
+          <div><h1>
+            Yeni bir perspektif,<br /><span>sizin fotoğraflarınızla.</span>
           </h1>
-          <p className="text-sm sm:text-base text-slate-600 max-w-3xl">
-            Ön, sağ çapraz ve sol çapraz fotoğrafları yükleyin. Profil fotoğrafları ve kısa video sonucu iyileştirir.
-          </p>
+          <p>Ön ve iki çapraz fotoğrafınızı ekleyin.<br />Size özel 3D modelinizi birlikte keşfedelim.</p></div>
+          <div className="studio-demo-invite"><span>Önce bir göz atmak ister misiniz?</span><button onClick={props.onDemo} disabled={isGenerating}>Örnek modeli aç <span aria-hidden="true">↗</span></button><small>Fotoğraf eklemeden araçları deneyin.</small></div>
         </header>
+        <ol className="studio-progress" aria-label="Simülasyon adımları"><li aria-current="step"><span>1</span> Fotoğraflarınız</li><li><span>2</span> 3D modeliniz</li><li><span>3</span> Keşif ve düzenleme</li></ol>
 
         {/* Bulk multi-image drop area */}
         <section aria-label="Toplu fotoğraf yükleme">
@@ -801,7 +730,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
             <input
               ref={bulkInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,.heic,.heif"
               multiple
               disabled={isGenerating}
               onChange={handleBulkInputChange}
@@ -860,6 +789,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
 
         {/* Upload tiles grid: REQUIRED_SLOTS first, then OPTIONAL_SLOTS */}
         <section aria-label="Fotoğraf ve video alanları" className="space-y-4">
+          <div className="upload-section-title"><h2>Yüzünüzü tanıyalım.</h2><span>{REQUIRED_SLOTS.length - missingRequired.length} / 3 gerekli fotoğraf</span></div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {REQUIRED_SLOTS.map((slot) => (
               <SlotTile
@@ -1046,7 +976,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
         </details>
 
         {/* Server address row */}
-        <section className="card p-5 space-y-3" aria-label="Sunucu bağlantısı">
+        <details className="connection-settings"><summary>Sunucu bağlantısı <span>Bağlantı ayarları ve durum</span></summary><section className="card p-5 space-y-3" aria-label="Sunucu bağlantısı">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <p className="label">Sunucu adresi</p>
@@ -1094,7 +1024,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
               {healthState.status === "testing" ? "Test ediliyor…" : "Bağlantıyı test et"}
             </button>
           </div>
-        </section>
+        </section></details>
 
         {/* Error card */}
         {error && (

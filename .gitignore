@@ -41,3 +41,9 @@ frontend/dist/
 # Yerel araç ayarı
 .claude/launch.json
 *.tsbuildinfo
+
+# Yerel anasayfa geliştirme ve görsel kontrol çıktıları
+.taste-skill/
+.impeccable/review/
+frontend/.npm-cache/
+frontend/vite.local*.log
