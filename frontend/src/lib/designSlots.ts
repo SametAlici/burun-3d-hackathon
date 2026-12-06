@@ -1,40 +1,32 @@
 import { TOOLS, zeroValues, type ToolValues } from "./nose";
-import { commitHistory, undoHistory, redoHistory, type HistorySnapshot } from "./toolHistory";
+import { commitHistory, undoHistory, redoHistory, areToolValuesEqual, type HistorySnapshot } from "./toolHistory";
 
-export const DESIGN_SLOTS = [
-  { id: "A", label: "Minimal" },
-  { id: "B", label: "Dengeli" },
-  { id: "C", label: "Belirgin" },
-] as const;
-export type DesignSlotId = typeof DESIGN_SLOTS[number]["id"];
-export type DesignSelection = DesignSlotId | "before";
-export interface DesignDraft {
-  values: ToolValues;
-  history: HistorySnapshot;
-}
-export interface DesignState {
-  selection: DesignSelection;
-  slots: Record<DesignSlotId, DesignDraft | null>;
-  names: Record<DesignSlotId, string>;
-}
+export type DesignSelection = string;
+export interface SavedDesign { id: string; name: string; values: ToolValues }
+export interface DesignDraft { values: ToolValues; history: HistorySnapshot }
+export interface DesignState { selection: DesignSelection; draft: DesignDraft; saved: SavedDesign[] }
 export type DesignAction =
   | { type: "select"; selection: DesignSelection }
-  | { type: "rename"; id: DesignSlotId; name: string }
+  | { type: "save"; id: string; name: string; values: ToolValues }
+  | { type: "rename"; id: string; name: string }
   | { type: "preview" | "commit"; values: ToolValues }
   | { type: "undo" | "redo" };
 
+// Keep the original key so the earlier slot records can migrate without losing work.
 export const designStorageKey = (jobId: string): string => `burun3d.designSlots.v1:${encodeURIComponent(jobId)}`;
-export const isDesignSlot = (value: unknown): value is DesignSlotId => value === "A" || value === "B" || value === "C";
+/** getRandomValues also works on the project's plain HTTP LAN deployment. */
+export function newDesignId(): string {
+  const random = crypto.getRandomValues(new Uint32Array(4));
+  return `design-${Array.from(random, (part) => part.toString(16).padStart(8, "0")).join("")}`;
+}
 const draft = (values: ToolValues): DesignDraft => ({
   values: { ...values }, history: { past: [], present: { ...values }, future: [] },
 });
-export const emptyDesigns = (): DesignState => ({
-  selection: "A", slots: { A: draft(zeroValues()), B: null, C: null },
-  names: Object.fromEntries(DESIGN_SLOTS.map(({ id, label }) => [id, label])) as Record<DesignSlotId, string>,
-});
+export const emptyDesigns = (): DesignState => ({ selection: "draft", draft: draft(zeroValues()), saved: [] });
 const cleanName = (name: string): string => name.trim().replace(/\s+/g, " ").slice(0, 40);
+const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 100 && id !== "before" && id !== "draft";
 
-/** Only known, finite tool values within current tool limits can enter the deformation engine. */
+/** Only finite, known tool values within current tool limits enter the deformation engine. */
 function parseValues(raw: unknown): ToolValues | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
@@ -48,76 +40,89 @@ function parseValues(raw: unknown): ToolValues | null {
   return result;
 }
 
-export function loadDesigns(jobId: string | null, storage?: Pick<Storage, "getItem">): DesignState {
-  const fallback = emptyDesigns();
-  if (!jobId) return fallback;
-  try {
-    const raw = (storage ?? localStorage).getItem(designStorageKey(jobId));
-    if (!raw) return fallback;
-    const saved = JSON.parse(raw);
-    if (saved?.version !== 1 || !saved.slots || typeof saved.slots !== "object") return fallback;
-    for (const { id } of DESIGN_SLOTS) {
-      const values = parseValues(saved.slots[id]);
-      if (values) fallback.slots[id] = draft(values);
-      if (typeof saved.names?.[id] === "string") {
-        fallback.names[id] = cleanName(saved.names[id]) || fallback.names[id];
-      }
-    }
-    const selection: unknown = saved.selection;
-    if (selection === "before" || (isDesignSlot(selection) && fallback.slots[selection])) {
-      fallback.selection = selection;
-    }
-    return fallback;
-  } catch {
-    return fallback;
-  }
+const ORIGINAL_VALUES = zeroValues();
+
+export function currentDesignValues(state: DesignState): ToolValues {
+  if (state.selection === "before") return ORIGINAL_VALUES;
+  return state.saved.find((item) => item.id === state.selection)?.values ?? state.draft.values;
 }
 
-/** No geometry, textures, photos or undo stacks are stored. Returns false when storage is blocked/full. */
+export function loadDesigns(jobId: string | null, storage?: Pick<Storage, "getItem">): DesignState {
+  const result = emptyDesigns();
+  if (!jobId) return result;
+  try {
+    const raw = (storage ?? localStorage).getItem(designStorageKey(jobId));
+    if (!raw) return result;
+    const data = JSON.parse(raw);
+    if (data?.version === 1 && data.slots && typeof data.slots === "object") {
+      for (const [id, label] of [["A", "Minimal"], ["B", "Dengeli"], ["C", "Belirgin"]]) {
+        const values = parseValues(data.slots[id]);
+        if (values) result.saved.push({ id: `legacy-${id}`, name: typeof data.names?.[id] === "string" ? cleanName(data.names[id]) || label : label, values });
+      }
+      const selected = result.saved.find((item) => item.id === `legacy-${data.selection}`);
+      if (selected) { result.selection = selected.id; result.draft = draft(selected.values); }
+      else if (data.selection === "before") result.selection = "before";
+      return result;
+    }
+    if (data?.version !== 2 || !Array.isArray(data.saved)) return result;
+    const values = parseValues(data.draft);
+    if (values) result.draft = draft(values);
+    const seen = new Set<string>();
+    for (const item of data.saved) {
+      if (!item || !validId(item.id) || seen.has(item.id) || typeof item.name !== "string") continue;
+      const name = cleanName(item.name);
+      const values = parseValues(item.values);
+      if (!name || !values) continue;
+      seen.add(item.id);
+      result.saved.push({ id: item.id, name, values });
+    }
+    if (data.selection === "before" || data.selection === "draft" || result.saved.some((item) => item.id === data.selection)) {
+      result.selection = data.selection;
+    }
+    return result;
+  } catch { return result; }
+}
+
+/** Persist snapshots plus the recoverable working draft; no photos, geometry or undo stacks. */
 export function saveDesigns(jobId: string | null, state: DesignState, storage?: Pick<Storage, "setItem">): boolean {
   if (!jobId) return false;
   try {
     (storage ?? localStorage).setItem(designStorageKey(jobId), JSON.stringify({
-      version: 1,
-      selection: state.selection,
-      names: state.names,
-      slots: Object.fromEntries(DESIGN_SLOTS.map(({ id }) => [id, state.slots[id]?.values ?? null])),
+      version: 2, selection: state.selection, draft: state.draft.values, saved: state.saved,
     }));
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 export function designReducer(state: DesignState, action: DesignAction): DesignState {
+  if (action.type === "save") {
+    const name = cleanName(action.name);
+    if (!name || !validId(action.id) || state.saved.some((item) => item.id === action.id)) return state;
+    return { ...state, selection: action.id, saved: [...state.saved, { id: action.id, name, values: { ...action.values } }] };
+  }
   if (action.type === "rename") {
     const name = cleanName(action.name);
-    return name ? { ...state, names: { ...state.names, [action.id]: name } } : state;
+    return name ? { ...state, saved: state.saved.map((item) => item.id === action.id ? { ...item, name } : item) } : state;
   }
   if (action.type === "select") {
-    if (state.selection === action.selection) return state;
-    const slots = { ...state.slots };
-    const outgoing = state.selection === "before" ? null : slots[state.selection];
-    // Finish an in-progress slider gesture before switching, keeping undo local to its slot.
-    if (outgoing && state.selection !== "before") {
-      slots[state.selection] = { ...outgoing, history: commitHistory(outgoing.history, outgoing.values) };
-    }
-    if (action.selection !== "before" && !slots[action.selection]) {
-      slots[action.selection] = draft(outgoing?.values ?? zeroValues());
-    }
-    return { ...state, selection: action.selection, slots };
+    if (action.selection !== "draft" && action.selection !== "before" && !state.saved.some((item) => item.id === action.selection)) return state;
+    return { ...state, selection: action.selection };
   }
   if (state.selection === "before") return state;
-  const current = state.slots[state.selection]!;
+  const selected = state.saved.find((item) => item.id === state.selection);
+  const current = selected ? draft(selected.values) : state.draft;
   let next: DesignDraft;
   if (action.type === "preview") {
+    if (areToolValuesEqual(current.values, action.values)) return state;
     next = { ...current, values: { ...action.values } };
   } else if (action.type === "commit") {
+    if (selected && areToolValuesEqual(current.values, action.values)) return state;
     next = { values: { ...action.values }, history: commitHistory(current.history, action.values) };
   } else {
+    if (selected) return state;
     const committed = commitHistory(current.history, current.values);
     const history = action.type === "undo" ? undoHistory(committed) : redoHistory(committed);
     next = { values: history.present, history };
   }
-  return { ...state, slots: { ...state.slots, [state.selection]: next } };
+  return { ...state, selection: "draft", draft: next };
 }

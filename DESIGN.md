@@ -128,7 +128,7 @@ components:
 
 # Design System: Burun 3D — Anasayfa ve Stüdyo
 
-Tasarım seçenekleri karşılaştırma görüntüsünün solunda, modelin üzerine binmeden kendi genişliğini ayıran dikey çubuktadır. Öncesi ve A/B/C düğmeleri ortak yeşil seçili durum ve görünür klavye odağı kullanır. Her tasarım kalem düğmesiyle kullanıcı tarafından isimlendirilir; boş seçenek ilk açılışında satır içi isim formu sunar. İsimler ve değerler modelin job_id kaydında birlikte saklanır. Masaüstünde 172px, tablette 128px, telefonda 76px ayrılır; uzun isimler kısalır ve tam ad erişilebilir etikette/ipucunda kalır. Çubuk gerektiğinde kendi içinde dikey kayar; tam ekranda da görünür. Kayıt engellenirse açık hata durumu gösterilir. Ayrıntı: `docs/TASARIM_SLOTLARI.md`.
+Tasarım kayıtları karşılaştırma görüntüsünün solunda kendi genişliğini ayıran dikey çubuktadır. **Tasarımı kaydet** düğmesi o anki görünümü kopyalar; kullanıcı erişilebilir isim iletişim kutusunda ad verip Kaydet'e basınca ayrı kayıt oluşur. Sonraki düzenlemeler bu kaydı değiştirmez; sabit A/B/C yuvaları yoktur. Sol listede Öncesi, Çalışma taslağı ve isimli kayıtlar gösterilir. Kalem yalnız kayıt adını değiştirir. Kayıtlar ve taslak job_id bazında tarayıcıda korunur. Çubuk masaüstünde172px, tablette128px, telefonda76px genişlik ayırır ve gerektiğinde kendi içinde kayar. Uzun adlar iki satırda kısalır, tam ad erişilebilir etikette/ipucundadır. Kontroller tam ekranda da çalışır. Ayrıntı: `docs/TASARIM_SLOTLARI.md`.
 
 ## Overview
 

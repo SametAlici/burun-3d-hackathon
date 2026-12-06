@@ -719,7 +719,7 @@ export default function Editor({
         className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`}
         aria-label="3D karşılaştırma alanı"
       >
-        <DesignSlots state={designs.state} onSelect={(selection) => { designs.select(selection); setActiveTool(null); }} onRename={designs.rename} storageStatus={designs.storageStatus} />
+        <DesignSlots state={designs.state} onSelect={(selection) => { designs.select(selection); setActiveTool(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
         <div className="workbench-viewport">
         <div className="workbench-cameras" role="group" aria-label="Referans görünüm">
           {VIEWS.map((item) => (
@@ -961,7 +961,7 @@ export default function Editor({
         </div>
 
         <span className="workbench-before">Öncesi</span>
-        <span className="workbench-after-label">{designs.state.selection === "before" ? "Öncesi" : `${designs.state.selection} · ${designs.state.names[designs.state.selection]}`}</span>
+        <span className="workbench-after-label">{designs.label}</span>
 
         <div className="workbench-compare" role="group" aria-label="Karşılaştırma modu">
           <button type="button" aria-pressed={mode === "side"} onClick={() => setMode("side")}>
@@ -1156,7 +1156,7 @@ export default function Editor({
 
           <footer className="drawer-footer">
             <p className={`drawer-note ${surgicalWarn && tab !== "measurements" ? "is-warning" : ""}`} aria-live="polite">
-              {busy || (readOnly ? "Orijinal görünüm. Düzenlemek için A, B veya C seçin." : null) ||
+              {busy || (readOnly ? "Orijinal görünüm. Düzenlemek için çalışma taslağını veya bir tasarımı seçin." : null) ||
                 (surgicalWarn && tab !== "measurements"
                   ? `⚠ ${SURGICAL_LIMIT_WARNING}`
                   : active

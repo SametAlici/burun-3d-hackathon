@@ -1,34 +1,33 @@
-# Çoklu tasarım slotları
+# İsimli tasarım kayıtları
 
-## İstenen özellik
+## Kullanıcının istediği akış
 
-Hasta/model için A (Minimal), B (Dengeli), C (Belirgin) tasarımları ayrı saklanır. A ↔ B ↔ C ↔ Öncesi arasında tek tıkla canlı geçiş yapılır. Kayıtlar `job_id` bazında localStorage'a otomatik yazılır; sayfa yenilendiğinde tasarımlar ve son seçim geri gelir.
+Ortadaki model düzenlenirken kenardaki **Tasarımı kaydet** düğmesine basılır. Kullanıcı o anki görünümü isimlendirir; bu görünüm sol listeye ayrı kayıt olarak eklenir. Sonraki düzenlemeler bu kaydı değiştirmez. Sabit A/B/C sınırı veya kendiliğinden listeye eklenen profil yoktur. Kayıtlar kişiye/modelin `job_id` değerine özeldir.
 
-## Kullanım ve kapsam
+## Davranış
 
-- Karşılaştırma görünümünün solundaki dikey Tasarımlar çubuğu normal görünümde ve tam ekranda erişilir. Kamera ve görüntü ayarları seçenek değişiminde korunur.
-- İlk açılışta A sıfır değerlerle seçilir. B/C ilk seçildiklerinde o anda görünen tasarımın kopyasıyla başlar. Öncesi seçiliyken boş slot açılırsa orijinal değerlerle başlar. Boş slot ilk açıldığında isim alanı açılır; her tasarımın kalem düğmesi adı sonradan değiştirmeyi sağlar. Enter veya onay düğmesi kaydeder; Escape/iptal vazgeçer. Boş ad kabul edilmez; adlar 40 karakterle sınırlıdır. Minimal/Dengeli/Belirgin başlangıç adlarıdır; hastaya otomatik bir cerrahi reçete uygulanmaz.
-- Her seçenek 12 aracın değerini ayrı tutar; sürgüler, hazır profiller, sıfırlama, ölçümler, fark haritası ve mevcut dışa aktarma seçilen tasarımı kullanır. Geometri her defasında değişmemiş kaynak modelden hesaplanır; deformasyonlar üst üste birikmez.
-- Öncesi tüm araçları sıfırla gösteren salt okunur bir seçimdir. Araçlar, hazır profiller, geri/ileri alma ve sıfırlama bu seçimde devre dışıdır. A/B/C değerleri silinmez.
-- Geri/ileri alma geçmişi her slota ayrıdır. Slot değiştirmek geçmiş adımı değildir. Devam eden sürgü hareketi slot değişiminde tamamlanır. Geçmiş yığınları yalnız oturumda tutulur; yenilemeden sonra tasarım değerleri kalır, geçmiş yeniden başlar.
-- `burun3d.designSlots.v1:<encodeURIComponent(job_id)>` kaydı yalnız sürüm, seçim, özel isimler ve araç sayılarını içerir. Fotoğraf, doku ve geometri saklanmaz. Demo ayrı `demo:david-v1` kimliğini kullanır.
-- Model yükleme ve `Editor` anahtarı zaten `job_id` ile ayrılır. Bir işe geri dönmek yalnız o işin kayıtlarını açar. Sunucuya ek istek/API veya backend değişikliği gerekmez.
-- Önceki isimsiz kayıtlar varsayılan adlarla açılır. Geçersiz JSON/sürüm güvenli başlangıca düşer. Geçersiz slotlar elenir, bilinmeyen alanlar alınmaz, eksik araçlar sıfırlanır, değerler güncel araç aralığında sınırlandırılır. Tarayıcı yazmayı engellerse “Kayıt yapılamadı” durumu gösterilir; düzenleme oturum boyunca çalışır. Aynı kişinin yeniden üretilen modeli yeni bir job_id aldığı için ayrı kayıt açar. Kayıtlar bu tarayıcı ve cihazla sınırlıdır, sunucu yedeği değildir.
+- Sol çubukta Öncesi, Çalışma taslağı, Kaydet düğmesi ve isim verilmiş kayıtlar bulunur. Kayıt seçmek mevcut 3B görünümü, araç değerlerini ve ölçümleri anında değiştirir; kamera açısı korunur. Aynı çubuk tam ekranda çalışır.
+- Kaydet düğmesi açıldığında o anki 12 araç değeri kopyalanır. İsim formunda Enter/Kaydet yeni kayıt oluşturur; Vazgeç/Escape hiçbir kayıt eklemez. Boş isim kabul edilmez, isimler 40 karakterle sınırlıdır. Aynı isimli kayıtlar benzersiz kimlikleriyle ayrılır.
+- Kayıtlı tasarımda değişiklik yapmak çalışma taslağında yeni düzenleme başlatır; kaynak kayıt değişmez. Taslakta devam edip tekrar Kaydet ile farklı bir hal isimlendirilebilir. Kalem yalnız kayıt adını değiştirir.
+- Kayıtları veya Öncesi'ni incelerken çalışma taslağı korunur. Öncesi salt okunurdur; taslak ve kayıtlar silinmez. Sürgü, hazır profil, sıfırlama ve undo/redo kayıt geometrisini değiştirmez. Geri alma geçmişi yalnız çalışma taslağında ve mevcut oturumda tutulur.
+- İsimli kayıtlar, çalışma taslağı ve son seçim localStorage'da otomatik korunur. Listeye yeni tasarım eklemek için açıkça Kaydet gerekir. Yenilemede tasarım değerleri/adları ve taslak geri yüklenir; undo yığını yeniden başlar.
+- Mevcut `burun3d.designSlots.v1:<encodeURIComponent(job_id)>` anahtarında sürüm 2 JSON kullanılır: `selection`, `draft` ve `{id,name,values}[]` kayıtları. Eski sürüm 1 A/B/C verileri adları ve değerleriyle taşınır; eski kayıt kaybı oluşturulmaz. Fotoğraf, geometri ve doku depolanmaz.
+- Her iş ayrı anahtar kullanır; heykel demosu `demo:david-v1` ile ayrılır. Aynı kişinin yeniden üretilmiş modeli farklı job_id aldığı için ayrı kayıt sayılır. Kayıtlar aynı tarayıcı/cihazda kalır, sunucu yedeği değildir. Yazma engelliyse Kayıt yapılamadı uyarısı gösterilir; oturum içinde düzenleme sürer.
+- Bozuk JSON/sürüm güvenli başlangıca düşer, geçersiz/tekrarlı kimlikli kayıtlar elenir, değerler araç aralıklarına sınırlandırılır. API/backend değişikliği yoktur. ZIP ve Pafta işlem başında geometri kopyası alarak başka tasarıma geçişten korunur.
 
 ## Doğrulama
 
-- `frontend/`: `npm test`, `npm run build:backend`.
-- ZIP ve Pafta başlatılırken geometri kopyası alınır; dışa aktarma sürerken başka tasarıma geçmek çıktı geometrisini değiştirmez.
+`frontend/` içinde `npm test` ve `npm run build:backend`. Birim testleri: açık kaydetme, kopyanın değişmezliği, çoklu kayıt, draft/Öncesi koruması, undo/redo, isim ve sınırlandırma, yenileme, iş/demo ayrımı, eski kayıt dönüşümü, bozuk/engelli depolama. Tarayıcıda Kaydet/isim/iptal, sonra düzenleme ve eski kayda dönüş, yenileme, sol panel, tam ekran ve 320/390/768/1440px boyutları kontrol edilir.
 
-- Yeni birim testleri: slot/kopya izolasyonu, slot başına undo/redo, Öncesi koruması, sürgü ortasında geçiş, sıfırlama, üç slotun/son seçimin yenilemede dönüşü, ayrı işler/demo, bozuk kayıt, sınırlandırma ve depolama erişim/kota hataları.
-- Tarayıcı: özel ad verme/yenileme, üç farklı Kemer değeriyle A/B/C geçişleri, Öncesi salt okunurluğu, yenileme, tam ekranda klavyeyle slot seçimi; 320, 390, 768, 1440 px ve yatay telefon görünümü. Kayıt engelli ve bozuk veri durumları ayrıca kontrol edilir.
-- Gemini 4 Neon (High) yalnız test senaryosu listesi için kullanıldı. Okuduğu dosyalar: `CLAUDE.md`, `frontend/src/ui/Editor.tsx`, `Editor.test.ts`, `frontend/src/Studio.tsx`, `frontend/src/lib/designSlots.ts`, `nose.ts`. Slot izolasyonu, geçmiş, yenileme, iş değişimi, kayıt hataları, mobil/tam ekran önerileri Codex tarafından testlerle karşılaştırıldı ve tarayıcı kontrollerinde kullanıldı. Uygulama ve son kod denetimi Codex tarafından yürütüldü.
+Standards ve Spec denetimleri işin bu düzeltmeye başladığı `711aecf` commit'iyle karşılaştırılır. Bu düzeltmede Gemini kullanılmadı; önceki sürümde Gemini yalnız test senaryosu taslağına katkı vermişti. Uygulama ve son denetimler Codex tarafından yürütülür.
 
-### Sonuçlar
 
-- 136 frontend testi geçti; TypeScript kontrolü ve `build:backend` başarılı. Dağıtım paketi yenilendi.
-- İki sentetik iş kimliği gerçek istemci yükleme akışıyla açıldı: ikinci iş ilk kişinin değer/adını almadı; ilk işe dönüşte kendi adı ve Kemer değeri geri geldi. Gerçek hasta veya GPU sunucusu kullanılmadı.
-- WebGL geometrisi kontrolünde A/B farklı geometriler verdi, kaynak model aynı kaldı, Öncesi kaynakla eşleşti ve A'ya dönüş aynı geometriyi geri getirdi. Kamera konumu sabit kaldı.
-- Özel ad/yenileme, bozuk JSON, engelli yazma ve tam ekranda klavyeyle seçim çalıştı. 320/390/768/1280/1440 px için yatay taşma ve kamera/araç çakışması sıfır; 320px en açık çekmecede model ve sol çubuk erişilir kaldı.
-- Impeccable mekanik denetimi bulgusuz, yeni bileşen için taste lint 0 FAIL / 0 WARN. Taste tarayıcı inspector CLI, kurulu Node20 yerine Node22 istediği için çalışmadı; görsel doğrulama Playwright ile yapıldı. Masaüstü, tablet ve telefon ekran görüntüleri yerelde incelendi.
-- Standards: doğrulanmış bulgu yok. Spec: dışa aktarımda slot değişimi yarışı giderildi, son kaynak incelemesinde bulgu yok.
+## Sonuçlar
+
+- 137 frontend testi, TypeScript kontrolü ve `build:backend` geçti; dağıtım paketi yenilendi.
+- Tarayıcıda Kaydet'e basmadan listeye kayıt eklenmediği, -1 mm ile kaydedilen görünümün -2.5 mm taslak düzenlemesinden etkilenmediği, ikinci isimli kaydın ayrı açıldığı ve yenilemede ikisinin geri geldiği doğrulandı. Escape kayıt oluşturmadı ve odağı Kaydet düğmesine döndürdü.
+- İki sentetik işin gerçek istemci yükleme akışında kayıt isimleri/değerleri birbirine karışmadı. Gerçek kişi fotoğrafı veya GPU backend'i kullanılmadı.
+- 320,390,768,1440px genişliklerde yatay taşma yok; isim formu sığdı ve otomatik odaklandı. Tam ekranda isimli kayıt oluşturuldu. Küçük ekranda sol çubuğun dikey kayması Kaydet düğmesini küçültmez.
+- LAN kullanımında bulunmayan `crypto.randomUUID` yerine `getRandomValues` ile 128 bit kayıt kimliği üretilir. Hem birim testinde hem randomUUID kaldırılmış tarayıcıda Kaydet çalıştı.
+- Impeccable mekanik denetimi bulgusuz. Taste lint'in iki uyarısı gerçek modal pencerenin gölgesi ve perde bulanıklığına aittir; mevcut cam temasıyla uyumludur. Taste inspector CLI kurulu Node20 ile çalışmadığından görsel kontrol Playwright ve ekran görüntüleriyle yapıldı.
+- Standards: LAN kimlik sorunu giderildi; kalan bulgu yok. Spec: bulgu yok.
