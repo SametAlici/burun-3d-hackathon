@@ -774,7 +774,17 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
     nose_sil: list[tuple[int, str, float, dict]] = []
     nose_sel_t = torch.zeros(0, dtype=torch.long, device=dev)
     if config.NOSE_SIL and use_face_sil and nose_idx is not None and len(nose_idx):
-        nose_sel_t = torch.as_tensor(np.asarray(nose_idx, np.int64), device=dev)
+        # Burnun dudağa komşu en alt orta kısmı (kolumella tabanı/subnasale) hariç: 45°'de bu noktalar üst dudağın dış
+        # hattına çekilip burun–dudak çukurunu dolduruyordu (profilde 3–5 mm taşma).
+        ni = np.asarray(nose_idx, np.int64)
+        Pn = np.asarray(V0)[ni]
+        mid_x = float(np.median(Pn[:, 0]))
+        tip_y = float(Pn[np.argmax(Pn[:, 2]), 1])
+        near_mid = np.abs(Pn[:, 0] - mid_x) < 0.004
+        sub_y = float(Pn[near_mid, 1].min()) if near_mid.any() else float(Pn[:, 1].min())
+        cut_y = sub_y + float(config.NOSE_SIL_BASE_FRAC) * max(tip_y - sub_y, 0.0)
+        keep = ~((np.abs(Pn[:, 0] - mid_x) < 0.007) & (Pn[:, 1] < cut_y))
+        nose_sel_t = torch.as_tensor(ni[keep], device=dev)
         for i, slot, wv, ft in lm_sil:
             yaw_i = abs(float(getattr(lmv[i], "yaw", 0.0)))
             if 20.0 <= yaw_i <= 75.0:            # önde/alttan burun yüzün içinde kalır, siluet vermez

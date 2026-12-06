@@ -56,6 +56,7 @@ W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 1.0)
 # Ölçüm (Ali): 45°'de burun ucu/altı gerçek siluetin 1,5–3,2 mm gerisindeydi; profil (90°) 0,5–0,7 mm.
 NOSE_SIL = _int("NOSE_SIL", 0)
 W_NOSE_SIL = _float("W_NOSE_SIL", 1.0)
+NOSE_SIL_BASE_FRAC = _float("NOSE_SIL_BASE_FRAC", 0.45)   # subnasale→uç yüksekliğinin alt bu kadarı (orta hat) hariç
 # Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
 TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
 
