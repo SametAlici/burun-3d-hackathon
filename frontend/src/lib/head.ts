@@ -21,6 +21,7 @@ export interface HeadData {
   noseMask: number[] | null;
   /** FLAME taban noktası başına saç ofseti (metre, normal yönünde); yoksa/demo kafada null. */
   hairOffsets?: Float32Array | null;
+  regionMatMap?: THREE.Texture | null;
   source: "demo" | "server";
   glbUrl?: string;
   resp?: ReconResponse;
@@ -43,6 +44,7 @@ export interface PhotoMaterialOptions {
   faceOnly?: boolean;
   /** Model uzayında (metre, z ileri) kulak düzlemi z koordinatı. */
   earZ?: number;
+  regionMatMap?: THREE.Texture | null;
 }
 
 export const STUDIO_BG_CENTER = "#ffffff";
@@ -180,6 +182,8 @@ export function photoMaterial(
   const uFaceFadeEnabled = { value: faceOnly ? 1 : 0 };
   const uFaceFadeMinZ = { value: earZ - FACE_FADE_BACK_MARGIN };
   const uFaceFadeMaxZ = { value: earZ + FACE_FADE_FRONT_MARGIN };
+  const uRegionMatMap = { value: options.regionMatMap ?? null };
+  const uHasRegionMat = { value: options.regionMatMap ? 1 : 0 };
   m.transparent = faceOnly;
   m.depthWrite = true;
 
@@ -201,6 +205,8 @@ export function photoMaterial(
     uFaceFadeEnabled,
     uFaceFadeMinZ,
     uFaceFadeMaxZ,
+    uRegionMatMap,
+    uHasRegionMat,
   };
 
   m.onBeforeCompile = (sh) => {
@@ -212,6 +218,8 @@ export function photoMaterial(
     sh.uniforms.uFaceFadeEnabled = uFaceFadeEnabled;
     sh.uniforms.uFaceFadeMinZ = uFaceFadeMinZ;
     sh.uniforms.uFaceFadeMaxZ = uFaceFadeMaxZ;
+    sh.uniforms.uRegionMatMap = uRegionMatMap;
+    sh.uniforms.uHasRegionMat = uHasRegionMat;
 
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying float vPhotoLocalY;\nvarying float vPhotoLocalZ;")
@@ -229,6 +237,8 @@ uniform vec3 uNeckFadeColor;
 uniform float uFaceFadeEnabled;
 uniform float uFaceFadeMinZ;
 uniform float uFaceFadeMaxZ;
+uniform sampler2D uRegionMatMap;
+uniform float uHasRegionMat;
 varying float vPhotoLocalY;
 varying float vPhotoLocalZ;`,
       )
@@ -239,6 +249,19 @@ varying float vPhotoLocalZ;`,
           vec3 pv = normalize(vViewPosition);
           float ndv = clamp(dot(pn, pv), 0.0, 1.0);
           vec3 pl = normalize(vec3(-0.45, 0.55, 0.70));
+          float rough = 0.68;
+          float specStr = 0.0;
+          float eyeMask = 0.0;
+          float sss = 1.0;
+          #ifdef USE_MAP
+          if (uHasRegionMat > 0.5) {
+            vec3 rm = texture2D(uRegionMatMap, vMapUv).rgb;
+            rough = rm.r;
+            specStr = rm.g;
+            eyeMask = rm.b;
+            sss = (1.0 - eyeMask) * (1.0 - smoothstep(0.76, 0.86, rough));
+          }
+          #endif
           float ndl = dot(pn, pl);
           // Aşağı bakan yüzeyler (çene altı): dokuda gerçek gölge zaten var; üstten ışık bir kat daha karartınca
           // "çift çene" bandı oluşuyordu → yapay gölgeyi frenle
@@ -249,6 +272,10 @@ varying float vPhotoLocalZ;`,
           vec3 wrapRgb = clamp((vec3(ndl) + wrapOff) / (vec3(1.0) + wrapOff), 0.0, 1.0);
           // Kameraya bakan yüzeyin parlaklığını önceki kalibrasyonla aynı tutacak şekilde yeniden normalize et
           vec3 wrapFront = clamp((vec3(pl.z) + wrapOff) / (vec3(1.0) + wrapOff), 0.0, 1.0);
+          if (uHasRegionMat > 0.5) {
+            wrapRgb = mix(vec3(clamp((ndl + 0.35) / 1.35, 0.0, 1.0)), wrapRgb, sss);
+            wrapFront = mix(vec3(clamp((pl.z + 0.35) / 1.35, 0.0, 1.0)), wrapFront, sss);
+          }
           vec3 keyFrontRgb = vec3(0.70) + 0.38 * wrapFront;
           float frontLum = dot(keyFrontRgb, vec3(0.2126, 0.7152, 0.0722));
           float refKey = 0.70 + 0.38 * clamp((pl.z + 0.35) / 1.35, 0.0, 1.0);
@@ -257,13 +284,25 @@ varying float vPhotoLocalZ;`,
           // Sıcak kenar kararması (gri 0.78 yerine sıcak ten gölgesi)
           float side = 1.0 - smoothstep(0.20, 0.85, ndv);
           vec3 edge = mix(vec3(1.0), vec3(0.82, 0.78, 0.76), side * uPhotoDepth);
+          if (uHasRegionMat > 0.5) {
+            edge = mix(vec3(1.0), mix(vec3(0.78), vec3(0.82, 0.78, 0.76), sss), side * uPhotoDepth);
+          }
           // Siluette çok hafif kenar (rim) ışığı: profili arka plandan ayırır, yukarı bakan yüzeyde biraz daha güçlü
           float upBias = mix(0.85, 1.25, clamp(pn.y * 0.5 + 0.5, 0.0, 1.0));
           float rim = pow(max(1.0 - ndv, 1e-4), 3.0) * 0.05 * upBias * uPhotoDepth;
           outgoingLight = diffuseColor.rgb * uPhotoGain * key * edge + vec3(rim);
+          vec3 pl2 = normalize(vec3(0.48, 0.36, 0.80));
+          float ndh = max(dot(pn, normalize(pl + pv)), 0.0);
+          float ndh2 = max(dot(pn, normalize(pl2 + pv)), 0.0);
+          float specBroad = pow(ndh, mix(18.0, 64.0, 1.0 - rough)) * specStr * (1.0 - eyeMask) * 0.55 * uPhotoDepth;
+          outgoingLight += vec3(specBroad);
           // Yumuşak üst sınır: 0.8 üstü tonlar sıkıştırılır → açık ten / parlak alın beyaza patlamaz
           vec3 hiPart = max(outgoingLight - 0.8, 0.0);
           outgoingLight = min(outgoingLight, vec3(0.8)) + hiPart / (1.0 + hiPart / 0.2);
+          if (eyeMask > 0.0) {
+            float catchlight = (pow(ndh, 180.0) + 0.42 * pow(ndh2, 160.0)) * eyeMask * 0.58 * uPhotoDepth;
+            outgoingLight = min(outgoingLight + vec3(catchlight), vec3(1.0));
+          }
           // Boyun yumuşak geçişi: en alt ~1,8 cm stüdyo arka planına erir (kesilmiş kenar yerine büst görünümü)
           float neckFade = uNeckFadeHeight > 0.0
             ? smoothstep(uNeckMinY, uNeckMinY + uNeckFadeHeight, vPhotoLocalY)
@@ -278,7 +317,7 @@ varying float vPhotoLocalZ;`,
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => (faceOnly ? "photo-depth-v3-face" : "photo-depth-v3");
+  m.customProgramCacheKey = () => `photo-depth-v4-${faceOnly ? "face" : "full"}-${uHasRegionMat.value ? "region" : "legacy"}`;
   return m;
 }
 
@@ -500,6 +539,23 @@ async function fetchJson<T>(url: string, fallback: T): Promise<T> {
   }
 }
 
+/** No speculative request for old jobs; material data stays in GLB UV orientation and linear space. */
+export async function loadRegionMatMap(apiBase: string, resp: ReconResponse, meta: JobMeta): Promise<THREE.Texture | null> {
+  const path = resp.region_mat_url || (meta.region_mat_file === true ? resp.glb_url.replace(/head\.glb$/, "region_mat.png") : null);
+  if (!path) return null;
+  try {
+    const texture = await new THREE.TextureLoader().loadAsync(absUrl(apiBase, path));
+    texture.flipY = false;
+    texture.colorSpace = THREE.NoColorSpace;
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.generateMipmaps = false;
+    return texture;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadServerHead(apiBase: string, resp: ReconResponse): Promise<HeadData> {
   const glbUrl = absUrl(apiBase, resp.glb_url);
   const buf = await (await fetch(glbUrl)).arrayBuffer();
@@ -554,9 +610,10 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
     : meta.hair_file !== false
       ? absUrl(apiBase, resp.glb_url.replace(/head\.glb$/, "hair.json"))
       : null;
-  const hairJson = hairUrl
-    ? await fetchJson<{ n_base?: number; offset?: number[] }>(hairUrl, {})
-    : ({} as { n_base?: number; offset?: number[] });
+  const [hairJson, regionMatMap] = await Promise.all([
+    hairUrl ? fetchJson<{ n_base?: number; offset?: number[] }>(hairUrl, {}) : Promise.resolve({} as { n_base?: number; offset?: number[] }),
+    loadRegionMatMap(apiBase, resp, meta),
+  ]);
   let hairOffsets: Float32Array | null = null;
   if (
     Array.isArray(hairJson.offset) &&
@@ -585,7 +642,7 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
   const std = material as THREE.MeshStandardMaterial;
   if (std.isMeshStandardMaterial) { std.metalness = 0; std.roughness = Math.max(std.roughness ?? 0.8, 0.6); }
   const head: HeadData = {
-    geometry, material, vmap, base, subPos, subIndex, parents, noseMask, hairOffsets,
+    geometry, material, vmap, base, subPos, subIndex, parents, noseMask, hairOffsets, regionMatMap,
     source: "server", glbUrl, resp, photoDistance,
   };
   writeToGeometry(head, geometry, base);

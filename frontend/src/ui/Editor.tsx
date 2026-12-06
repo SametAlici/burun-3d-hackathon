@@ -429,7 +429,7 @@ export default function Editor({
   const photoMat = useMemo(() => {
     const src = head.material as THREE.MeshStandardMaterial;
     if (!src.map) return head.material;
-    return photoMaterial(src, 1, 1.18, { neckMinY, earZ, faceOnly });
+    return photoMaterial(src, 1, 1.18, { neckMinY, earZ, faceOnly, regionMatMap: head.regionMatMap });
   }, [head, neckMinY, earZ, faceOnly]);
   useEffect(() => {
     if (photoMat !== head.material) return () => photoMat.dispose();

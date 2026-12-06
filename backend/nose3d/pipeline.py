@@ -185,12 +185,29 @@ class Engine:
         self.masks = masks if masks is not None else load_masks()
         self.lock = threading.Lock()
         self.raster = None
+        self.region_mat = None
+        self.region_mat_png = None
         if self.uv is not None and len(self.uv.ft) == len(self.flame.faces):
             from .texture import rasterize_uv
 
             t_r = time.time()
             self.raster = rasterize_uv(self.uv)
             print(f"UV rasterizasyonu hazır ({time.time() - t_r:.1f} sn, {self.raster.size}px)")
+        try:
+            if self.uv is not None:
+                import io
+                from PIL import Image
+                from .flame import UVLayout
+                from .texture import build_region_mat_map
+
+                material_uv = UVLayout(self.uv.vt, self.uv.ft, self.flame.faces.cpu().numpy())
+                self.region_mat = build_region_mat_map(material_uv, self.masks)
+                if self.region_mat is not None:
+                    encoded = io.BytesIO()
+                    Image.fromarray(self.region_mat).save(encoded, format="PNG")
+                    self.region_mat_png = encoded.getvalue()
+        except Exception as e:
+            print("BÖLGE MALZEME HARİTASI OLUŞTURULAMADI:", repr(e))
         gpu = torch.cuda.get_device_name(0) if self.device.type == "cuda" else "cpu"
         self.info = {"device": str(self.device), "gpu": gpu, "uv": self.uv is not None,
                      "masks": sorted(self.masks.keys()), "landmarks": int(len(self.emb.mp_idx)),
@@ -591,6 +608,16 @@ class Engine:
                     uv_exp = _UVL(self.uv.vt, ft2)
         except Exception as e:
             print("AĞIZ KAPATMA HATASI:", repr(e))
+        try:
+            from .flame import UVLayout as _UVL
+            from .mouth import close_neck
+
+            f2, ft2 = close_neck(fit.verts, faces_np, None if uv_exp is None else uv_exp.ft, self.masks.get("boundary"))
+            faces_np = f2
+            if uv_exp is not None:
+                uv_exp = _UVL(uv_exp.vt, ft2)
+        except Exception as e:
+            print("BOYUN KAPATMA HATASI:", repr(e))
         subdiv_file = job_dir / "subdiv.json"
         if config.SUBDIV and uv_exp is not None and len(uv_exp.ft) == len(faces_np):
             # Pürüzsüz yüzey/siluet: 1 seviye Loop alt bölümleme (~4x üçgen). Arayüz burun araçlarını FLAME noktalarında
@@ -615,6 +642,19 @@ class Engine:
         from .hair import export_hair_json
 
         export_hair_json(job_dir / "hair.json", hair_offsets)
+        region_mat_path = job_dir / "region_mat.png"
+        try:
+            cached_material = getattr(self, "region_mat_png", None)
+            if cached_material is not None:
+                region_mat_path.write_bytes(cached_material)
+            else:
+                region_mat_path.unlink(missing_ok=True)
+        except Exception as e:
+            try:
+                region_mat_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            print("BÖLGE MALZEME HARİTASI KAYDEDİLEMEDİ:", repr(e))
         # Burun bölgesi: elle hazırlanmış dosya varsa o, yoksa FLAME'in "nose" maskesi (arayüz araçları bunu kullanır)
         regions: dict = {}
         if config.REGIONS_FILE.exists():
@@ -645,6 +685,7 @@ class Engine:
             "scale_check": scale_info,
             "hair": hair_info,
             "hair_file": (job_dir / "hair.json").exists(),
+            "region_mat_file": region_mat_path.exists(),
             "ears": ear_info,
             "neck": neck_info,
             "nostril": nostril_info,
