@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import { createStudioBackgroundTexture, STUDIO_BG_CENTER } from "../lib/head";
+import { createStudioBackgroundTexture, faceFadeMaterial, STUDIO_BG_CENTER } from "../lib/head";
 import { FOV, lerpPose, type CamPose } from "../lib/views";
 
 export interface CamState {
@@ -146,25 +146,33 @@ function LookSetup({ look }: { look: Look }) {
   return null;
 }
 
+export interface FaceFadeConfig {
+  earZ: number;
+  neckMinY: number;
+}
+
 /** Yarı saydam teal hayalet katman: "sonrası" tuvalinde "öncesi" geometrisini üst üste gösterir. */
-function GhostMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
-  const mat = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: "#3b7a86",
-        emissive: "#2c5f69",
-        emissiveIntensity: 0.35,
-        roughness: 0.6,
-        metalness: 0,
-        transparent: true,
-        opacity: 0.28,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    [],
-  );
+function GhostMesh({ geometry, faceFade }: { geometry: THREE.BufferGeometry; faceFade?: FaceFadeConfig | null }) {
+  const mat = useMemo(() => {
+    const base = new THREE.MeshStandardMaterial({
+      color: "#3b7a86",
+      emissive: "#2c5f69",
+      emissiveIntensity: 0.35,
+      roughness: 0.6,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    if (!faceFade) return base;
+    const faded = faceFadeMaterial(base, { earZ: faceFade.earZ, neckMinY: faceFade.neckMinY });
+    faded.depthWrite = false;
+    base.dispose();
+    return faded;
+  }, [faceFade]);
   useEffect(() => () => mat.dispose(), [mat]);
   return <mesh geometry={geometry} material={mat} renderOrder={2} />;
 }
@@ -178,6 +186,8 @@ export interface HeadCanvasProps {
   material: THREE.Material;
   cam: MutableRefObject<CamState>;
   ghostGeometry?: THREE.BufferGeometry | null; // aktifse "öncesi" geometrisini yarı saydam teal olarak çizer
+  /** Aktifse hayalet katmanda da "Sadece yüz" arka-kafa solması uygulanır. */
+  faceFade?: FaceFadeConfig | null;
   overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
   onCreated?: (gl: THREE.WebGLRenderer) => void;
   transparent?: boolean;
@@ -189,6 +199,7 @@ export default function HeadCanvas({
   material,
   cam,
   ghostGeometry,
+  faceFade,
   overlay,
   onCreated,
   look = "studio",
@@ -215,7 +226,7 @@ export default function HeadCanvas({
       <directionalLight position={[0, -0.5, 0.7]} intensity={0.2 * k} />
       <directionalLight position={[0, 0.3, -0.8]} intensity={0.5 * k} />
       <mesh geometry={geometry} material={material} />
-      {ghostGeometry && <GhostMesh geometry={ghostGeometry} />}
+      {ghostGeometry && <GhostMesh geometry={ghostGeometry} faceFade={faceFade} />}
       {overlay}
       <CamSync cam={cam} id={id} keyIntensity={2.2 * k} fov={fov} />
     </Canvas>

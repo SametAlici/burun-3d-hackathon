@@ -19,6 +19,8 @@ export interface HeadData {
   subIndex: Uint32Array;            // ince mesh üçgenleri
   parents: Int32Array | null;       // (2*nSub) kenar noktasının iki FLAME ebeveyni; null = alt bölümleme yok
   noseMask: number[] | null;
+  /** FLAME taban noktası başına saç ofseti (metre, normal yönünde); yoksa/demo kafada null. */
+  hairOffsets?: Float32Array | null;
   source: "demo" | "server";
   glbUrl?: string;
   resp?: ReconResponse;
@@ -37,18 +39,92 @@ export interface PhotoMaterialOptions {
   neckFadeHeight?: number;
   /** Boyun geçişinin eriyeceği stüdyo arka plan rengi. */
   neckFadeColor?: THREE.ColorRepresentation;
+  /** Sadece yüz modu: kulak düzleminin arkasını model uzayı z boyunca saydamlaştırır. */
+  faceOnly?: boolean;
+  /** Model uzayında (metre, z ileri) kulak düzlemi z koordinatı. */
+  earZ?: number;
 }
 
 export const STUDIO_BG_CENTER = "#ffffff";
 export const STUDIO_BG_EDGE = "#eef2f6";
 export const NECK_FADE_DEFAULT_COLOR = "#f6f8fa";
 export const NECK_FADE_DEFAULT_HEIGHT = 0.018;
+export const FACE_FADE_BACK_MARGIN = 0.01;  // ear_z − 1 cm: tam saydam
+export const FACE_FADE_FRONT_MARGIN = 0.02; // ear_z + 2 cm: tam görünür
+
+export type HeadDisplayMode = "full" | "hairless" | "face";
+export const HEAD_DISPLAY_KEY = "burun3d.headDisplay";
+
+/** Kayıtlı kafa görünümü tercihini localStorage'dan okur; varsayılan "full" (Tam). */
+export function loadHeadDisplay(storage?: Pick<Storage, "getItem"> | null): HeadDisplayMode {
+  try {
+    const s = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    const raw = s?.getItem(HEAD_DISPLAY_KEY);
+    if (raw === "hairless" || raw === "face") return raw;
+    return "full";
+  } catch {
+    return "full";
+  }
+}
+
+/** Kafa görünümü tercihini localStorage'a kaydeder (hataları sessizce yutar). */
+export function saveHeadDisplay(mode: HeadDisplayMode, storage?: Pick<Storage, "setItem"> | null): void {
+  try {
+    const s = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    s?.setItem(HEAD_DISPLAY_KEY, mode);
+  } catch {
+    /* gizli sekme veya depolama kısıtı */
+  }
+}
 
 /** Geometrinin model uzayındaki en düşük y koordinatını (metre) döndürür. */
 export function geometryMinY(geometry: THREE.BufferGeometry): number {
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const y = geometry.boundingBox?.min.y;
   return typeof y === "number" && Number.isFinite(y) ? y : -1e6;
+}
+
+/**
+ * Model uzayında (FLAME çerçevesi: z ileri, y yukarı) kulak düzleminin tahmini z koordinatını (metre) döndürür.
+ * Yanal uç noktaların (kulaklar) orta dikey banttaki ortalama z değerini kullanır; yetersizse sınırlayıcı kutuya düşer.
+ */
+export function geometryEarZ(geometry: THREE.BufferGeometry): number {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (!box) return 0;
+  const zMin = box.min.z;
+  const zMax = box.max.z;
+  const depth = zMax - zMin;
+  if (!Number.isFinite(depth) || depth <= 1e-6) return 0;
+  const fallback = zMin + 0.48 * depth;
+
+  const pos = geometry.getAttribute("position");
+  if (!pos || pos.count < 10) return fallback;
+
+  const cx = 0.5 * (box.min.x + box.max.x);
+  const halfW = 0.5 * (box.max.x - box.min.x);
+  const yLo = box.min.y + 0.3 * (box.max.y - box.min.y);
+  const yHi = box.min.y + 0.72 * (box.max.y - box.min.y);
+  if (halfW <= 1e-6) return fallback;
+
+  const xThresh = 0.85 * halfW;
+  let sumZ = 0;
+  let count = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < yLo || y > yHi) continue;
+    const dx = Math.abs(pos.getX(i) - cx);
+    if (dx >= xThresh) {
+      sumZ += pos.getZ(i);
+      count++;
+    }
+  }
+  if (count < 6) return fallback;
+  const meanZ = sumZ / count;
+  // Güvenli aralık: kulak düzlemi burun ucuna fazla yaklaşmasın veya kafanın çok arkasına kaçmasın
+  const lo = zMin + 0.3 * depth;
+  const hi = Math.max(lo, zMax - 0.06);
+  return Math.max(lo, Math.min(hi, meanZ));
 }
 
 /** Stüdyo radyal arka plan dokusu üretir (merkez #ffffff → kenarlar #eef2f6). */
@@ -99,6 +175,13 @@ export function photoMaterial(
   };
   const uNeckFadeHeight = { value: options.neckFadeHeight ?? NECK_FADE_DEFAULT_HEIGHT };
   const uNeckFadeColor = { value: new THREE.Color(options.neckFadeColor ?? NECK_FADE_DEFAULT_COLOR) };
+  const faceOnly = !!options.faceOnly;
+  const earZ = typeof options.earZ === "number" && Number.isFinite(options.earZ) ? options.earZ : 0;
+  const uFaceFadeEnabled = { value: faceOnly ? 1 : 0 };
+  const uFaceFadeMinZ = { value: earZ - FACE_FADE_BACK_MARGIN };
+  const uFaceFadeMaxZ = { value: earZ + FACE_FADE_FRONT_MARGIN };
+  m.transparent = faceOnly;
+  m.depthWrite = true;
 
   // Düzenleyici veya klonlar geometri değişimi sonrası uniform değerlerini güncelleyebilsin diye userData'da saklanır
   m.userData.photoDepth = uDepth;
@@ -106,12 +189,18 @@ export function photoMaterial(
   m.userData.neckMinY = uNeckMinY;
   m.userData.neckFadeHeight = uNeckFadeHeight;
   m.userData.neckFadeColor = uNeckFadeColor;
+  m.userData.faceFadeEnabled = uFaceFadeEnabled;
+  m.userData.faceFadeMinZ = uFaceFadeMinZ;
+  m.userData.faceFadeMaxZ = uFaceFadeMaxZ;
   m.userData.photoUniforms = {
     uPhotoDepth: uDepth,
     uPhotoGain: uGain,
     uNeckMinY,
     uNeckFadeHeight,
     uNeckFadeColor,
+    uFaceFadeEnabled,
+    uFaceFadeMinZ,
+    uFaceFadeMaxZ,
   };
 
   m.onBeforeCompile = (sh) => {
@@ -120,10 +209,13 @@ export function photoMaterial(
     sh.uniforms.uNeckMinY = uNeckMinY;
     sh.uniforms.uNeckFadeHeight = uNeckFadeHeight;
     sh.uniforms.uNeckFadeColor = uNeckFadeColor;
+    sh.uniforms.uFaceFadeEnabled = uFaceFadeEnabled;
+    sh.uniforms.uFaceFadeMinZ = uFaceFadeMinZ;
+    sh.uniforms.uFaceFadeMaxZ = uFaceFadeMaxZ;
 
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vPhotoLocalY;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPhotoLocalY = position.y;");
+      .replace("#include <common>", "#include <common>\nvarying float vPhotoLocalY;\nvarying float vPhotoLocalZ;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPhotoLocalY = position.y;\nvPhotoLocalZ = position.z;");
 
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -134,7 +226,11 @@ uniform float uPhotoGain;
 uniform float uNeckMinY;
 uniform float uNeckFadeHeight;
 uniform vec3 uNeckFadeColor;
-varying float vPhotoLocalY;`,
+uniform float uFaceFadeEnabled;
+uniform float uFaceFadeMinZ;
+uniform float uFaceFadeMaxZ;
+varying float vPhotoLocalY;
+varying float vPhotoLocalZ;`,
       )
       .replace(
         "#include <opaque_fragment>",
@@ -173,11 +269,77 @@ varying float vPhotoLocalY;`,
             ? smoothstep(uNeckMinY, uNeckMinY + uNeckFadeHeight, vPhotoLocalY)
             : 1.0;
           outgoingLight = mix(uNeckFadeColor, outgoingLight, neckFade);
+          if (uFaceFadeEnabled > 0.5) {
+            float faceAlpha = smoothstep(uFaceFadeMinZ, uFaceFadeMaxZ, vPhotoLocalZ) * neckFade;
+            if (faceAlpha < 0.02) discard;
+            diffuseColor.a *= faceAlpha;
+          }
         }
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => "photo-depth-v2";
+  m.customProgramCacheKey = () => (faceOnly ? "photo-depth-v3-face" : "photo-depth-v3");
+  return m;
+}
+
+/**
+ * Standart (stüdyo / demo / fark haritası) malzemeye "Sadece yüz" z-ekseni ve boyun altı yumuşak
+ * saydamlık geçişi ekler; görünen kısım için depthWrite=true kalır, yüz üzerinde sıralama bozulması oluşmaz.
+ */
+export function faceFadeMaterial(
+  src: THREE.MeshStandardMaterial,
+  options: Pick<PhotoMaterialOptions, "earZ" | "neckMinY" | "neckFadeHeight"> = {},
+): THREE.MeshStandardMaterial {
+  const m = src.clone();
+  const earZ = typeof options.earZ === "number" && Number.isFinite(options.earZ) ? options.earZ : 0;
+  const uFaceFadeMinZ = { value: earZ - FACE_FADE_BACK_MARGIN };
+  const uFaceFadeMaxZ = { value: earZ + FACE_FADE_FRONT_MARGIN };
+  const uNeckMinY = {
+    value: typeof options.neckMinY === "number" && Number.isFinite(options.neckMinY) ? options.neckMinY : -1e6,
+  };
+  const uNeckFadeHeight = { value: options.neckFadeHeight ?? NECK_FADE_DEFAULT_HEIGHT };
+  m.transparent = true;
+  m.depthWrite = true;
+  m.userData.faceFadeMinZ = uFaceFadeMinZ;
+  m.userData.faceFadeMaxZ = uFaceFadeMaxZ;
+  m.userData.neckMinY = uNeckMinY;
+  m.userData.neckFadeHeight = uNeckFadeHeight;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uFaceFadeMinZ = uFaceFadeMinZ;
+    sh.uniforms.uFaceFadeMaxZ = uFaceFadeMaxZ;
+    sh.uniforms.uNeckMinY = uNeckMinY;
+    sh.uniforms.uNeckFadeHeight = uNeckFadeHeight;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vFaceFadeLocalY;\nvarying float vFaceFadeLocalZ;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvFaceFadeLocalY = position.y;\nvFaceFadeLocalZ = position.z;",
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uFaceFadeMinZ;
+uniform float uFaceFadeMaxZ;
+uniform float uNeckMinY;
+uniform float uNeckFadeHeight;
+varying float vFaceFadeLocalY;
+varying float vFaceFadeLocalZ;`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+          float faceNeckFade = uNeckFadeHeight > 0.0
+            ? smoothstep(uNeckMinY, uNeckMinY + uNeckFadeHeight, vFaceFadeLocalY)
+            : 1.0;
+          float faceAlpha = smoothstep(uFaceFadeMinZ, uFaceFadeMaxZ, vFaceFadeLocalZ) * faceNeckFade;
+          if (faceAlpha < 0.02) discard;
+          diffuseColor.a *= faceAlpha;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => "face-fade-v1";
   return m;
 }
 
@@ -200,7 +362,10 @@ export function baseNormals(pos: Float32Array, index: Uint32Array, out?: Float32
 }
 
 /** FLAME noktalarındaki deformasyonu ince mesh'e taşır → ince mesh konumları. */
-export function subPositions(head: HeadData, basePos: Float32Array): Float32Array {
+export function subPositions(
+  head: Pick<HeadData, "base" | "subPos" | "parents">,
+  basePos: Float32Array,
+): Float32Array {
   const nb = head.base.length / 3;
   const out = head.subPos.slice();
   for (let s = 0; s < nb; s++) {
@@ -217,6 +382,33 @@ export function subPositions(head: HeadData, basePos: Float32Array): Float32Arra
         out[3 * s + k] += 0.5 * (basePos[a + k] - head.base[a + k] + basePos[b + k] - head.base[b + k]);
       }
     }
+  }
+  return out;
+}
+
+/**
+ * Taban FLAME konumlarından saç ofsetini (normal × ofset) çıkarır.
+ * Burun aracı deformasyonlarıyla birleşir (saç kafa derisinde, araçlar burunda etkilidir).
+ * hairOffsets yoksa (ör. demo kafa veya eski iş) konumları aynen döndürür.
+ */
+export function removeHairFromBase(
+  head: Pick<HeadData, "base" | "subPos" | "subIndex" | "hairOffsets">,
+  basePos: Float32Array = head.base,
+): Float32Array {
+  const offsets = head.hairOffsets;
+  const nb = head.base.length / 3;
+  if (!offsets || offsets.length !== nb || basePos.length !== head.base.length) {
+    return basePos.slice();
+  }
+  const normals = baseNormals(head.subPos, head.subIndex);
+  const out = basePos.slice();
+  for (let i = 0; i < nb; i++) {
+    const h = offsets[i];
+    if (h === 0 || !Number.isFinite(h)) continue;
+    const j = 3 * i;
+    out[j] -= normals[j] * h;
+    out[j + 1] -= normals[j + 1] * h;
+    out[j + 2] -= normals[j + 2] * h;
   }
   return out;
 }
@@ -272,7 +464,7 @@ export function prepareDemoHead(source: THREE.BufferGeometry): HeadData {
   const head: HeadData = {
     geometry, material: new THREE.MeshStandardMaterial({ color: SCULPTURE_COLOR, roughness: SCULPTURE_ROUGHNESS, metalness: 0 }),
     vmap: Int32Array.from({ length: n }, (_, i) => i), base: positions, subPos: positions,
-    subIndex: index, parents: null, noseMask, source: "demo",
+    subIndex: index, parents: null, noseMask, hairOffsets: null, source: "demo",
   };
   return head;
 }
@@ -347,14 +539,29 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
     nBase = sd.n_base;
   }
   const base = subPos.slice(0, nBase * 3);
-  // İsteğe bağlı meta.json (kamera perspektifi için) regions.json ile paralel çekilir; hata yok sayılır
+  // İsteğe bağlı meta.json (kamera perspektifi) ve hair.json (saç ofseti) regions.json ile paralel çekilir; hata yok sayılır
   const metaPath = resp.job_id
     ? metaUrl(apiBase, resp.job_id)
     : absUrl(apiBase, resp.glb_url.replace(/head\.glb$/, "meta.json"));
-  const [regions, meta] = await Promise.all([
+  const hairUrl = absUrl(apiBase, resp.hair_url ?? resp.glb_url.replace(/head\.glb$/, "hair.json"));
+  const [regions, meta, hairJson] = await Promise.all([
     fetchJson<{ nose_mask?: number[] }>(absUrl(apiBase, resp.regions_url), {}),
     fetchJson<JobMeta>(metaPath, {}),
+    fetchJson<{ n_base?: number; offset?: number[] }>(hairUrl, {}),
   ]);
+  let hairOffsets: Float32Array | null = null;
+  if (
+    Array.isArray(hairJson.offset) &&
+    hairJson.offset.length === nBase &&
+    (hairJson.n_base === undefined || hairJson.n_base === nBase)
+  ) {
+    const arr = new Float32Array(nBase);
+    for (let i = 0; i < nBase; i++) {
+      const v = hairJson.offset[i];
+      arr[i] = typeof v === "number" && Number.isFinite(v) ? v : 0;
+    }
+    hairOffsets = arr;
+  }
   const noseMask = regions.nose_mask ?? null;
   let photoDistance: number | undefined;
   if (meta.cameras && base.length >= 3) {
@@ -370,7 +577,7 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
   const std = material as THREE.MeshStandardMaterial;
   if (std.isMeshStandardMaterial) { std.metalness = 0; std.roughness = Math.max(std.roughness ?? 0.8, 0.6); }
   const head: HeadData = {
-    geometry, material, vmap, base, subPos, subIndex, parents, noseMask,
+    geometry, material, vmap, base, subPos, subIndex, parents, noseMask, hairOffsets,
     source: "server", glbUrl, resp, photoDistance,
   };
   writeToGeometry(head, geometry, base);

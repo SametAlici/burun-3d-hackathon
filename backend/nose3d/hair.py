@@ -12,6 +12,8 @@ Yöntem:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 
 import numpy as np
 
@@ -20,9 +22,13 @@ from .segment import BG, HAIR
 MAX_HAIR = 0.045      # m — saç kalınlığı üst sınırı
 MIN_HAIR = -0.015     # m — FLAME kafatası gerçekten büyükse (kısa saç) içeri çekmeye izin
 CAP_SIDE = 0.008      # m — şakak/kulak üstü saç kalınlığı sınırı
-CAP_TOP = 0.030       # m — tepe
-CAP_BACK = 0.018      # m — kafa arkası
+CAP_TOP = 0.022       # m — tepe
+CAP_BACK = 0.012      # m — kafa arkası
 MARCH_PX = 220
+JUMP_RATIO = 2.0      # komşu medyanının ~2 katını aşan yürüyüş sıçramalarını (topuz/ayrık kütle) reddet
+JUMP_FLOOR_M = 0.004  # m — medyan sıfıra yakın veya negatifken alt referans tabanı
+JUMP_ADD_M = 0.008    # m — kısa saçta ufak dalgalanmalara izin veren ek eşik
+SPATIAL_MED_RADIUS_M = 0.045  # m — yayılım öncesi kafa derisi uzamsal medyan filtresi yarıçapı
 
 
 @dataclass
@@ -68,6 +74,25 @@ def _hops_from(n: int, nb: list[np.ndarray], seeds: np.ndarray, max_hops: int) -
     return d
 
 
+def _jump_threshold(med: float) -> float:
+    """Komşu medyanına göre aşırı yürüyüş sıçraması (topuz/at kuyruğu) eşiği (metre)."""
+    return max(JUMP_RATIO * max(med, JUMP_FLOOR_M), med + JUMP_ADD_M)
+
+
+def _robust_vertex_median(hs: list[float]) -> float:
+    """Aynı tepe noktasının çok-görüşlü örneklerinden aykırı sıçramalara dayanıklı ortanca."""
+    if len(hs) == 1:
+        return float(hs[0])
+    if len(hs) == 2:
+        lo, hi = (hs[0], hs[1]) if hs[0] <= hs[1] else (hs[1], hs[0])
+        # İki görüşten biri topuz yüzünden aşırı sıçradıysa kafatasına yakın olanı koru
+        return float(lo) if hi > _jump_threshold(lo) else 0.5 * float(lo + hi)
+    med = float(np.median(hs))
+    thr = _jump_threshold(med)
+    inliers = [x for x in hs if x <= thr]
+    return float(np.median(inliers)) if inliers else med
+
+
 def silhouette_samples(verts: np.ndarray, normals: np.ndarray, cand: np.ndarray, cam: dict, seg: np.ndarray,
                        graze: float = 0.25) -> tuple[np.ndarray, np.ndarray]:
     """Bir görünümden (aday indeksleri, kalınlık örnekleri m)."""
@@ -89,7 +114,7 @@ def silhouette_samples(verts: np.ndarray, normals: np.ndarray, cand: np.ndarray,
     # Normalin görüntü düzlemindeki yönü (kamera y'si aşağı = piksel y'si aşağı)
     o = N[:, :2] - N[:, 2:3] * X[:, :2] / z[:, None]
     o /= np.maximum(np.linalg.norm(o, axis=1, keepdims=True), 1e-9)
-    out_idx, out_h = [], []
+    out_idx, out_h, out_uv = [], [], []
     steps = np.arange(-60, MARCH_PX)
     for k in range(len(idx)):
         if not (0 <= u[k] < W and 0 <= v[k] < H):
@@ -119,7 +144,29 @@ def silhouette_samples(verts: np.ndarray, normals: np.ndarray, cand: np.ndarray,
         # piksel → metre (siluette normal bakışa dik olduğundan doğrudan derinlik/odak oranı)
         out_idx.append(idx[k])
         out_h.append(dist * z[k] / f)
-    return np.array(out_idx, np.int64), np.array(out_h)
+        out_uv.append((u[k], v[k]))
+    if not out_idx:
+        return np.zeros(0, np.int64), np.zeros(0)
+    idx_arr = np.array(out_idx, np.int64)
+    h_arr = np.array(out_h, np.float64)
+    # Kafatası siluetinden kopuk/taşkın saç kütlelerini (topuz, at kuyruğu) ele:
+    # yürüyüş mesafesi komşu siluet medyanının ~2 katından fazla sıçrayan örnekleri reddet
+    m = len(h_arr)
+    if m >= 5:
+        uv_arr = np.asarray(out_uv, dtype=np.float64)
+        sq = np.sum(uv_arr * uv_arr, axis=1)
+        d2 = np.maximum(sq[:, None] + sq[None, :] - 2.0 * (uv_arr @ uv_arr.T), 0.0)
+        np.fill_diagonal(d2, np.inf)
+        k_nb = min(m - 1, max(10, int(round(0.50 * m))))
+        keep = np.ones(m, dtype=bool)
+        for i in range(m):
+            nb_i = np.argpartition(d2[i], k_nb - 1)[:k_nb]
+            nb_med = float(np.median(h_arr[nb_i]))
+            if h_arr[i] > _jump_threshold(nb_med):
+                keep[i] = False
+        idx_arr = idx_arr[keep]
+        h_arr = h_arr[keep]
+    return idx_arr, h_arr
 
 
 def estimate_hair(verts: np.ndarray, faces: np.ndarray, views: list, cameras: dict, masks: dict[str, np.ndarray],
@@ -151,11 +198,27 @@ def estimate_hair(verts: np.ndarray, faces: np.ndarray, views: list, cameras: di
     h = np.zeros(n)
     known = np.zeros(n, bool)
     for i, hs in samples.items():
-        h[i] = float(np.clip(np.median(hs), MIN_HAIR, MAX_HAIR))
+        h[i] = float(np.clip(_robust_vertex_median(hs), MIN_HAIR, MAX_HAIR))
         known[i] = True
     n_samples = int(sum(len(v) for v in samples.values()))
     if not known.any():
         return HairResult(np.zeros(n), 0, 0.0)
+    # Yayılım öncesi kafa derisi üzerinde uzamsal medyan filtresi: tekil/kümeli topuz çıkıntılarını temizle
+    known_idx = np.nonzero(known)[0]
+    if len(known_idx) >= 5:
+        pts = verts[known_idx].astype(np.float32)
+        sq = np.sum(pts * pts, axis=1)
+        d2 = np.maximum(sq[:, None] + sq[None, :] - 2.0 * (pts @ pts.T), 0.0)
+        r2 = float(SPATIAL_MED_RADIUS_M * SPATIAL_MED_RADIUS_M)
+        k_min = min(9, len(known_idx))
+        h_known = h[known_idx]
+        h_med = np.empty_like(h_known)
+        for j in range(len(known_idx)):
+            within = np.nonzero(d2[j] <= r2)[0]
+            if len(within) < k_min:
+                within = np.argpartition(d2[j], k_min - 1)[:k_min]
+            h_med[j] = float(np.median(h_known[within]))
+        h[known_idx] = h_med
     in_cand = np.zeros(n, bool)
     in_cand[cand] = True
     # Yayılım: bilinmeyen aday noktalar komşu ortalamasını alır (bilinenler sabit)
@@ -211,3 +274,17 @@ def estimate_hair(verts: np.ndarray, faces: np.ndarray, views: list, cameras: di
 
 def apply_hair(verts: np.ndarray, faces: np.ndarray, offsets: np.ndarray) -> np.ndarray:
     return verts + _vertex_normals(verts, faces) * offsets[:, None]
+
+
+def export_hair_json(path: Path | str, offsets: np.ndarray) -> dict:
+    """Son per-vertex saç ofsetini (metre, 0,1 mm hassasiyet) taban FLAME sırasında hair.json olarak yazar."""
+    arr = np.asarray(offsets, dtype=np.float64).reshape(-1)
+    rounded: list[float | int] = []
+    for x in arr.tolist():
+        r = round(float(x), 4) if np.isfinite(x) else 0.0
+        rounded.append(0 if r == 0.0 else r)
+    payload = {"n_base": int(len(arr)), "offset": rounded}
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, separators=(",", ":")))
+    return payload

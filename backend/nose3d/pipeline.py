@@ -462,6 +462,7 @@ class Engine:
             timings["ears"] = time.time() - t
 
         # Saç hacmi: kafa derisini fotoğraflardaki saç siluetine kadar dışarı it (yüz bölgesi sabit)
+        hair_offsets = np.zeros(len(fit.verts), dtype=np.float32)
         if config.HAIR and mode == "full":
             t = time.time()
             try:
@@ -471,6 +472,7 @@ class Engine:
                 hr = estimate_hair(fit.verts, faces_np0, fit_views + profile_views, fit.cameras, self.masks)
                 if hr.n_samples >= 30:
                     fit.verts = apply_hair(fit.verts, faces_np0, hr.offsets).astype(np.float32)
+                    hair_offsets = hr.offsets.astype(np.float32)
                     hair_info = {"applied": True, "n_samples": hr.n_samples, "median_mm": round(hr.median_mm, 1),
                                  "max_mm": round(float(hr.offsets.max()) * 1000, 1)}
                 else:
@@ -596,6 +598,9 @@ class Engine:
             vmap = export_glb(job_dir / "head.glb", fit.verts, faces_np, uv=uv_exp, texture=texture)
             subdiv_file.unlink(missing_ok=True)
         (job_dir / "vmap.json").write_text(json.dumps(vmap.tolist()))
+        from .hair import export_hair_json
+
+        export_hair_json(job_dir / "hair.json", hair_offsets)
         # Burun bölgesi: elle hazırlanmış dosya varsa o, yoksa FLAME'in "nose" maskesi (arayüz araçları bunu kullanır)
         regions: dict = {}
         if config.REGIONS_FILE.exists():

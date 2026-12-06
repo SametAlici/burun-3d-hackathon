@@ -6,11 +6,17 @@ import { createPortal } from "react-dom";
 import "./workbench.css";
 import { exportZip } from "../lib/exporter";
 import {
+  faceFadeMaterial,
+  geometryEarZ,
   geometryMinY,
+  loadHeadDisplay,
   photoMaterial,
+  removeHairFromBase,
+  saveHeadDisplay,
   subScalar,
   writeToGeometry,
   type HeadData,
+  type HeadDisplayMode,
 } from "../lib/head";
 import {
   applyTools,
@@ -389,39 +395,66 @@ export default function Editor({
   );
   const before = useMemo(() => head.geometry.clone(), [head]);
   const after = useMemo(() => head.geometry.clone(), [head]);
-  const diffMat = useMemo(
-    () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }),
-    [],
-  );
   useEffect(() => {
     return () => {
       before.dispose();
       after.dispose();
-      diffMat.dispose();
     };
-  }, [before, after, diffMat]);
+  }, [before, after]);
 
   const hasMap = !!(head.material as THREE.MeshStandardMaterial).map;
   const [look, setLook] = useState<Look>(hasMap ? "photo" : "studio");
   const [perspective, setPerspective] = useState<PerspectiveMode>(() => loadPerspective());
+  const [headDisplay, setHeadDisplay] = useState<HeadDisplayMode>(() => loadHeadDisplay());
   const viewDist = effectiveDistance(head.photoDistance, perspective);
   const viewFov = fovForDistance(viewDist);
   const updatePerspective = useCallback((next: PerspectiveMode) => {
     setPerspective(next);
     savePerspective(next);
   }, []);
+  const updateHeadDisplay = useCallback((next: HeadDisplayMode) => {
+    setHeadDisplay(next);
+    saveHeadDisplay(next);
+  }, []);
+
+  const neckMinY = useMemo(() => geometryMinY(head.geometry), [head]);
+  const earZ = useMemo(() => geometryEarZ(head.geometry), [head]);
+  const faceOnly = headDisplay === "face";
+  const ghostFaceFade = useMemo(
+    () => (faceOnly ? { earZ, neckMinY } : null),
+    [faceOnly, earZ, neckMinY],
+  );
 
   const photoMat = useMemo(() => {
     const src = head.material as THREE.MeshStandardMaterial;
     if (!src.map) return head.material;
-    return photoMaterial(src, 1, 1.18, { neckMinY: geometryMinY(head.geometry) });
-  }, [head]);
+    return photoMaterial(src, 1, 1.18, { neckMinY, earZ, faceOnly });
+  }, [head, neckMinY, earZ, faceOnly]);
   useEffect(() => {
     if (photoMat !== head.material) return () => photoMat.dispose();
     return undefined;
   }, [photoMat, head.material]);
 
-  const baseMat = look === "photo" ? photoMat : head.material;
+  const studioMat = useMemo(() => {
+    const src = head.material as THREE.MeshStandardMaterial;
+    if (!faceOnly || !src.isMeshStandardMaterial) return head.material;
+    return faceFadeMaterial(src, { earZ, neckMinY });
+  }, [head.material, faceOnly, earZ, neckMinY]);
+  useEffect(() => {
+    if (studioMat !== head.material) return () => studioMat.dispose();
+    return undefined;
+  }, [studioMat, head.material]);
+
+  const diffMat = useMemo(() => {
+    const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 });
+    if (!faceOnly) return base;
+    const faded = faceFadeMaterial(base, { earZ, neckMinY });
+    base.dispose();
+    return faded;
+  }, [faceOnly, earZ, neckMinY]);
+  useEffect(() => () => diffMat.dispose(), [diffMat]);
+
+  const baseMat = look === "photo" && hasMap ? photoMat : studioMat;
   const extraAnchors = useMemo(() => findExtraAnchors(head.base, rig.anchors), [head, rig]);
   const mBefore = useMemo(
     () => computeMeasurements(head.base, rig.anchors, extraAnchors),
@@ -497,12 +530,25 @@ export default function Editor({
     }
   }, [head, poseForView, view, viewDist]);
 
-  // Deformasyonu uygula
+  const beforePos = useMemo(
+    () => (headDisplay === "hairless" ? removeHairFromBase(head, head.base) : head.base),
+    [head, headDisplay],
+  );
+  const afterDisplayPos = useMemo(
+    () => (headDisplay === "hairless" ? removeHairFromBase(head, afterPos) : afterPos),
+    [head, afterPos, headDisplay],
+  );
+
+  // Öncesi geometrisini kafa görünümüne (Tam / Saçsız) göre güncelle
   useEffect(() => {
-    const p = afterPos;
-    writeToGeometry(head, after, p);
+    writeToGeometry(head, before, beforePos);
+  }, [head, before, beforePos]);
+
+  // Deformasyonu (+ gerekirse saçsız ofsetini) uygula
+  useEffect(() => {
+    writeToGeometry(head, after, afterDisplayPos);
     if (showDiff) {
-      const d = subScalar(head, displacementMm(rig, p));
+      const d = subScalar(head, displacementMm(rig, afterPos));
       const n = head.vmap.length;
       let attr = after.getAttribute("color") as THREE.BufferAttribute | undefined;
       if (!attr || attr.count !== n) {
@@ -522,7 +568,7 @@ export default function Editor({
       // demo kafanın ten renklerini geri yükle
       after.setAttribute("color", (head.geometry.getAttribute("color") as THREE.BufferAttribute).clone());
     }
-  }, [afterPos, rig, head, after, showDiff]);
+  }, [afterPos, afterDisplayPos, rig, head, after, showDiff]);
 
   const selectView = useCallback(
     (v: ViewId) => {
@@ -803,6 +849,7 @@ export default function Editor({
                   look={look}
                   fov={viewFov}
                   ghostGeometry={showGhost ? before : null}
+                  faceFade={ghostFaceFade}
                   overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null}
                 />
               </div>
@@ -822,6 +869,7 @@ export default function Editor({
                   look={look}
                   fov={viewFov}
                   ghostGeometry={showGhost ? before : null}
+                  faceFade={ghostFaceFade}
                   overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null}
                 />
               </div>
@@ -1021,6 +1069,25 @@ export default function Editor({
                         onClick={() => updatePerspective(p)}
                       >
                         {p === "photo" ? "Fotoğraf gibi" : "Klinik (uzak)"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div
+                  className="drawer-perspective-group"
+                  title="Tam: mevcut kafa; Saçsız: saç hacmi çıkarılmış kafatası; Sadece yüz: kulak arkasını yumuşakça gizler"
+                >
+                  <span className="drawer-opt-label">Kafa:</span>
+                  <div className="drawer-segmented" role="group" aria-label="Kafa görünümü">
+                    {(["full", "hairless", "face"] as HeadDisplayMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={headDisplay === m}
+                        onClick={() => updateHeadDisplay(m)}
+                      >
+                        {m === "full" ? "Tam" : m === "hairless" ? "Saçsız" : "Sadece yüz"}
                       </button>
                     ))}
                   </div>

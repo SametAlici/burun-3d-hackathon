@@ -1,18 +1,30 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
+  baseNormals,
   clearRecentPersons,
+  FACE_FADE_BACK_MARGIN,
+  FACE_FADE_FRONT_MARGIN,
+  faceFadeMaterial,
   filterRecentPersons,
+  geometryEarZ,
   geometryMinY,
+  HEAD_DISPLAY_KEY,
+  loadHeadDisplay,
   loadRecentPersons,
   MAX_RECENT_PERSONS,
   photoMaterial,
   RECENT_PERSONS_KEY,
+  removeHairFromBase,
   removeRecentPerson,
   renameRecentPerson,
+  saveHeadDisplay,
   saveRecentPersons,
   sortRecentPersonsNewestFirst,
+  subPositions,
   upsertRecentPerson,
+  writeToGeometry,
+  type HeadData,
   type RecentPerson,
 } from "./head";
 
@@ -204,5 +216,173 @@ describe("upsertRecentPerson ad parametresi", () => {
     list = upsertRecentPerson(list, { jobId: "aaaaaaaaaaaa", apiBase: "", label: "Kişi 4" });
     expect(list).toHaveLength(1);
     expect(list[0].label).toBe("Kişi 4");
+  });
+});
+
+describe("saçsız kafa eşlemesi (taban → ince mesh) ve Kafa görünümü kalıcılığı", () => {
+  function makeSubdividedPatch(hairOffsets: Float32Array | null): HeadData {
+    // 3 taban noktası (0, 1: kafa derisi; 2: yüz/burun) + 3 kenar noktası (3=(0,1), 4=(1,2), 5=(2,0))
+    // Düzlem z = 0 üzerinde, normaller +z yönünde (0, 0, 1)
+    const base = new Float32Array([
+      0, 0, 0,       // 0 (kafa derisi)
+      0.1, 0, 0,     // 1 (kafa derisi)
+      0, 0.1, 0,     // 2 (yüz/burun)
+    ]);
+    const subPos = new Float32Array([
+      0, 0, 0,         // 0
+      0.1, 0, 0,       // 1
+      0, 0.1, 0,       // 2
+      0.05, 0, 0,      // 3 (ebeveynler: 0, 1)
+      0.05, 0.05, 0,   // 4 (ebeveynler: 1, 2)
+      0, 0.05, 0,      // 5 (ebeveynler: 2, 0)
+    ]);
+    // 4 alt üçgen (saat yönünün tersi → normal +z)
+    const subIndex = new Uint32Array([
+      0, 3, 5,
+      3, 1, 4,
+      5, 4, 2,
+      3, 4, 5,
+    ]);
+    const parents = new Int32Array([
+      0, 0,
+      1, 1,
+      2, 2,
+      0, 1,
+      1, 2,
+      2, 0,
+    ]);
+    const vmap = Int32Array.from({ length: 6 }, (_, i) => i);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(subPos.slice(), 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(baseNormals(subPos, subIndex), 3));
+    geometry.setIndex(new THREE.BufferAttribute(subIndex.slice(), 1));
+    return {
+      geometry,
+      material: new THREE.MeshStandardMaterial(),
+      vmap,
+      base,
+      subPos,
+      subIndex,
+      parents,
+      noseMask: null,
+      hairOffsets,
+      source: "server",
+    };
+  }
+
+  it("taban saç ofsetlerini normal boyunca çıkarır, ince kenar noktalarına parents ile taşır ve burun aracıyla birleşir", () => {
+    // 0: 0.020 m saç, 1: 0.010 m saç, 2: 0 m (yüz/burun)
+    const head = makeSubdividedPatch(new Float32Array([0.02, 0.01, 0]));
+
+    // Burun aracı yalnız 2. noktayı +0.004 m öne (+z) iter
+    const noseMoved = head.base.slice();
+    noseMoved[3 * 2 + 2] += 0.004;
+
+    const hairlessAfter = removeHairFromBase(head, noseMoved);
+    // Taban: kafa derisi -z yönünde çekilir, burun noktası araç hareketini korur
+    expect(hairlessAfter[3 * 0 + 2]).toBeCloseTo(-0.02, 5);
+    expect(hairlessAfter[3 * 1 + 2]).toBeCloseTo(-0.01, 5);
+    expect(hairlessAfter[3 * 2 + 2]).toBeCloseTo(0.004, 5);
+
+    // İnce (subdivided) mesh: kenar noktaları iki ebeveyninin delta ortalamasını alır
+    const fine = subPositions(head, hairlessAfter);
+    expect(fine[3 * 3 + 2]).toBeCloseTo(0.5 * (-0.02 + -0.01), 5); // kenar (0,1)
+    expect(fine[3 * 4 + 2]).toBeCloseTo(0.5 * (-0.01 + 0.004), 5); // kenar (1,2)
+    expect(fine[3 * 5 + 2]).toBeCloseTo(0.5 * (0.004 + -0.02), 5); // kenar (2,0)
+
+    // writeToGeometry konumları yazar ve birim normalleri yeniden hesaplar
+    const geom = head.geometry.clone();
+    writeToGeometry(head, geom, hairlessAfter);
+    const posAttr = geom.getAttribute("position") as THREE.BufferAttribute;
+    const nrmAttr = geom.getAttribute("normal") as THREE.BufferAttribute;
+    expect(posAttr.getZ(3)).toBeCloseTo(-0.015, 5);
+    expect(posAttr.getZ(4)).toBeCloseTo(-0.003, 5);
+    // Eğilen üçgen nedeniyle normaller hâlâ birim vektör ve artık (0, 0, 1) değil
+    const nx = nrmAttr.getX(0), ny = nrmAttr.getY(0), nz = nrmAttr.getZ(0);
+    expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 5);
+    expect(Math.abs(nx) + Math.abs(ny)).toBeGreaterThan(0.05);
+    geom.dispose();
+  });
+
+  it("hairOffsets yoksa (demo kafa / eski iş) Saçsız konumu Tam ile birebir aynı kalır", () => {
+    const head = makeSubdividedPatch(null);
+    const out = removeHairFromBase(head, head.base);
+    expect(Array.from(out)).toEqual(Array.from(head.base));
+  });
+
+  it("Kafa görünümü ayarını localStorage'da saklar ve hataları güvenle yok sayar", () => {
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    expect(loadHeadDisplay(fakeStorage)).toBe("full");
+    saveHeadDisplay("hairless", fakeStorage);
+    expect(store.get(HEAD_DISPLAY_KEY)).toBe("hairless");
+    expect(loadHeadDisplay(fakeStorage)).toBe("hairless");
+
+    saveHeadDisplay("face", fakeStorage);
+    expect(loadHeadDisplay(fakeStorage)).toBe("face");
+
+    // Bilinmeyen değer varsayılana düşer
+    store.set(HEAD_DISPLAY_KEY, "gecersiz");
+    expect(loadHeadDisplay(fakeStorage)).toBe("full");
+
+    const brokenStorage = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("quota");
+      },
+    };
+    expect(() => saveHeadDisplay("face", brokenStorage)).not.toThrow();
+    expect(loadHeadDisplay(brokenStorage)).toBe("full");
+  });
+
+  it("Sadece yüz modunda photoMaterial ve faceFadeMaterial saydamlık + depthWrite + z geçişi kurar", () => {
+    const src = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    const earZ = -0.015;
+    const pMat = photoMaterial(src, 1, 1.18, { neckMinY: -0.14, earZ, faceOnly: true });
+    expect(pMat.transparent).toBe(true);
+    expect(pMat.depthWrite).toBe(true);
+    expect(pMat.userData.faceFadeEnabled.value).toBe(1);
+    expect(pMat.userData.faceFadeMinZ.value).toBeCloseTo(earZ - FACE_FADE_BACK_MARGIN, 6);
+    expect(pMat.userData.faceFadeMaxZ.value).toBeCloseTo(earZ + FACE_FADE_FRONT_MARGIN, 6);
+
+    const sh = {
+      uniforms: {} as Record<string, THREE.IUniform>,
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+    };
+    pMat.onBeforeCompile(sh as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    expect(sh.vertexShader).toContain("vPhotoLocalZ = position.z;");
+    expect(sh.fragmentShader).toContain("smoothstep(uFaceFadeMinZ, uFaceFadeMaxZ, vPhotoLocalZ)");
+    expect(sh.fragmentShader).toContain("discard;");
+
+    const fMat = faceFadeMaterial(src, { earZ, neckMinY: -0.14 });
+    expect(fMat.transparent).toBe(true);
+    expect(fMat.depthWrite).toBe(true);
+    expect(fMat.userData.faceFadeMinZ.value).toBeCloseTo(earZ - FACE_FADE_BACK_MARGIN, 6);
+    expect(fMat.userData.faceFadeMaxZ.value).toBeCloseTo(earZ + FACE_FADE_FRONT_MARGIN, 6);
+
+    // geometryEarZ kulak bölgesindeki yanal uçların z ortalamasını verir
+    const pts: number[] = [
+      0, 0.12, 0.0,     // tepe
+      0, -0.14, 0.0,    // boyun altı
+      0, 0.0, 0.11,     // burun ucu
+      0, 0.0, -0.12,    // kafa arkası
+    ];
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      pts.push(side * 0.082, -0.01 + (i % 3) * 0.005, -0.018);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
+    expect(geometryEarZ(g)).toBeCloseTo(-0.018, 4);
+    g.dispose();
   });
 });
