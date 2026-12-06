@@ -901,25 +901,35 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 z_ear = float(vv[eids, 2].mean())
                 nv = np.clip((y_lobe + 0.004 - vv[:, 1]) / 0.02, 0, 1)
                 nv = nv * nv * (3 - 2 * nv) * np.clip((z_ear - vv[:, 2]) / 0.01, 0, 1)
-                # Uzun saç enseyi örter: ense noktaları fotoğraflarda çoğunlukla SAÇ pikseline düşüyorsa kural uygulanmaz
-                hair_hits, tot_hits = 0, 0
-                nids = np.nonzero(nv > 0.5)[0]
+                # Nokta nokta karar: ense adayı her noktayı onu gören fotoğraflara izdüşür; segmentasyonda SAÇ'a düşüyorsa
+                # saç kalır, TEN'e düşüyorsa tene geçer. (Sabit yükseklik kuralı kısa saçı enseye kadar inen kişide kulak
+                # arkasını pembe ten yamasına çeviriyordu.) Hiç oy yoksa saç kalır.
+                nids = np.nonzero(nv > 0.02)[0]
+                hairness = np.ones(len(vv), np.float32)
                 if len(nids):
                     from .fit_fast import project_points
+                    vn_np = VN.cpu().numpy()
+                    hair_v = np.zeros(len(nids)); skin_v = np.zeros(len(nids))
                     for view in views:
                         seg_v = getattr(view, "seg", None)
                         cam_v = cameras.get(view.slot)
                         if seg_v is None or cam_v is None:
                             continue
+                        Rv, tv = np.asarray(cam_v["R"]), np.asarray(cam_v["t"])
+                        cpos = -Rv.T @ tv
+                        to_c = cpos[None, :] - vv[nids]
+                        facing = (vn_np[nids] * to_c).sum(1) / np.maximum(np.linalg.norm(to_c, axis=1), 1e-9)
                         pp = np.round(project_points(vv[nids], cam_v)).astype(int)
                         Hs, Ws = seg_v.shape[:2]
-                        ok = (pp[:, 0] >= 0) & (pp[:, 0] < Ws) & (pp[:, 1] >= 0) & (pp[:, 1] < Hs)
-                        cls = seg_v[pp[ok, 1], pp[ok, 0]]
-                        hair_hits += int((cls == 1).sum())
-                        tot_hits += int(np.isin(cls, (1, 2, 3)).sum())
-                long_hair = tot_hits > 50 and hair_hits / tot_hits > 0.4
-                if long_hair:
-                    nv = nv * 0.0
+                        ok = (pp[:, 0] >= 0) & (pp[:, 0] < Ws) & (pp[:, 1] >= 0) & (pp[:, 1] < Hs) & (facing > 0.1)
+                        cls = np.full(len(nids), -1)
+                        cls[ok] = seg_v[pp[ok, 1], pp[ok, 0]]
+                        wv = np.clip(facing, 0, 1)
+                        hair_v += (cls == 1) * wv
+                        skin_v += np.isin(cls, (2, 3)) * wv
+                    tot = hair_v + skin_v
+                    hairness[nids] = np.where(tot > 0.05, hair_v / np.maximum(tot, 1e-9), 1.0)
+                nv = nv * np.clip((0.6 - hairness) / 0.4, 0, 1)
                 tri_np, bar_np = tri.cpu().numpy(), bar.cpu().numpy()
                 nape = np.zeros((S, S), np.float32)
                 nape[vi_idx[:, 0], vi_idx[:, 1]] = (nv[tri_np] * bar_np).sum(1)
