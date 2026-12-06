@@ -10,7 +10,7 @@ Marmara Bölgesi Yapay Zekâ Hackathonu, 5–6 Aralık 2026.
 
 - `backend/` — Python + PyTorch + nvdiffrast + MediaPipe + FastAPI (GPU makinesi, WSL2)
 - `frontend/` — React + Vite + Three.js; burun araçları tarayıcıda anlık çalışır
-- `assets/regions/` — 12 burun aracının FLAME vertex bölgeleri
+- Burun bölgesi sunucudan `regions.json` (`nose_mask`) olarak gelir; 12 aracın ağırlıkları tarayıcıda hesaplanır
 - Ayrıntı: [CLAUDE.md](CLAUDE.md)
 
 ## Kurulum
