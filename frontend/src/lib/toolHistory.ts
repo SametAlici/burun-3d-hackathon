@@ -49,4 +49,3 @@ export function redoHistory(state: HistorySnapshot): HistorySnapshot {
     future: state.future.slice(1),
   };
 }
-
