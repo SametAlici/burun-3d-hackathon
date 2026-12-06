@@ -65,7 +65,7 @@ export default function NoseTemplateCatalog({ open, selectedId, onClose, onSelec
       </fieldset>
     </div>
     <footer className="nose-catalog-footer">
-      <div><p className="nose-catalog-selection">{selected.name}<span>{selectedId === selected.id ? "Kayıtlı seçiminiz" : "Seçilen stil"}</span></p><p className="nose-catalog-note">Önizleme seçimi modelinizi değiştirmez.</p></div>
+      <div><p className="nose-catalog-selection">{selected.name}<span>{selectedId === selected.id ? "Kayıtlı seçiminiz" : "Seçilen stil"}</span></p><p className="nose-catalog-note">Seçince araç değerleri modele uygulanır; Geri al ile dönebilirsiniz.</p></div>
       <button type="button" className="nose-catalog-confirm" onClick={() => { onSelect(selected); onClose(); }}>Stili seç<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" /></svg></button>
     </footer>
   </dialog>;

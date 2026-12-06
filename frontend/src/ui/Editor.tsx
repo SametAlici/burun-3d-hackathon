@@ -501,8 +501,9 @@ export default function Editor({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const selectedTemplate = NOSE_TEMPLATES.find(template => template.id === selectedTemplateId);
   const selectTemplate = (template: NoseTemplate) => {
-    // UI seçimi. Model uygulaması bu noktaya ayrıca bağlanacak.
+    // Şablonun araç değerleri hazır ayar olarak uygulanır (geri al/ileri al geçmişine girer)
     setSelectedTemplateId(template.id);
+    applyPreset({ id: `template-${template.id}`, label: template.name, values: template.values, view: template.view });
   };
 
   const poseForView = useCallback(
@@ -1071,7 +1072,7 @@ export default function Editor({
           Yeni fotoğraflar
         </button>
         <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
-        <span className="sr-only" aria-live="polite">{selectedTemplate ? `Seçilen burun stili: ${selectedTemplate.name}. Model henüz değiştirilmedi.` : ""}</span>
+        <span className="sr-only" aria-live="polite">{selectedTemplate ? `Seçilen burun stili: ${selectedTemplate.name} modele uygulandı.` : ""}</span>
         <NoseTemplateCatalog open={catalogOpen} selectedId={selectedTemplateId} onClose={() => setCatalogOpen(false)} onSelect={selectTemplate} />
       </section>
 

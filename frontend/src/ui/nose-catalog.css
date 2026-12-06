@@ -1,4 +1,5 @@
-.nose-catalog-trigger { position: absolute; left: 24px; bottom: 9px; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 40px; padding: 9px 15px; border-radius: 24px; background: #ffffffd9; color: #305e54; font-size: 12px !important; }
+/* Geniş ekranda sol altta "Süre detayı" (workbench-timing) var → katalog onun hemen üstünde */
+.nose-catalog-trigger { position: absolute; left: 24px; bottom: 58px; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 40px; padding: 9px 15px; border-radius: 24px; background: #ffffffd9; color: #305e54; font-size: 12px !important; }
 .nose-catalog-trigger svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.5; }
 .nose-catalog-trigger.has-selection::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #305e54; }
 body:has(.nose-catalog[open]) { overflow: hidden; }
