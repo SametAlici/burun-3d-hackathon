@@ -68,6 +68,8 @@ def read_frames(path: str | Path, n_samples: int = 36) -> list[tuple[int, np.nda
 class VideoPick:
     views: list[View]          # ek görünümler (slot = "video_<kare>")
     front: View | None         # ön fotoğraf yoksa kullanılacak en iyi düz kare
+    right45: View | None = None  # sağ çapraz fotoğraf yoksa: yaw ≈ −40° (−65…−25) en iyi kare
+    left45: View | None = None   # sol çapraz fotoğraf yoksa: yaw ≈ +40° (25…65) en iyi kare
     n_frames: int
     n_faces: int
 
@@ -88,6 +90,12 @@ def select_video_views(path: str | Path, existing_yaws: list[float] | None = Non
     flat = [v for v in analyzed if abs(v.yaw) < 10]
     if flat:
         front = max(flat, key=lambda v: v.sharpness - 4.0 * abs(v.yaw))
+    # Yalnız videodan üretim: çapraz (≈45°) kareler. İşaret fotoğraflı işlerle aynı: sağ çapraz yaw < 0, sol > 0
+    def _diag(sign: float):
+        c = [v for v in analyzed if 25.0 <= sign * v.yaw <= 65.0]
+        return max(c, key=lambda v: v.sharpness - 3.0 * abs(sign * v.yaw - 40.0)) if c else None
+
+    right45, left45 = _diag(-1.0), _diag(1.0)
     # Açı kovaları: her kovada en net kare; fotoğrafların zaten kapsadığı açılar (±10°) atlanır
     picks: list[View] = []
     for b in YAW_BINS:
@@ -101,4 +109,5 @@ def select_video_views(path: str | Path, existing_yaws: list[float] | None = Non
     picks = picks[:max_views]
     for v in picks:
         v.weight = 0.5  # video kareleri fotoğraflardan düşük çözünürlüklü: dokuda daha az ağırlık
-    return VideoPick(views=picks, front=front, n_frames=len(frames), n_faces=len(analyzed))
+    return VideoPick(views=picks, front=front, n_frames=len(frames), n_faces=len(analyzed),
+                     right45=right45, left45=left45)
