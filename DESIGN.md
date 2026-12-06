@@ -128,6 +128,8 @@ components:
 
 # Design System: Burun 3D — Anasayfa ve Stüdyo
 
+Tasarım seçenekleri karşılaştırma görüntüsünün solunda, modelin üzerine binmeden kendi genişliğini ayıran dikey çubuktadır. Öncesi ve A/B/C düğmeleri ortak yeşil seçili durum ve görünür klavye odağı kullanır. Her tasarım kalem düğmesiyle kullanıcı tarafından isimlendirilir; boş seçenek ilk açılışında satır içi isim formu sunar. İsimler ve değerler modelin job_id kaydında birlikte saklanır. Masaüstünde 172px, tablette 128px, telefonda 76px ayrılır; uzun isimler kısalır ve tam ad erişilebilir etikette/ipucunda kalır. Çubuk gerektiğinde kendi içinde dikey kayar; tam ekranda da görünür. Kayıt engellenirse açık hata durumu gösterilir. Ayrıntı: `docs/TASARIM_SLOTLARI.md`.
+
 ## Overview
 
 **Creative North Star: "Yeni bir perspektif"**
