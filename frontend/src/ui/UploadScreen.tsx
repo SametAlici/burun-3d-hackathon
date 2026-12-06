@@ -22,6 +22,19 @@ import {
 } from "../lib/api";
 import PoseIcon from "./PoseIcon";
 
+/** Gönderme durumu: video varsa 3 fotoğraf zorunlu değildir (backend kareleri videodan seçer). */
+export function computeSubmitState(files: Partial<Record<Slot, File>>, isGenerating = false) {
+  const hasVideo = Boolean(files.video);
+  const missingRequired = hasVideo ? [] : REQUIRED_SLOTS.filter((slot) => !files[slot]);
+  const photoCount = Object.entries(files).filter(([k, f]) => k !== "video" && Boolean(f)).length;
+  return {
+    videoOnly: hasVideo && !files.front && !files.right45 && !files.left45,
+    frontFromVideo: hasVideo && !files.front,
+    missingRequired,
+    canSubmit: missingRequired.length === 0 && !isGenerating && (hasVideo || photoCount > 0),
+  };
+}
+
 export interface UploadScreenProps {
   onResult: (resp: ReconResponse, apiBase: string, elapsedMs: number) => void;
   onDemo: () => void;
@@ -370,15 +383,8 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
     };
   }, []);
 
-  // Ön fotoğraf yoksa video yüklendiğinde ön kare backend tarafından videodan alınır
-  const hasFrontOrVideo = Boolean(files.front || files.video);
-  const frontFromVideo = !files.front && Boolean(files.video);
-  const missingRequired = REQUIRED_SLOTS.filter((slot) =>
-    slot === "front" ? !hasFrontOrVideo : !files[slot]
-  );
+  const { videoOnly, frontFromVideo, missingRequired, canSubmit } = computeSubmitState(files, isGenerating);
   const uploadedCount = Object.values(files).filter(Boolean).length;
-  const canSubmit =
-    Boolean(files.right45 && files.left45) && hasFrontOrVideo && !isGenerating;
 
   const handleSelectFile = (slot: Slot, file: File) => {
     setFiles((prev) => ({ ...prev, [slot]: file }));
@@ -666,7 +672,9 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
   };
 
   const statusText =
-    uploadedCount === 0
+    videoOnly
+      ? "Yalnız videodan oluşturulacak: videoda başınızı yavaşça önce bir yana sonra diğer yana çevirin."
+      : uploadedCount === 0
       ? "Henüz fotoğraf yüklenmedi. Model oluşturmak için ön (veya video), sağ çapraz ve sol çapraz gerekli."
       : missingRequired.length > 0
         ? `Model oluşturmak için zorunlu alanlar eksik (${missingRequired
@@ -789,13 +797,13 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
 
         {/* Upload tiles grid: REQUIRED_SLOTS first, then OPTIONAL_SLOTS */}
         <section aria-label="Fotoğraf ve video alanları" className="space-y-4">
-          <div className="upload-section-title"><h2>Yüzünüzü tanıyalım.</h2><span>{REQUIRED_SLOTS.length - missingRequired.length} / 3 gerekli fotoğraf</span></div>
+          <div className="upload-section-title"><h2>Yüzünüzü tanıyalım.</h2><span>{files.video ? "Video yüklendi, fotoğraflar isteğe bağlı" : `${REQUIRED_SLOTS.length - missingRequired.length} / 3 gerekli fotoğraf`}</span></div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {REQUIRED_SLOTS.map((slot) => (
               <SlotTile
                 key={slot}
                 slot={slot}
-                required={slot === "front" ? !frontFromVideo : true}
+                required={files.video ? false : true}
                 file={files[slot]}
                 disabled={isGenerating}
                 onSelect={handleSelectFile}
@@ -817,7 +825,7 @@ export default function UploadScreen(props: UploadScreenProps): JSX.Element {
             ))}
           </div>
           <p className="text-xs text-slate-500">
-            Ön fotoğraf yoksa videodan alınır
+            Ön fotoğraf yoksa videodan alınır. Yalnız video da yükleyebilirsiniz.
           </p>
         </section>
 

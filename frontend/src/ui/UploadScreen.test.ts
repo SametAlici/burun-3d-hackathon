@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type ReconResponse } from "../lib/api";
-import { FAST_FALLBACK_NOTICE, reconstructWithFallback } from "./UploadScreen";
+import { FAST_FALLBACK_NOTICE, computeSubmitState, reconstructWithFallback } from "./UploadScreen";
 
 function makeResp(mode_used: "full" | "fast"): ReconResponse {
   return {
@@ -157,5 +157,23 @@ describe("UploadScreen 5xx hızlı mod yedekleme", () => {
     expect(result).toEqual({ resp: fastResp, fellBack: true });
     expect(runner).toHaveBeenNthCalledWith(1, "http://localhost:8000", {}, "full", undefined, extras);
     expect(runner).toHaveBeenNthCalledWith(2, "http://localhost:8000", {}, "fast", undefined, extras);
+  });
+});
+
+describe("UploadScreen gönderme koşulu", () => {
+  const f = (n: string) => new File(["x"], n);
+  it("yalnız video ile gönderilebilir", () => {
+    const s = computeSubmitState({ video: f("v.mp4") });
+    expect(s.canSubmit).toBe(true);
+    expect(s.videoOnly).toBe(true);
+  });
+  it("video yok ve fotoğraf eksikse gönderilemez", () => {
+    expect(computeSubmitState({ front: f("a.jpg"), right45: f("b.jpg") }).canSubmit).toBe(false);
+    expect(computeSubmitState({}).canSubmit).toBe(false);
+  });
+  it("3 fotoğraf ile gönderilebilir, üretim sürerken gönderilemez", () => {
+    const p = { front: f("a"), right45: f("b"), left45: f("c") };
+    expect(computeSubmitState(p).canSubmit).toBe(true);
+    expect(computeSubmitState(p, true).canSubmit).toBe(false);
   });
 });
