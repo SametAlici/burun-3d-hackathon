@@ -54,6 +54,9 @@ import {
 } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type CameraInteraction, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
+import { areToolValuesEqual, resetSingleTool } from "../lib/toolHistory";
+import useDesignSlots from "./useDesignSlots";
+import DesignSlots from "./DesignSlots";
 import ResizableDrawer from "./ResizableDrawer";
 import useViewerFullscreen from "./useViewerFullscreen";
 import NoseTemplateCatalog from "./NoseTemplateCatalog";
@@ -191,55 +194,7 @@ export function buildPresetValues(preset: ClinicalPreset): ToolValues {
 
 type CompareMode = "side" | "curtain";
 
-export interface HistorySnapshot {
-  past: ToolValues[];
-  present: ToolValues;
-  future: ToolValues[];
-}
-
-export const HISTORY_LIMIT = 50;
-
-/** İki araç değeri kümesinin tüm kaydırıcılarda eşit olup olmadığını kontrol eder. */
-export function areToolValuesEqual(a: ToolValues, b: ToolValues): boolean {
-  return TOOLS.every((t) => a[t.id] === b[t.id]);
-}
-
-/** Tek bir kaydırıcıyı sıfırlayıp yeni durumu üretir (çift tıklama sıfırlaması için). */
-export function resetSingleTool(values: ToolValues, id: ToolDef["id"]): ToolValues {
-  return { ...values, [id]: 0 };
-}
-
-/** Yeni değeri geri alma geçmişine kaydeder; değişiklik yoksa geçmişi değiştirmez. */
-export function commitHistory(state: HistorySnapshot, next: ToolValues): HistorySnapshot {
-  if (areToolValuesEqual(state.present, next)) return state;
-  return {
-    past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.present],
-    present: { ...next },
-    future: [],
-  };
-}
-
-/** Bir önceki kaydedilmiş duruma döner. */
-export function undoHistory(state: HistorySnapshot): HistorySnapshot {
-  if (!state.past.length) return state;
-  const prev = state.past[state.past.length - 1];
-  return {
-    past: state.past.slice(0, -1),
-    present: prev,
-    future: [state.present, ...state.future],
-  };
-}
-
-/** Geri alınmış bir sonraki duruma ilerler. */
-export function redoHistory(state: HistorySnapshot): HistorySnapshot {
-  if (!state.future.length) return state;
-  const next = state.future[0];
-  return {
-    past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.present],
-    present: next,
-    future: state.future.slice(1),
-  };
-}
+export { areToolValuesEqual, resetSingleTool, commitHistory, undoHistory, redoHistory, HISTORY_LIMIT, type HistorySnapshot } from "../lib/toolHistory";
 
 // Backend boru hattı aşama sırası ve Türkçe etiketleri (bilinmeyen anahtarlar ham gösterilir)
 const TIMING_PIPELINE_ORDER: readonly string[] = [
@@ -341,6 +296,7 @@ function Slider({
   onChange,
   onCommit,
   onReset,
+  disabled = false,
 }: {
   def: ToolDef;
   value: number;
@@ -349,6 +305,7 @@ function Slider({
   onChange: (v: number) => void;
   onCommit: () => void;
   onReset: () => void;
+  disabled?: boolean;
 }) {
   const fill = ((value - def.min) / (def.max - def.min)) * 100;
   return (
@@ -364,6 +321,7 @@ function Slider({
         </span>
       </div>
       <input
+        disabled={disabled}
         aria-label={def.label}
         className="slider mt-1"
         type="range"
@@ -468,7 +426,8 @@ export default function Editor({
     [head, rig, extraAnchors],
   );
 
-  const [values, setValues] = useState<ToolValues>(zeroValues);
+  const designs = useDesignSlots(head.resp?.job_id ?? (head.source === "demo" ? "demo:david-v1" : null));
+  const { values, setValues, commit, undo, redo, history, readOnly } = designs;
   const valuesRef = useRef(values);
   valuesRef.current = values;
   const changes = useMemo(() => changeList(values), [values]);
@@ -480,11 +439,6 @@ export default function Editor({
   const surgicalWarn = changes.length > 0 && hasSurgicalLimitWarning(mAfter);
 
   const [showMeasure, setShowMeasure] = useState(false);
-  const [history, setHistory] = useState<HistorySnapshot>(() => ({
-    past: [],
-    present: zeroValues(),
-    future: [],
-  }));
   const { past, future } = history;
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [view, setView] = useState<ViewId>("right45");
@@ -502,6 +456,7 @@ export default function Editor({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const selectedTemplate = NOSE_TEMPLATES.find(template => template.id === selectedTemplateId);
   const selectTemplate = (template: NoseTemplate) => {
+    if (readOnly) return;
     // Şablonun araç değerleri hazır ayar olarak uygulanır (geri al/ileri al geçmişine girer)
     setSelectedTemplateId(template.id);
     // Kişinin kendi burnu ölçülüp şablonun hedef aralıklarına göre araç değerleri hesaplanır
@@ -603,32 +558,6 @@ export default function Editor({
     if (d.view !== view) selectView(d.view);
   };
 
-  const commit = useCallback((next: ToolValues = valuesRef.current) => {
-    setHistory((h) => commitHistory(h, next));
-  }, []);
-
-  const undo = useCallback(() => {
-    setHistory((h) => {
-      const next = undoHistory(h);
-      if (next !== h) {
-        valuesRef.current = next.present;
-        setValues(next.present);
-      }
-      return next;
-    });
-  }, []);
-
-  const redo = useCallback(() => {
-    setHistory((h) => {
-      const next = redoHistory(h);
-      if (next !== h) {
-        valuesRef.current = next.present;
-        setValues(next.present);
-      }
-      return next;
-    });
-  }, []);
-
   const reset = () => {
     const next = zeroValues();
     valuesRef.current = next;
@@ -679,25 +608,31 @@ export default function Editor({
   const doExport = async () => {
     closeExportMenu();
     setBusy("Dışa aktarılıyor…");
+    const exportBefore = before.clone();
+    const exportAfter = after.clone();
     try {
-      await exportZip(head, before, after, values, {
+      await exportZip(head, exportBefore, exportAfter, values, {
         kaynak: head.source,
         job_id: head.resp?.job_id ?? null,
         sure_sn: timing ? Number((timing.totalMs / 1000).toFixed(1)) : null,
       });
     } finally {
+      exportBefore.dispose();
+      exportAfter.dispose();
       setBusy(null);
     }
   };
   const doPafta = async (fmt: "png" | "pdf") => {
     closeExportMenu();
     setBusy("Pafta hazırlanıyor…");
+    const exportBefore = before.clone();
+    const exportAfter = after.clone();
     try {
       await makePafta(
         {
           head,
-          before,
-          after,
+          before: exportBefore,
+          after: exportAfter,
           rig,
           values,
           material: baseMat,
@@ -708,6 +643,8 @@ export default function Editor({
         fmt,
       );
     } finally {
+      exportBefore.dispose();
+      exportAfter.dispose();
       setBusy(null);
     }
   };
@@ -724,6 +661,7 @@ export default function Editor({
       def={tool}
       value={values[tool.id]}
       active={activeTool === tool.id}
+      disabled={readOnly}
       onFocusTool={focusTool}
       onChange={(value) => {
         const next = { ...valuesRef.current, [tool.id]: value };
@@ -795,6 +733,8 @@ export default function Editor({
         className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`}
         aria-label="3D karşılaştırma alanı"
       >
+        <DesignSlots state={designs.state} onSelect={(selection) => { designs.select(selection); setActiveTool(null); setSelectedTemplateId(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
+        <div className="workbench-viewport">
         <div className="workbench-cameras" role="group" aria-label="Referans görünüm">
           {VIEWS.map((item) => (
             <button
@@ -1035,7 +975,7 @@ export default function Editor({
         </div>
 
         <span className="workbench-before">Öncesi</span>
-        <span className="workbench-after-label">Sonrası</span>
+        <span className="workbench-after-label">{designs.label}</span>
 
         <div className="workbench-compare" role="group" aria-label="Karşılaştırma modu">
           <button type="button" aria-pressed={mode === "side"} onClick={() => setMode("side")}>
@@ -1074,9 +1014,10 @@ export default function Editor({
         <button type="button" className="workbench-new" onClick={onNew}>
           Yeni fotoğraflar
         </button>
-        <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
+        <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} disabled={readOnly} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
         <span className="sr-only" aria-live="polite">{selectedTemplate ? `Seçilen burun stili: ${selectedTemplate.name} modele uygulandı.` : ""}</span>
         <NoseTemplateCatalog open={catalogOpen} selectedId={selectedTemplateId} onClose={() => setCatalogOpen(false)} onSelect={selectTemplate} />
+        </div>
       </section>
 
       <ResizableDrawer open={drawerOpen} onExpand={() => setDrawerOpen(true)}>
@@ -1125,6 +1066,7 @@ export default function Editor({
                     key={preset.id}
                     type="button"
                     aria-pressed={activePreset}
+                    disabled={readOnly}
                     onClick={() => applyPreset(preset)}
                   >
                     {preset.label}
@@ -1231,7 +1173,7 @@ export default function Editor({
 
           <footer className="drawer-footer">
             <p className={`drawer-note ${surgicalWarn && tab !== "measurements" ? "is-warning" : ""}`} aria-live="polite">
-              {busy ||
+              {busy || (readOnly ? "Orijinal görünüm. Düzenlemek için çalışma taslağını veya bir tasarımı seçin." : null) ||
                 (surgicalWarn && tab !== "measurements"
                   ? `⚠ ${SURGICAL_LIMIT_WARNING}`
                   : active
@@ -1241,13 +1183,13 @@ export default function Editor({
                       : "Bir aracı seçin; modeli her açıdan inceleyin.")}
             </p>
             <div className="drawer-history">
-              <button type="button" onClick={undo} disabled={!past.length}>
+              <button type="button" onClick={undo} disabled={readOnly || !past.length}>
                 ↶ Geri al
               </button>
-              <button type="button" onClick={redo} disabled={!future.length}>
+              <button type="button" onClick={redo} disabled={readOnly || !future.length}>
                 ↷ İleri al
               </button>
-              <button type="button" onClick={reset} disabled={changes.length === 0}>
+              <button type="button" onClick={reset} disabled={readOnly || changes.length === 0}>
                 Sıfırla
               </button>
             </div>

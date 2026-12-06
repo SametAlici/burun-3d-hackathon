@@ -128,6 +128,8 @@ components:
 
 # Design System: Burun 3D — Anasayfa ve Stüdyo
 
+Tasarım kayıtları karşılaştırma görüntüsünün solunda kendi genişliğini ayıran dikey çubuktadır. **Tasarımı kaydet** düğmesi o anki görünümü kopyalar; kullanıcı erişilebilir isim iletişim kutusunda ad verip Kaydet'e basınca ayrı kayıt oluşur. Sonraki düzenlemeler bu kaydı değiştirmez; sabit A/B/C yuvaları yoktur. Sol listede Öncesi, Çalışma taslağı ve isimli kayıtlar gösterilir. Kalem yalnız kayıt adını değiştirir. Kayıtlar ve taslak job_id bazında tarayıcıda korunur. Çubuk masaüstünde172px, tablette128px, telefonda76px genişlik ayırır ve gerektiğinde kendi içinde kayar. Uzun adlar iki satırda kısalır, tam ad erişilebilir etikette/ipucundadır. Kontroller tam ekranda da çalışır. Ayrıntı: `docs/TASARIM_SLOTLARI.md`.
+
 ## Overview
 
 **Creative North Star: "Yeni bir perspektif"**
