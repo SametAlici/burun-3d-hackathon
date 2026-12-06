@@ -628,6 +628,7 @@ class Engine:
             "extra_views": extra_meta,
             "scale_check": scale_info,
             "hair": hair_info,
+            "hair_file": (job_dir / "hair.json").exists(),
             "ears": ear_info,
             "neck": neck_info,
             "nostril": nostril_info,

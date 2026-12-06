@@ -54,7 +54,13 @@ export default function useViewerFullscreen(viewer: RefObject<HTMLElement>) {
         else setFullscreen(false);
       } else {
         if (!element.requestFullscreen) throw new Error("fullscreen-unavailable");
-        await element.requestFullscreen();
+        // Gömülü tarayıcılarda (uygulama paneli, iframe) istek reddedilebilir ya da hiç yanıt vermeyebilir:
+        // 1,5 sn içinde yerel tam ekran açılmazsa pencereyi dolduran yedeğe geç (düğme kilitli kalmasın)
+        await Promise.race([
+          element.requestFullscreen(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("fullscreen-timeout")), 1500)),
+        ]);
+        if (document.fullscreenElement !== element) throw new Error("fullscreen-not-entered");
       }
     } catch {
       // Keep the native view open if exit fails; entry can fall back to the window.

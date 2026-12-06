@@ -212,3 +212,6 @@
   .workbench-export summary { padding: 10px 12px; gap: 6px; font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) { .workbench *, .workbench *::before, .workbench *::after { transition: none !important; } }
+/* Telefon: iş bilgisi alttaki Yan yana/Perde/Hayalet çubuğuyla çakışmasın — Süre detayı satırına çık */
+@media (max-width: 640px) { .workbench-source { display: none; } }
+@media (max-width: 640px) { .workbench-warnings { top: 146px; right: 12px; padding: 7px 12px; font-size: 11px; border-radius: 14px; } }

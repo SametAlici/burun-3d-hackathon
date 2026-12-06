@@ -543,12 +543,20 @@ export async function loadServerHead(apiBase: string, resp: ReconResponse): Prom
   const metaPath = resp.job_id
     ? metaUrl(apiBase, resp.job_id)
     : absUrl(apiBase, resp.glb_url.replace(/head\.glb$/, "meta.json"));
-  const hairUrl = absUrl(apiBase, resp.hair_url ?? resp.glb_url.replace(/head\.glb$/, "hair.json"));
-  const [regions, meta, hairJson] = await Promise.all([
+  const [regions, meta] = await Promise.all([
     fetchJson<{ nose_mask?: number[] }>(absUrl(apiBase, resp.regions_url), {}),
     fetchJson<JobMeta>(metaPath, {}),
-    fetchJson<{ n_base?: number; offset?: number[] }>(hairUrl, {}),
   ]);
+  // hair.json: sunucu yoksa açıkça söyler (meta.hair_file=false) → istenmez; bayrak yoksa (bayraktan önceki
+  // modeller) denenir — sunucu eksik katman için boş {} döner, 404 üretmez
+  const hairUrl = resp.hair_url
+    ? absUrl(apiBase, resp.hair_url)
+    : meta.hair_file !== false
+      ? absUrl(apiBase, resp.glb_url.replace(/head\.glb$/, "hair.json"))
+      : null;
+  const hairJson = hairUrl
+    ? await fetchJson<{ n_base?: number; offset?: number[] }>(hairUrl, {})
+    : ({} as { n_base?: number; offset?: number[] });
   let hairOffsets: Float32Array | null = null;
   if (
     Array.isArray(hairJson.offset) &&

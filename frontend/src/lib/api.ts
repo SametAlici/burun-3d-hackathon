@@ -31,6 +31,7 @@ export interface JobMeta {
   warnings?: string[];
   mode_used?: "full" | "fast";
   errors_px?: Record<string, number>;
+  hair_file?: boolean;   // sunucu hair.json yazdıysa true (eski modellerde yok → istenmez, 404 olmaz)
 }
 
 export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "bottom" | "video";

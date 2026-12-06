@@ -169,6 +169,9 @@ def files(job_id: str, name: str):
         raise HTTPException(404)
     p = config.JOBS_DIR / job_id / name
     if not p.exists():
+        if name == "hair.json" and (config.JOBS_DIR / job_id / "head.glb").exists():
+            # Saç katmanı olmayan (eski) model: tarayıcıda 404 hatası yerine boş katman
+            return JSONResponse({})
         raise HTTPException(404)
     return FileResponse(p, media_type=FILES[name])
 

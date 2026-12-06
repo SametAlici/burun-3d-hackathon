@@ -245,3 +245,13 @@
   .studio-upload [data-slot] > div:nth-of-type(2) span, .studio-upload [data-slot] > div:last-of-type > span { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .studio-page .studio-atmosphere i, .studio-page .studio-atmosphere > span { animation: none; } .studio-page *, .studio-page *::before, .studio-page *::after { scroll-behavior: auto !important; transition-duration: 0s !important; } }
+/* Telefon: düzenleyici başlığı ekrana sığsın (Dışa aktar kesilmesin, yatay kaydırma olmasın) */
+@media (max-width: 640px) {
+  .studio-header-actions:has(.workbench-export) .ambient-toggle { display: none; }
+  .studio-header-actions .person-trigger { min-height: 36px; padding: 0 11px; font-size: 12px; gap: 4px; }
+}
+@media (max-width: 400px) {
+  .studio-page .studio-navigation { padding: 0 10px; }
+  .studio-brand { font-size: 21px; }
+  .studio-logo svg { width: 20px; height: 25px; }
+}
