@@ -1200,8 +1200,10 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                     facing = _smoothstep((sgn * nxg + 0.05) / 0.35)
                     medial_w = medial_pos * facing
                     _m0 = float((ng > 0.3).sum())
-                    ng = ng * (1.0 - medial_w)
-                    _dbg["cav_medial_removed"] = _m0 - float((ng > 0.3).sum())
+                    # İç duvar silinmez (altındaki fotoğraf koyuluğu açığa çıkıyordu): delik girişi (vestibül) tonuyla
+                    # boyanır — boşluk ağırlığı ~0.40'a sabitlenir → sıcak ten rengi, derin koyu kahve yok
+                    ng = ng * (1.0 - medial_w) + medial_w * np.clip(ng * 3.0, 0.0, 0.40)
+                    _dbg["cav_medial_w"] = float((medial_w > 0.5).sum())
             except Exception as e:
                 print("DELİK İÇ DUVAR HATASI:", repr(e))
             if nose_skin_ref is None:
