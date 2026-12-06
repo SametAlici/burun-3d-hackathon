@@ -742,7 +742,21 @@ export default function Editor({
         className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`}
         aria-label="3D karşılaştırma alanı"
       >
-        <DesignSlots state={designs.state} onSelect={(selection) => { cam.current.cancelEdit?.(); setDirectEdit(false); designs.select(selection); setActiveTool(null); setSelectedTemplateId(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
+        <div className="workbench-left-rail">
+          <DesignSlots state={designs.state} onSelect={(selection) => { cam.current.cancelEdit?.(); setDirectEdit(false); designs.select(selection); setActiveTool(null); setSelectedTemplateId(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
+          <div className="workbench-left-actions" role="group" aria-label="Model düzenleme araçları">
+            <button type="button" className="direct-edit-toggle" aria-label="3B tut-çek düzenleme" aria-pressed={directEdit}
+              disabled={!!busy || readOnly} title="Profilde kemer ve burun ucunu doğrudan sürükleyerek düzenleyin"
+              onClick={() => {
+                if (directEdit) setDirectEdit(false);
+                else { setMode("side"); setDirectEdit(true); selectView(view === "left90" ? "left90" : "right90"); }
+              }}>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="14" cy="15" r="2" /><path d="m7.5 6.5 5 7M6 9v7M3 13l3 3 3-3M14 11V4M11 7l3-3 3 3" /></svg>
+              <span>3B tut-çek</span>
+            </button>
+            <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} disabled={readOnly} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
+          </div>
+        </div>
         <div className="workbench-viewport">
         <div className="workbench-cameras" role="group" aria-label="Referans görünüm">
           {VIEWS.map((item) => (
@@ -1010,15 +1024,7 @@ export default function Editor({
           </button>
         </div>
 
-        <button type="button" className="direct-edit-toggle" aria-label="3B tut-çek düzenleme" aria-pressed={directEdit}
-          disabled={!!busy || readOnly} title="Profilde kemer ve burun ucunu doğrudan sürükleyerek düzenleyin"
-          onClick={() => {
-            if (directEdit) setDirectEdit(false);
-            else { setMode("side"); setDirectEdit(true); selectView(view === "left90" ? "left90" : "right90"); }
-          }}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="14" cy="15" r="2" /><path d="m7.5 6.5 5 7M6 9v7M3 13l3 3 3-3M14 11V4M11 7l3-3 3 3" /></svg>
-          <span>3B tut-çek</span>
-        </button>
+
 
         <button type="button" className="workbench-light-toggle" role="switch" aria-label="Yüzey ışığı"
           aria-checked={canAdjustSurfaceLight && surfaceLightEnabled} disabled={!canAdjustSurfaceLight}
@@ -1039,7 +1045,7 @@ export default function Editor({
         <button type="button" className="workbench-new" onClick={onNew}>
           Yeni fotoğraflar
         </button>
-        <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} disabled={readOnly} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
+
         <span className="sr-only" aria-live="polite">{selectedTemplate ? `Seçilen burun stili: ${selectedTemplate.name} modele uygulandı.` : ""}</span>
         <NoseTemplateCatalog open={catalogOpen} selectedId={selectedTemplateId} onClose={() => setCatalogOpen(false)} onSelect={selectTemplate} />
         </div>

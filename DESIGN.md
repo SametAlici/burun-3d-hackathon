@@ -247,11 +247,11 @@ Görünümün sağ üstündeki kamera araçları Döndür / Taşı, Kamerayı or
 
 ### Doğrudan tut–çek
 
-Sol alttaki **3B tut-çek** kapsülü isteğe bağlı profil düzenlemesini açar. Sonrası modelindeki kemer ve uç noktaları yeşil/beyaz küçük tutamaçlarla görünür; dar ekranda birbirlerinden ayrılır ve ince bağlantılar gerçek anatomik noktayı gösterir. Hover/odakta etiket ve canlı değer açılır. Yeşil seçili durum, görünür klavye odağı ve mobil ikon düğmesi mevcut stüdyo kontrol dilini sürdürür. Tutamaç sürüklemesi kamera hareketiyle karışmaz. Ayrıntı: `docs/DOGRUDAN_DUZENLEME.md`.
+Sol kenardaki **3B tut-çek** kapsülü isteğe bağlı profil düzenlemesini açar. Sonrası modelindeki kemer ve uç noktaları yeşil/beyaz küçük tutamaçlarla görünür; dar ekranda birbirlerinden ayrılır ve ince bağlantılar gerçek anatomik noktayı gösterir. Hover/odakta etiket ve canlı değer açılır. Yeşil seçili durum, görünür klavye odağı ve mobil ikon düğmesi mevcut stüdyo kontrol dilini sürdürür. Tutamaç sürüklemesi kamera hareketiyle karışmaz. Ayrıntı: `docs/DOGRUDAN_DUZENLEME.md`.
 
 ### Burun şablonları kataloğu
 
-Görüntüleyicinin sol altındaki ikincil katalog kapsülü, alt karşılaştırma kapsülünden ve kaynak bilgisinden ayrı kalır; mobilde erişilebilir adı korunan (36px) ikon düğmesidir. Katalog sağda (620px) genişlik, en çok (900px) yükseklik, (16px) dış boşluk ve (26px) köşeyle açılan yerel bir `dialog` kullanır. Mobilde kenar boşluğu (10px), köşe (23px) olur. Başlık ve seçim altlığı sabittir; iç gövde dikey kayar. Açık nötr panel, gri heykel yakın planları ve seçili kartta yeşil çizgi mevcut stüdyo dünyasını sürdürür. Altı stil masaüstünde üç, (580px) ve altında iki sütundur. Büyük önizlemede 45° / Profil seçimi vardır. Stili seç düğmesi yalnızca arayüz seçimini kaydeder; model uygulanmış gibi gösterilmez. Kapatma, arka perde ve Esc taslağı iptal eder; odak katalog düğmesine geri döner. Görseller altı ayrı, pürüzsüz gri porselen burun çalışmasıdır; her yerel WebP iki açıyı aynı dosyada taşır. Seçilen kare görünüm oranı korunarak bütünüyle gösterilir; siluet kesilmez veya esnetilmez. Yapay zekâyla üretilen bu görseller David geometrisinden türetilmez; gerçek model presetleri değildir.
+Sol kenar çubuğunun altındaki ikincil katalog kapsülü, alt karşılaştırma kapsülünden ve kaynak bilgisinden ayrı kalır; mobilde erişilebilir adı korunan (36px) ikon düğmesidir. Katalog sağda (620px) genişlik, en çok (900px) yükseklik, (16px) dış boşluk ve (26px) köşeyle açılan yerel bir `dialog` kullanır. Mobilde kenar boşluğu (10px), köşe (23px) olur. Başlık ve seçim altlığı sabittir; iç gövde dikey kayar. Açık nötr panel, gri heykel yakın planları ve seçili kartta yeşil çizgi mevcut stüdyo dünyasını sürdürür. Altı stil masaüstünde üç, (580px) ve altında iki sütundur. Büyük önizlemede 45° / Profil seçimi vardır. Stili seç düğmesi yalnızca arayüz seçimini kaydeder; model uygulanmış gibi gösterilmez. Kapatma, arka perde ve Esc taslağı iptal eder; odak katalog düğmesine geri döner. Görseller altı ayrı, pürüzsüz gri porselen burun çalışmasıdır; her yerel WebP iki açıyı aynı dosyada taşır. Seçilen kare görünüm oranı korunarak bütünüyle gösterilir; siluet kesilmez veya esnetilmez. Yapay zekâyla üretilen bu görseller David geometrisinden türetilmez; gerçek model presetleri değildir.
 
 ## Do's and Don'ts
 
@@ -269,3 +269,6 @@ Stüdyo üst çubuğu eşit genişlikte iki yan sütun ve otomatik başlık süt
 - **Don't** Gerçek etkileşimli heykeli statik bir kafa görseliyle değiştirmeyin.
 - **Don't** Mobilde model açıklaması veya dönüş kontrollerini başka içerikle örtmeyin.
 - **Don't** Gerçek David taramasını idealize edilmiş AI yön görselinin birebir kopyası olarak sunmayın.
+
+
+3B tut-çek ve Burun şablonları düğmeleri model tuvali yerine sol kenar çubuğunun altındaki ayrı aksiyon alanındadır. Masaüstünde soldan24px, tablet/telefonda16px hizalanır; 900px altında ikonlaşır. Uzun kayıt listesi bu alanın üstünde bağımsız kayar; düğmeler kayıtların üzerine binmez ve tam ekranda aynı sol hizayı korur.

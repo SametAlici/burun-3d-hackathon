@@ -33,4 +33,6 @@ Gemini 4 Neon (High) yalnız risk bazlı test listesi hazırlamak için kullanı
 - Impeccable mekanik denetimi ve yeni bileşen için taste lint bulgusuz. Taste inspector kurulu Node20 ile çalışamadığından kontrol Playwright ile yapıldı.
 - Standards:0 bulgu. Spec:0 bulgu. Son kamera kilidi/güncel değer düzeltmeleri iki eksende yeniden incelendi. Gerçek kişi/GPU backend testi yapılmadı; özellik tarayıcıda çalışır.
 
-Güncel main entegrasyonunda 151 test geçti. Kaydedilmiş -0.8mm tasarım korunurken tut–çekle -1.6mm çalışma taslağı oluştu. Aktif sürükleme sırasında başka kayıt seçimi, eşzamanlı iptal sayesinde yeni kayıtta kaldı; Öncesi düğmeyi ve noktaları kapattı. Mobil aksiyon katalogla aynı satırda, süre bilgisinin üstünde ayrı konumdadır.
+Güncel main entegrasyonunda 151 test geçti. Kaydedilmiş -0.8mm tasarım korunurken tut–çekle -1.6mm çalışma taslağı oluştu. Aktif sürükleme sırasında başka kayıt seçimi, eşzamanlı iptal sayesinde yeni kayıtta kaldı; Öncesi düğmeyi ve noktaları kapattı. Tut–çek ve katalog aksiyonları sol kenarda kendi alt alanında dikey dizilir; kayıt listesi üstte bağımsız kayar.
+
+Sol hizalama düzeltmesi 320/390/768/1440px, uzun kayıt listesi ve tam ekranla kontrol edilir. Düğmeler masaüstünde soldan24px, tablet/telefonda16px konumundadır; mobil seçili katalog noktası kendi düğmesine göre konumlanır. Bu düzenleme için Gemini kullanılmadı.

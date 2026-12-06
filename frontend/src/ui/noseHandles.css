@@ -9,15 +9,12 @@
 .nose-handle-caption small { display: block; font-size: 10px; color: #305e54; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .nose-direct-handle:is(:hover, :focus-visible, [data-dragging]) .nose-handle-caption { display: block; }
 .nose-direct-handle[data-label-side="left"] .nose-handle-caption { left: auto; right: calc(100% + 7px); }
-.workbench .direct-edit-toggle { position: absolute; left: 24px; bottom: 108px; z-index: 7; display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; border-radius: 24px; background: #ffffffd9; color: #305e54; font-size: 12px; }
+.workbench .direct-edit-toggle { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 9px 15px; border-radius: 24px; background: #ffffffd9; color: #305e54; font-size: 12px; }
 .direct-edit-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .workbench .direct-edit-toggle[aria-pressed="true"] { background: #305e54; color: #fff; }
 .workbench .direct-edit-toggle:focus-visible { outline: 2px solid #527f70; outline-offset: 3px; }
 @media (max-width: 640px) {
-  .workbench .direct-edit-toggle { left: 16px; bottom: 58px; width: 36px; min-height: 36px; padding: 8px; }
+  .workbench .direct-edit-toggle { width: 36px; min-height: 36px; padding: 8px; }
   .direct-edit-toggle span { display: none; }
   .workbench .nose-direct-handle { width: 36px; height: 36px; }
 }
-/* Keep the new action beside the catalog, above the job timing row. */
-@media (max-width: 900px) { .workbench .direct-edit-toggle { bottom: 92px; left: 172px; } }
-@media (max-width: 640px) { .workbench .direct-edit-toggle { left: 62px; } }
