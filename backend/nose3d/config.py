@@ -71,6 +71,7 @@ PHOTOMETRIC_ITERS = _int("PHOTOMETRIC_ITERS", 200)
 EAR_FIT = _int("EAR_FIT", 1)
 PROFILE_MAX_ERR_PX = _float("PROFILE_MAX_ERR_PX", 5.5)   # bundan kötü oturan profil atılır
 NECK_TAPER = _int("NECK_TAPER", 1)
+NOSTRIL_FROM_BOTTOM = _int("NOSTRIL_FROM_BOTTOM", 0)   # alttan fotoğraf varsa delik ağzı gerçek koyu delik alanından
 NOSTRIL_DEEPEN = _int("NOSTRIL_DEEPEN", 1)   # burun deliği tabanını içeri it (alttan oval açıklık)     # alt boyun omuz genişlemesini daralt (gıdı görüntüsü)        # kulak hizalama (tam mod)
 UV_ALIGN = _int("UV_ALIGN", 1)      # dokuda görünüm hizalama (çift kaş/kirpik)
 

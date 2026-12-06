@@ -521,8 +521,14 @@ class Engine:
             try:
                 from .nostril import deepen_nostrils
 
-                new_v, nostril_info = deepen_nostrils(fit.verts, self.flame.faces.cpu().numpy(), self.masks,
-                                                      device=self.device, log=print)
+                bv = views.get("bottom")
+                use_bottom = bool(config.NOSTRIL_FROM_BOTTOM) and bv is not None and bv.lmk is not None \
+                    and "bottom" in fit.cameras
+                new_v, nostril_info = deepen_nostrils(
+                    fit.verts, self.flame.faces.cpu().numpy(), self.masks, device=self.device, log=print,
+                    bottom_image=bv.image if use_bottom else None,
+                    bottom_cam=fit.cameras.get("bottom") if use_bottom else None,
+                    bottom_err=fit.errors_px.get("bottom") if use_bottom else None)
                 fit.verts = np.asarray(new_v, np.float32)
                 cavity_w = nostril_info.pop("cavity_w", None)
             except Exception as e:
