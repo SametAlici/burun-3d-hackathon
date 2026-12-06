@@ -723,6 +723,34 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             gain = (C[ref][both].mean(0) + 1e-3) / (C[k][both].mean(0) + 1e-3)
             C[k] = (C[k] * gain.clamp(0.7, 1.4)).clamp(0, 1)
 
+    # Kirpik hayaleti: burun sırtı / iç göz pınarı bölgesini en iyi gören yan fotoğraf kayık oturunca kendi kirpiğini
+    # buraya basıyordu (referans o fotoğraf olduğundan tutarlılık kontrolü yakalayamıyordu). Bu bölgede fotoğraflar
+    # belirgin anlaşmıyorsa (biri koyu, öbürü açık ten) koyu olanın payı düşer; gerçek koyu öğeler her fotoğrafta koyu
+    # olduğundan etkilenmez.
+    if masks and "nose" in masks and len(masks["nose"]) and len(slots) > 1:
+        try:
+            F_np = np.asarray(faces)
+            vv = np.asarray(verts)
+            nidx = np.asarray(masks["nose"])
+            tip_y = float(vv[nidx[np.argmax(vv[nidx, 2])], 1])
+            zone = np.zeros(len(vv), bool)
+            zone[nidx[vv[nidx, 1] > tip_y + 0.008]] = True
+            for _ in range(3):
+                touch = zone[F_np].any(1)
+                zone[F_np[touch].ravel()] = True
+            for k in ("left_eyeball", "right_eyeball"):
+                if k in masks:
+                    zone[np.asarray(masks[k])] = False
+            zt = torch.as_tensor(zone[F_np].sum(1) >= 2, device=dev)[fid]           # (T,)
+            if bool(zt.any()):
+                Lk = (C * torch.tensor([0.299, 0.587, 0.114], device=dev)).sum(-1)   # (K,T)
+                wmax = Wt.max(0).values
+                strong = Wt >= 0.2 * wmax[None]
+                Lmax = torch.where(strong, Lk, torch.full_like(Lk, -1.0)).max(0).values
+                dark = strong & (Lk < Lmax[None] - 0.12) & zt[None]
+                Wt = torch.where(dark, Wt * 0.03, Wt)
+        except Exception as e:
+            print("KİRPİK HAYALETİ FİLTRE HATASI:", repr(e))
     coverage = {s: float((Wt[k] > 0).float().mean()) for k, s in enumerate(slots)}
     vi_idx = np.argwhere(valid)
     if config.UV_ALIGN and len(slots) > 1:
