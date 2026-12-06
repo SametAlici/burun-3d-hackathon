@@ -569,7 +569,9 @@ class Engine:
                             v.weight = float(getattr(v, "weight", 1.0)) * float(np.clip(r, 0.05, 1.0)) ** 2
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
                                    fit.cameras,
-                                   masks=(dict(self.masks, _nostril_w=cavity_w) if cavity_w is not None else self.masks),
+                                   masks=(dict(self.masks, _nostril_w=cavity_w,
+                                               _nostril_photo=bool(nostril_info.get("from_photo")))
+                                          if cavity_w is not None else self.masks),
                                    raster=self.raster, device=self.device)
                 texture = Image.fromarray(tex.image)
                 coverage = tex.coverage
