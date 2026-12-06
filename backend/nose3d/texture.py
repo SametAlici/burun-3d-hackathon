@@ -557,6 +557,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                  raster: UVRaster | None = None, masks: dict[str, np.ndarray] | None = None,
                  device: torch.device | None = None) -> TextureResult:
     """verts (V,3) kanonik; views: landmarks.View listesi (image RGB); cameras: fit_fast kameraları."""
+    _dbg: dict[str, float] = {}
     t0 = time.time()
     dev = device or torch.device("cpu")
     raster = raster or rasterize_uv(uv)
@@ -1102,6 +1103,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 # yakalamıyordu → direk maskesinde (delik boşluğu hariç) direğin kendi açık teninden belirgin koyu
                 # texel'ler yerel direk teniyle doldurulur.
                 cav = masks.get("_nostril_w")
+                _dbg["col_cav"] = -1.0 if cav is None else float(np.sum(np.asarray(cav) > 0.05))
                 if cav is not None:
                     try:
                         cw_v = np.asarray(cav, np.float32)
@@ -1117,6 +1119,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                             nv = vv_c[nidx_c]
                             col_sel = nidx_c[(nv[:, 0] > x_lo) & (nv[:, 0] < x_hi) & (nv[:, 1] < tip_y)
                                              & (nv[:, 1] > y_lo) & (cw_v[nidx_c] < 0.05)]
+                            _dbg["col_verts"] = float(len(col_sel))
                             if len(col_sel) >= 6:
                                 col_v = np.zeros(len(verts), np.float32)
                                 col_v[col_sel] = 1.0
@@ -1124,11 +1127,15 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                                     col_v[np.asarray(masks["lips"])] = 0.0
                                 cg = np.zeros((S, S), np.float32)
                                 cg[vi_idx[:, 0], vi_idx[:, 1]] = (torch.as_tensor(col_v, device=dev)[tri] * bar).sum(1).cpu().numpy()
+                                _before = tex.copy()
                                 tex = clean_nostril_blobs(
                                     tex, cg, np.full((S, S), -1.0, np.float32), np.full((S, S), tip_y - 1.0, np.float32),
                                     np.ones((S, S), np.float32), tip_y, valid=valid, dark_ratio=0.80,
                                 )
+                                _dbg["col_texels"] = float((cg > 0.5).sum())
+                                _dbg["col_changed"] = float((np.abs(tex - _before).max(-1) > 0.02).sum())
                     except Exception as e:
+                        _dbg["col_error"] = 1.0
                         print("BURUN DİREĞİ TEMİZLİK HATASI:", repr(e))
             # Gölgelendirme öncesi açık burun ten rengini ölç (kapkara olmayan ten-uyarlı gölge referansı)
             open_nose = valid & (nmg > 0.5) & (aog > 0.78)
@@ -1260,6 +1267,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     out = (np.clip(tex, 0, 1) * 255).astype(np.uint8)
     # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
     out = _dilate(out, valid, iters=8)
+    coverage.update({f"_dbg_{k}": v for k, v in _dbg.items()})   # tanı: meta.json texture_coverage içinde
     return TextureResult(image=out, coverage=coverage, seconds=time.time() - t0)
 
 
