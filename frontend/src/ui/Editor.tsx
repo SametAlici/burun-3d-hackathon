@@ -56,6 +56,8 @@ import HeadCanvas, { animateTo, newCamState, type CameraInteraction, type Look }
 import MeasureOverlay from "./Measurements";
 import ResizableDrawer from "./ResizableDrawer";
 import useViewerFullscreen from "./useViewerFullscreen";
+import NoseTemplateCatalog from "./NoseTemplateCatalog";
+import { NOSE_TEMPLATES, type NoseTemplate } from "./noseTemplates";
 
 const fmtDeg = (v: number): string => `${Math.round(v)}°`;
 const fmtMm = (v: number): string => `${v.toFixed(1).replace(".", ",")} mm`;
@@ -495,6 +497,13 @@ export default function Editor({
   const [interaction, setInteraction] = useState<CameraInteraction>("rotate");
   const viewer = useRef<HTMLElement>(null);
   const { fullscreen, toggleFullscreen, fullscreenTrigger } = useViewerFullscreen(viewer);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const selectedTemplate = NOSE_TEMPLATES.find(template => template.id === selectedTemplateId);
+  const selectTemplate = (template: NoseTemplate) => {
+    // UI seçimi. Model uygulaması bu noktaya ayrıca bağlanacak.
+    setSelectedTemplateId(template.id);
+  };
 
   const poseForView = useCallback(
     (next: ViewId, dist = viewDist) => {
@@ -1061,6 +1070,9 @@ export default function Editor({
         <button type="button" className="workbench-new" onClick={onNew}>
           Yeni fotoğraflar
         </button>
+        <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
+        <span className="sr-only" aria-live="polite">{selectedTemplate ? `Seçilen burun stili: ${selectedTemplate.name}. Model henüz değiştirilmedi.` : ""}</span>
+        <NoseTemplateCatalog open={catalogOpen} selectedId={selectedTemplateId} onClose={() => setCatalogOpen(false)} onSelect={selectTemplate} />
       </section>
 
       <ResizableDrawer open={drawerOpen} onExpand={() => setDrawerOpen(true)}>
