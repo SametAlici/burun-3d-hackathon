@@ -52,6 +52,10 @@ W_EYE = _float("W_EYE", 4.0)
 # alt görünüm hatası düzelmedi (7,04→7,10 px), ön/45° görünümler 0,1–0,4 px kötüleşti — alttan çekimde MediaPipe burun
 # noktaları zaten güvenilmez. Açmak için NOSE_W_NOSE_BOTTOM=2.
 W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 1.0)
+# Burun silueti (45° fotoğraflar): burun ofseti adımında burnun 45°'deki dış hattı fotoğraftaki kişi sınırına çekilir.
+# Ölçüm (Ali): 45°'de burun ucu/altı gerçek siluetin 1,5–3,2 mm gerisindeydi; profil (90°) 0,5–0,7 mm.
+NOSE_SIL = _int("NOSE_SIL", 0)
+W_NOSE_SIL = _float("W_NOSE_SIL", 1.0)
 # Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
 TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
 

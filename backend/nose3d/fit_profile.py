@@ -770,6 +770,34 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
             face_w = torch.zeros(n_v, 1, device=dev)
             lap_w = torch.full((n_v, 1), W_LAP, device=dev, dtype=torch.float32)
 
+    # --- burun silueti (45° fotoğraflar): burnun dış hattı kişi sınırına (config.NOSE_SIL; varsayılan kapalı)
+    nose_sil: list[tuple[int, str, float, dict]] = []
+    nose_sel_t = torch.zeros(0, dtype=torch.long, device=dev)
+    if config.NOSE_SIL and use_face_sil and nose_idx is not None and len(nose_idx):
+        nose_sel_t = torch.as_tensor(np.asarray(nose_idx, np.int64), device=dev)
+        for i, slot, wv, ft in lm_sil:
+            yaw_i = abs(float(getattr(lmv[i], "yaw", 0.0)))
+            if 20.0 <= yaw_i <= 75.0:            # önde/alttan burun yüzün içinde kalır, siluet vermez
+                nose_sil.append((i, slot, wv, ft))
+        if nose_sil:
+            log(f"burun silueti açık: {[s for _, s, _, _ in nose_sil]}")
+    nose_sil_cache: dict[str, dict] = {}
+
+    def nose_sil_loss(verts):
+        if not nose_sil or sil_failed:
+            return torch.zeros((), device=dev)
+        with torch.no_grad():
+            vn = vertex_normals(verts[None], faces)[0]
+        Rl = batch_rodrigues(rvec_lm) @ C
+        fl = torch.exp(log_f + delta_lm) * longs_lm
+        total = torch.zeros((), device=dev)
+        for i, slot, wv, ft in nose_sil:
+            lv = contour_loss(verts, faces, (Rl[i], tvec_lm[i], fl[i], cxy_lm[i]), ft, nose_sel_t, normals=vn,
+                              trunc_px=face_trunc_px, return_err=False, cache=nose_sil_cache.setdefault(slot, {}))
+            if torch.isfinite(lv):
+                total = total + wv * lv
+        return float(config.W_NOSE_SIL) * total / max(len(nose_sil), 1)
+
     def pose_vec():
         z = torch.zeros(1, 3, device=dev)
         return torch.cat([z, z, jaw, z, z], dim=1)
@@ -914,6 +942,8 @@ def refine_with_profiles(fit: FitResult, lm_views: list[View], profiles: list[Pr
                     loss = loss + W_PROFILE * profiles[k].weight * pr_loss(verts, k)
             if sil_scale > 0.0 and use_face_sil and not sil_failed:
                 loss = loss + sil_loss_all(verts, include_pr=has_pr, return_errs=False, stage_scale=sil_scale)
+            if use_off and nose_sil:
+                loss = loss + nose_sil_loss(verts)
             if use_shape:
                 loss = loss + config.W_SHAPE * shape.pow(2).sum() + config.W_EXPR * expr.pow(2).sum() \
                     + config.W_JAW * jaw.pow(2).sum()
