@@ -52,6 +52,8 @@ function clearJobUrl() {
 export default function Studio({ initialDemo = false }: { initialDemo?: boolean }) {
   const [screen, setScreen] = useState<Screen>({ kind: "upload" });
   const [recentPersons, setRecentPersons] = useState<RecentPerson[]>(() => loadRecentPersons());
+  const serverHead = screen.kind === "editor" && screen.head.source === "server" ? screen.head : null;
+  useEffect(() => () => { serverHead?.regionMatMap?.dispose(); }, [serverHead]);
   const [demoRequest, setDemoRequest] = useState(() =>
     initialDemo && !new URLSearchParams(window.location.search).has("job") ? 1 : 0,
   );

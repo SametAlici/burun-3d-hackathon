@@ -405,6 +405,9 @@ export default function Editor({
 
   const hasMap = !!(head.material as THREE.MeshStandardMaterial).map;
   const [look, setLook] = useState<Look>(hasMap ? "photo" : "studio");
+  const [surfaceLightEnabled, setSurfaceLightEnabled] = useState(true);
+  const surfaceLightAvailable = hasMap && !!head.regionMatMap;
+  const canAdjustSurfaceLight = surfaceLightAvailable && look === "photo";
   const [perspective, setPerspective] = useState<PerspectiveMode>(() => loadPerspective());
   const [headDisplay, setHeadDisplay] = useState<HeadDisplayMode>(() => loadHeadDisplay());
   const viewDist = effectiveDistance(head.photoDistance, perspective);
@@ -429,8 +432,8 @@ export default function Editor({
   const photoMat = useMemo(() => {
     const src = head.material as THREE.MeshStandardMaterial;
     if (!src.map) return head.material;
-    return photoMaterial(src, 1, 1.18, { neckMinY, earZ, faceOnly });
-  }, [head, neckMinY, earZ, faceOnly]);
+    return photoMaterial(src, 1, 1.18, { neckMinY, earZ, faceOnly, regionMatMap: surfaceLightEnabled ? head.regionMatMap : null });
+  }, [head, neckMinY, earZ, faceOnly, surfaceLightEnabled]);
   useEffect(() => {
     if (photoMat !== head.material) return () => photoMat.dispose();
     return undefined;
@@ -1039,6 +1042,15 @@ export default function Editor({
           </button>
         </div>
 
+        <button type="button" className="workbench-light-toggle" role="switch" aria-label="Yüzey ışığı"
+          aria-checked={canAdjustSurfaceLight && surfaceLightEnabled} disabled={!canAdjustSurfaceLight}
+          title={!surfaceLightAvailable ? "Yeni oluşturulan, fotoğraf dokulu modellerde kullanılabilir."
+            : look !== "photo" ? "Yüzey ışığını ayarlamak için Fotoğraf görünümüne geçin."
+              : surfaceLightEnabled ? "Göz parıltısını ve yüzey parlaklığını kapat" : "Göz parıltısını ve yüzey parlaklığını aç"}
+          onClick={() => setSurfaceLightEnabled(value => !value)}>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5" /></svg>
+          <span>{canAdjustSurfaceLight ? surfaceLightEnabled ? "Işık açık" : "Işık kapalı" : "Yüzey ışığı"}</span>
+        </button>
         <span className="workbench-source">
           {head.source === "demo"
             ? "Örnek model"

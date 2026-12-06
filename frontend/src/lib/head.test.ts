@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   baseNormals,
   clearRecentPersons,
@@ -14,6 +14,7 @@ import {
   loadRecentPersons,
   MAX_RECENT_PERSONS,
   photoMaterial,
+  loadRegionMatMap,
   RECENT_PERSONS_KEY,
   removeHairFromBase,
   removeRecentPerson,
@@ -27,6 +28,69 @@ import {
   type HeadData,
   type RecentPerson,
 } from "./head";
+import type { ReconResponse } from "./api";
+
+describe("isteğe bağlı bölge malzeme haritası", () => {
+  const response: ReconResponse = { job_id: "aaaaaaaaaaaa", mode_used: "fast", glb_url: "/files/aaaaaaaaaaaa/head.glb",
+    vmap_url: "/files/aaaaaaaaaaaa/vmap.json", regions_url: "/files/aaaaaaaaaaaa/regions.json", timings: {}, warnings: [], errors_px: {} };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("eski işlerde hiç doku isteği yapmaz", async () => {
+    const load = vi.spyOn(THREE.TextureLoader.prototype, "loadAsync");
+    expect(await loadRegionMatMap("", response, {})).toBeNull();
+    expect(await loadRegionMatMap("", { ...response, region_mat_url: null }, { region_mat_file: false })).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it.each(["response", "meta"])("%s açıkça bildirdiğinde doğrusal GLB yönünde yükler", async source => {
+    const texture = new THREE.Texture();
+    const load = vi.spyOn(THREE.TextureLoader.prototype, "loadAsync").mockResolvedValue(texture);
+    const resp = source === "response" ? { ...response, region_mat_url: "/files/aaaaaaaaaaaa/region_mat.png" } : response;
+    expect(await loadRegionMatMap("https://gpu", resp, { region_mat_file: source === "meta" })).toBe(texture);
+    expect(load).toHaveBeenCalledWith("https://gpu/files/aaaaaaaaaaaa/region_mat.png");
+    expect(texture.flipY).toBe(false);
+    expect(texture.colorSpace).toBe(THREE.NoColorSpace);
+    expect(texture.minFilter).toBe(THREE.LinearFilter);
+    expect(texture.magFilter).toBe(THREE.LinearFilter);
+    expect(texture.wrapS).toBe(THREE.ClampToEdgeWrapping);
+    expect(texture.wrapT).toBe(THREE.ClampToEdgeWrapping);
+    expect(texture.generateMipmaps).toBe(false);
+  });
+
+  it("yükleme veya çözme hatasında haritasız devam eder", async () => {
+    vi.spyOn(THREE.TextureLoader.prototype, "loadAsync").mockRejectedValue(new Error("decode failed"));
+    expect(await loadRegionMatMap("", response, { region_mat_file: true })).toBeNull();
+  });
+
+  it("harita ve yüz modlarına göre shader önbelleğini ayırır; parıltı boyun geçişinden önce kalır", () => {
+    const keys = new Set<string>();
+    for (const faceOnly of [false, true]) for (const enabled of [false, true]) {
+      const texture = enabled ? new THREE.Texture() : null;
+      const source = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+      const material = photoMaterial(source, 1, 1.18, { faceOnly, regionMatMap: texture });
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.standard.vertexShader,
+        fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+      material.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+      expect(shader.uniforms.uRegionMatMap.value).toBe(texture);
+      expect(shader.uniforms.uHasRegionMat.value).toBe(enabled ? 1 : 0);
+      expect(shader.uniforms.uRegionMatMap).toBe(material.userData.photoUniforms.uRegionMatMap);
+      expect(shader.fragmentShader).toContain("#ifdef USE_MAP");
+      expect(shader.fragmentShader).toContain("texture2D(uRegionMatMap, vMapUv)");
+      expect(shader.fragmentShader).toContain("float specStr = 0.0;");
+      expect(shader.fragmentShader).toContain("float eyeMask = 0.0;");
+      expect(shader.fragmentShader).toContain("float sss = 1.0;");
+      const broad = shader.fragmentShader.indexOf("outgoingLight += vec3(specBroad)");
+      const shoulder = shader.fragmentShader.indexOf("vec3 hiPart");
+      const eye = shader.fragmentShader.indexOf("float catchlight");
+      const neck = shader.fragmentShader.indexOf("float neckFade");
+      expect(broad).toBeLessThan(shoulder);
+      expect(shoulder).toBeLessThan(eye);
+      expect(eye).toBeLessThan(neck);
+      keys.add(material.customProgramCacheKey());
+    }
+    expect(keys.size).toBe(4);
+  });
+});
 
 describe("photoMaterial gölgelendirici ve uniformlar", () => {
   it("MeshStandardMaterial döner, uniformları userData üzerinde tutar ve shader eklemelerini doğru yapar", () => {

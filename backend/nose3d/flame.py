@@ -251,6 +251,7 @@ def load_masks() -> dict[str, np.ndarray]:
 class UVLayout:
     vt: np.ndarray  # (T,2) UV koordinatları
     ft: np.ndarray  # (F,3) her üçgenin UV indeksleri
+    faces: np.ndarray | None = None  # UV köşelerini kaynak vertex maskelerine eşleyen geometri üçgenleri
 
 
 def load_uv() -> UVLayout | None:
