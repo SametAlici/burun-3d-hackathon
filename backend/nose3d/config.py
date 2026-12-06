@@ -65,9 +65,10 @@ NOSE_SIL_TOP_MM = _float("NOSE_SIL_TOP_MM", 12.0)   # yalnız uçtan bu kadar yu
 NOSE_SIL_BASE_FRAC = _float("NOSE_SIL_BASE_FRAC", 0.45)   # subnasale→uç yüksekliğinin alt bu kadarı (orta hat) hariç
 # Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
 TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
-# 1 = 90° profil fotoğrafları göz bölgesi dokusuna katılır (mevcut davranış); 0 = ön fotoğraf varken katılmaz.
-# Deneme: profil kapağın dış kısmını "dik" görüp kayık kapak/kirpik çizgisi basabiliyor (Ali, sağ göz üst kapak).
-TEX_EYE_PROFILE = _int("TEX_EYE_PROFILE", 1)
+# Deneme (varsayılan KAPALI): göz bölgesi kuralı (yalnız dik bakan görünüm) maske sınırında birden değil ~3 halkada
+# kademeli uygulanır. Sınırda ön/45° fotoğraf arasında ani geçiş, kapak kıvrımı farklı yerde duran iki fotoğraftan
+# üst kapağın dış kısmında kısa "çift kapak çizgisi" bırakıyordu (Ali, sağ göz). 90° profili çıkarmak işe yaramadı.
+TEX_EYE_SOFT = _int("TEX_EYE_SOFT", 0)
 
 # Süre bütçesi (sn): tam mod bu süreye sığmazsa hızlı moda DÜŞMEZ; isteğe bağlı ince ayarlar kısaltılır/atlanır,
 # doku ve dışa aktarma her zaman yapılır. Normal iş ~40–60 sn; test şartı 10 dk.

@@ -639,12 +639,23 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         face_strict = torch.as_tensor(sel[np.asarray(faces)].sum(1) >= 2, device=dev)
         strict = face_strict[fid]
     eye_lock = torch.zeros(T, dtype=torch.bool, device=dev)
+    eye_soft: torch.Tensor | None = None           # TEX_EYE_SOFT: göz kuralının kademeli gücü (texel başına 0..1)
     if masks:
         esel = np.zeros(len(verts), bool)
         for k in ("left_eye_region", "right_eye_region", "left_eyeball", "right_eyeball"):
             if k in masks:
                 esel[masks[k]] = True
         eye_lock = torch.as_tensor(esel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
+        if config.TEX_EYE_SOFT and esel.any():
+            F_e = np.asarray(faces)
+            st = esel.astype(np.float32)
+            grown = esel.copy()
+            for val in (0.75, 0.45, 0.2):
+                g = np.zeros(len(verts), bool)
+                g[F_e[grown[F_e].any(1)].ravel()] = True
+                st[g & ~grown] = val
+                grown |= g
+            eye_soft = torch.as_tensor(st[F_e].mean(1), dtype=torch.float32, device=dev)[fid]
     # Göz küresi: kapakların ARKASINDA durur. Fotoğrafta yalnız açık göz aralığından görünür; aralık dışına düşen
     # izdüşüm kirpik/kapak derisini küreye boyar → yandan bakınca "çift kirpik / çift kontur". Bu texel'lere yalnız
     # göz konturu (MediaPipe) içindeki pikseller katılır; kalanı küre üzerinde göz akı/iris renginden dolar.
@@ -798,15 +809,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         w = w * ((cos - 0.15) / 0.1).clamp(0, 1)
         if eye_lock.any():
             k_e = ((cos - 0.55) / 0.2).clamp(0, 1)
-            w = torch.where(eye_lock, w * k_e * k_e * (3 - 2 * k_e), w)
+            if eye_soft is not None:
+                # Kademeli: maske içinde tam, sınırdan dışarı ~3 halkada azalarak (ani görünüm değişimi olmasın)
+                w = w * (1.0 - eye_soft + eye_soft * (k_e * k_e * (3 - 2 * k_e)))
+            else:
+                w = torch.where(eye_lock, w * k_e * k_e * (3 - 2 * k_e), w)
             # Kötü oturan ek fotoğraf / video karesi (hizası > TEX_EYE_MAX_ERR_PX) göz bölgesine hiç katılmaz:
             # birkaç px kayık kaş/kirpik ön fotoğrafınkinin üstüne binip çift kaş ve grileşmiş göz yapıyordu.
             err = getattr(view, "align_err", None)
             if (has_front and err is not None and err > config.TEX_EYE_MAX_ERR_PX
                     and view.slot not in ("front", "right45", "left45")):
-                w = torch.where(eye_lock, torch.zeros_like(w), w)
-            # İsteğe bağlı: 90° profil, kapağın dış kısmını dik görse de göz çevresi hizası 45°'ler kadar iyi değil
-            if not config.TEX_EYE_PROFILE and has_front and view.slot in ("right90", "left90"):
                 w = torch.where(eye_lock, torch.zeros_like(w), w)
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
