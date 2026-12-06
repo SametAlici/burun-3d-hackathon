@@ -117,7 +117,7 @@ async def reconstruct(
         for item in filter(None, cfg.split(",")):
             key, _, val = item.partition(":")
             if key in ("FACE_SIL", "EAR_FIT", "HAIR", "UV_ALIGN", "PHOTOMETRIC", "NECK_TAPER", "NOSTRIL_DEEPEN",
-                       "NOSE_SIL", "NOSTRIL_FROM_BOTTOM", "TEX_EYE_SOFT") and val in ("0", "1"):
+                       "NOSE_SIL", "NOSTRIL_FROM_BOTTOM", "TEX_EYE_SOFT", "UV_ALIGN_EYE") and val in ("0", "1"):
                 saved[key] = getattr(config, key)
                 setattr(config, key, int(val))
             elif key in ("W_NOSE_SIL", "NOSE_SIL_BASE_FRAC", "NOSE_SIL_TOP_MM"):    # deneme: sayısal burun silueti ayarları

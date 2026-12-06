@@ -975,7 +975,21 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 Ck.append(g)
                 Wk.append(wg)
             out_c = align_views_uv(Ck, Wk, ref=ref, valid=valid, log=print)
+            C_unaligned = C
             C = torch.as_tensor(np.stack([o[r_, c_] for o in out_c]), dtype=torch.float32, device=dev)
+            if not config.UV_ALIGN_EYE and masks and eye_lock.any():
+                # Göz kapakları hizalamasız: kapak kıvrımında akış yırtılıp çift kapak çizgisi bırakıyordu.
+                # Kaşlar (göz küresi merkezinin ~10 mm üstü ve yukarısı) hizalı kalır; geçiş 3 mm yumuşak.
+                lid_w = torch.zeros(T, dtype=torch.float32, device=dev)
+                vv_e = np.asarray(verts)
+                for kb in ("left_eyeball", "right_eyeball"):
+                    if kb in masks and len(masks[kb]):
+                        ce = vv_e[np.asarray(masks[kb])].mean(0)
+                        near_x = (P[:, 0] - float(ce[0])).abs() < 0.03
+                        up_w = ((float(ce[1]) + 0.010 - P[:, 1]) / 0.003).clamp(0, 1)
+                        lid_w = torch.maximum(lid_w, near_x.float() * up_w)
+                lid_w = lid_w * (eye_lock & ~ball).float()
+                C = C * (1 - lid_w[None, :, None]) + C_unaligned * lid_w[None, :, None]
             Wt = torch.as_tensor(np.stack([w[r_, c_] for w in Wk]), dtype=torch.float32, device=dev)
             del Ck, Wk, out_c
         except Exception as e:  # hizalama başarısızsa hizalamasız devam
