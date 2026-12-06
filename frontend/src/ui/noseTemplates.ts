@@ -16,4 +16,4 @@ export const NOSE_TEMPLATES: readonly NoseTemplate[] = [
 ];
 
 export type TemplateAngle = "quarter" | "profile";
-export const templatePreview = (id: string, angle: TemplateAngle) => `/nose-templates/${id}-${angle}.webp`;
+export const templatePreview = (id: string) => `/nose-templates/${id}.webp`;

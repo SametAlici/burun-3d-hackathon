@@ -5,7 +5,7 @@ Bu dal yalnızca katalog arayüzünü içerir. Şablon seçimi model geometrisin
 ## Arayüz
 
 - Düzenleyicinin sol altındaki Burun şablonları düğmesi kataloğu açar. Mobilde aynı düğme erişilebilir adı olan bir katalog ikonudur.
-- Altı örnek stil, gri David heykelinin burun bölgesinden hazırlanmış yerel WebP görselleriyle gösterilir. Seçilen stil 45° ve profil açılarından incelenebilir.
+- Altı örnek stil, her biri ayrı hazırlanmış pürüzsüz gri porselen burun çalışmalarıyla gösterilir. Seçilen stil 45° ve profil açılarından incelenebilir. Her yerel WebP iki açıyı aynı görselde taşır; arayüz seçilen yarıyı oranını koruyarak gösterir. Görseller heykelin deforme edilmiş burun bölgesinden üretilmez.
 - Kartlar yerel radyo girdileridir; klavyenin ok tuşlarıyla da seçilir. Kart seçimi taslaktır. Stili seç düğmesi seçimi düzenleyici oturumunda kaydeder ve kataloğu kapatır. İptal, kapat veya Esc taslak seçimi kaydetmez.
 - Yeniden açıldığında kayıtlı stil seçilir. Yeni model yükleme veya sayfa yenileme seçimi sıfırlar.
 - Katalog tam ekran görüntüleyicinin içinde de açılır. Pencereyi dolduran alternatif tam ekranda ilk Esc kataloğu, sonraki Esc tam ekranı kapatır.

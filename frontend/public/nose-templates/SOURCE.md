@@ -1,10 +1,10 @@
 # Nose catalogue illustrations
 
-The twelve local WebP previews are illustrative grey renders derived from the same SMK Open Public Domain David head used by the landing page and demo. They are not patient photographs or medical outcomes.
+The six local WebP assets are original AI-generated grey porcelain nose-study illustrations, created with the built-in `image_gen` tool on 2026-12-06. Each contains two equal panels showing one style in three-quarter and profile views. They are not patient photographs, medical outcomes, measured anatomy or usable 3D meshes.
 
-- Original work: Head of David, plaster cast after Michelangelo Buonarroti, KAS2232.
-- Catalogue: https://open.smk.dk/artwork/image/KAS2232
-- Source and processing record: `../models/SOURCE.md`.
-- Rights: Public Domain Mark 1.0, https://creativecommons.org/publicdomain/mark/1.0/.
+- Styles: balanced, straight, soft-curve, lifted, defined and slender.
+- Prompt set: `docs/nose-template-art-prompts.json` in the repository.
+- No reference images, patient data or third-party sculpture scan was used to generate these replacements.
+- The David model used elsewhere in the app retains its separate source and rights record in `../models/SOURCE.md`.
 
-The normalized demo geometry was rendered in Three.js with a neutral grey material, soft lighting, close framing, and two fixed viewing angles. Small geometric variations illustrate six visual directions. Each image is 600 × 480 pixels. Runtime catalogue entries contain only identifiers and display copy; these images do not define application presets. No external generation service or patient data was used. SMK does not endorse this application.
+Generated PNG originals are encoded to WebP at their original 1774 × 887 dimensions. The UI displays one square half at a time, without stretching or cutting off the silhouette. The previous David-based deformed previews are replaced. Runtime catalogue entries contain only identifiers and display copy; these images do not define application presets or predict a result on a person's face.

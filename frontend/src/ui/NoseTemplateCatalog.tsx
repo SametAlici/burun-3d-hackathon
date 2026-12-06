@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { NOSE_TEMPLATES, templatePreview, type NoseTemplate, type TemplateAngle } from "./noseTemplates";
+import { NOSE_TEMPLATES, type NoseTemplate, type TemplateAngle } from "./noseTemplates";
+import NoseTemplateArtwork from "./NoseTemplateArtwork";
 import "./nose-catalog.css";
 
 interface Props {
@@ -42,7 +43,7 @@ export default function NoseTemplateCatalog({ open, selectedId, onClose, onSelec
     <div className="nose-catalog-body">
       <figure className="nose-catalog-preview">
         <div className="nose-catalog-image">
-          <img src={templatePreview(selected.id, angle)} width="600" height="480" alt={`${selected.name} stilinin gri heykel önizlemesi, ${angle === "profile" ? "profil" : "45 derece"}`} />
+          <NoseTemplateArtwork id={selected.id} angle={angle} label={`${selected.name} stilinin gri heykel önizlemesi, ${angle === "profile" ? "profil" : "45 derece"}`} />
           <div className="nose-catalog-angles" role="group" aria-label="Şablon önizleme açısı">
             <button type="button" aria-pressed={angle === "quarter"} onClick={() => setAngle("quarter")}>45°</button>
             <button type="button" aria-pressed={angle === "profile"} onClick={() => setAngle("profile")}>Profil</button>
@@ -56,7 +57,7 @@ export default function NoseTemplateCatalog({ open, selectedId, onClose, onSelec
         {NOSE_TEMPLATES.map(template => <label className="nose-template-option" key={template.id}>
           <input className="sr-only" type="radio" name="nose-template" value={template.id} checked={draftId === template.id} onChange={() => setDraftId(template.id)} />
           <span className="nose-template-card">
-            <img src={templatePreview(template.id, "quarter")} width="600" height="480" alt="" loading="lazy" />
+            <NoseTemplateArtwork id={template.id} angle="profile" />
             <span className="nose-template-name">{template.name}<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 10 3 3 7-7" /></svg></span>
             <span className="nose-template-description">{template.description}</span>
           </span>

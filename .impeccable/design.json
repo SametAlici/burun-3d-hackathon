@@ -12,7 +12,7 @@
       "columnsMobile": 2,
       "mobileMaxWidth": 580,
       "previewAngles": ["quarter", "profile"],
-      "assets": "12 local grey sculpture WebP renders"
+      "assets": "6 generated grey porcelain two-view WebP illustrations"
     },
     "viewerCamera": {
       "interactionModes": ["rotate", "pan"],
