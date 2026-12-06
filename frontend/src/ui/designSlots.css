@@ -76,4 +76,5 @@
   .design-slot-select { min-height: 36px; padding-bottom: 7px; }
 }
 
-@media (max-width: 640px) { .workbench-viewport .nose-catalog-trigger { bottom: 52px; left: 16px; } }
+/* Telefon/tablette "Süre detayı" (alttan 52 px) ile aynı yere düşüyordu → onun hemen üstüne */
+@media (max-width: 900px) { .workbench-viewport .nose-catalog-trigger { bottom: 92px; left: 16px; } }
