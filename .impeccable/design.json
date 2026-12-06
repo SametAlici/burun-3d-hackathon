@@ -3,6 +3,15 @@
   "generatedAt": "2026-12-05T20:27:39.263385+00:00",
   "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
+    "viewerCamera": {
+      "interactionModes": ["rotate", "pan"],
+      "synchronizedComparison": true,
+      "panPlane": "screen",
+      "reset": "selected-reference-view",
+      "fullscreen": "viewer-only; native with window fallback; Escape exits",
+      "toolbarSecondRowMaxWidth": 1200,
+      "mobileIconSize": 36
+    },
     "colorMeta": {
       "accent": {
         "role": "primary",
@@ -106,7 +115,7 @@
       {
         "name": "workbench-drawer",
         "value": "0 12px 45px -22px #315c4b36",
-        "purpose": "Açıkken 224px, mobilde 252px sabit alan ayıran alt cam çekmece; kategori değişiminde görüntüleyici boyutu korunur. Kontrol gövdesi içten kayar, alt bilgi sabit kalır. Kapalı çekmece otomatik yüksekliktedir; araç etiketleri seçili ve hover durumlarında da saydamdır. Tüm araçlar >=1280px altı, 641–1279px dört, mobilde iki sütundur; yalnız bu görünümde uç etiketleri gizlenir, yerel sınırlar ve tam ipucu korunur. Beş ölçüm kartı Öncesi / Sonrası / Fark değerleriyle yataydır; <1100px en az 185px genişlikte yatay kaydırılır."
+        "purpose": "Açıkken 224px, mobilde 284px sabit alan ayıran alt cam çekmece; kategori değişiminde görüntüleyici boyutu korunur. Kontrol gövdesi içten kayar, alt bilgi sabit kalır. Kapalı çekmece otomatik yüksekliktedir; araç etiketleri seçili ve hover durumlarında da saydamdır. Tüm araçlar >=1280px altı, 641–1279px dört, mobilde iki sütundur; yalnız bu görünümde uç etiketleri gizlenir, yerel sınırlar ve tam ipucu korunur. Ölçüm kartları >=1280px beş, 641–1279px iki, mobilde bir sütundur; çekmece gövdesinde dikey kayar. Mobil kategori düğmeleri üç sütunlu iki satırdır; normal araçlar mobilde iki sütundur."
       },
       {
         "name": "tools-preview",
@@ -157,7 +166,7 @@
       },
       {
         "name": "mobile-max",
-        "value": "760px"
+        "value": "900px"
       },
       {
         "name": "studio-mobile-max",
@@ -166,11 +175,19 @@
       {
         "name": "workbench-compact-max",
         "value": "900px"
+      },
+      {
+        "name": "studio-title-hidden-max",
+        "value": "820px"
+      },
+      {
+        "name": "single-upload-column-max",
+        "value": "480px"
       }
     ],
     "drawerResize": {
       "defaultDesktop": "224px",
-      "defaultMobile": "252px",
+      "defaultMobile": "284px",
       "viewerMinimumDesktop": "290px",
       "viewerMinimumMobile": "270px",
       "interaction": "pointer capture; ArrowUp/Down 24px, Shift 64px, Home/default, End/maximum, double-click/default",
@@ -225,6 +242,34 @@
         "390px"
       ],
       "comparisonImage": ".impeccable/review/home-a-comp.png"
+    },
+    "responsive": {
+      "landingStackMax": "900px",
+      "studioTitleHiddenMax": "820px",
+      "singleUploadColumnMax": "480px",
+      "mobileDrawerHeight": "284px",
+      "mobileCategoryGrid": "repeat(3,minmax(0,1fr)); 2 rows",
+      "measurementColumns": {
+        "desktop": 5,
+        "tablet": 2,
+        "phone": 1
+      },
+      "measurementScroll": "vertical within drawer",
+      "checkedWidths": [
+        320,
+        360,
+        390,
+        480,
+        640,
+        660,
+        768,
+        820,
+        900,
+        1024,
+        1280,
+        1440
+      ],
+      "landscape": "844x390; page scroll retains viewer minimum height"
     }
   },
   "components": [
@@ -234,7 +279,7 @@
       "refersTo": "button-primary",
       "description": "Simülasyon Stüdyosu giriş eylemi.",
       "html": "<a class=\"ds-primary\" href=\"/#/studio\">Simülasyonu keşfet <span aria-hidden=\"true\">→</span></a>",
-      "css": ".ds-primary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:27px;min-height:54px;padding:0 27px;background:#305e54;color:#fff;text-decoration:none;border-radius:30px;font-size:15px;font-weight:550;box-shadow:0 9px 25px -13px #254e4c66;transition:background .2s,transform .2s}.ds-primary:hover{background:#244c43;transform:translateY(-2px)}.ds-primary:active{transform:translateY(0)}.ds-primary:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:1100px){.ds-primary{min-height:48px;padding-inline:22px;font-size:13px;gap:18px}}@media(max-width:760px){.ds-primary{min-height:46px;padding-inline:21px}}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none}}"
+      "css": ".ds-primary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:27px;min-height:54px;padding:0 27px;background:#305e54;color:#fff;text-decoration:none;border-radius:30px;font-size:15px;font-weight:550;box-shadow:0 9px 25px -13px #254e4c66;transition:background .2s,transform .2s}.ds-primary:hover{background:#244c43;transform:translateY(-2px)}.ds-primary:active{transform:translateY(0)}.ds-primary:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:1100px){.ds-primary{min-height:48px;padding-inline:22px;font-size:13px;gap:18px}}@media(max-width:900px){.ds-primary{min-height:46px;padding-inline:21px}}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none}}"
     },
     {
       "name": "Üst ikincil eylem",
@@ -242,7 +287,7 @@
       "refersTo": "button-secondary",
       "description": "Başlık satırındaki saydam beyaz stüdyo bağlantısı.",
       "html": "<a class=\"ds-secondary\" href=\"/#/studio\">Stüdyoyu aç <span aria-hidden=\"true\">↗</span></a>",
-      "css": ".ds-secondary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;gap:22px;padding:13px 22px;min-height:46px;background:#ffffffc9;color:#243b3b;text-decoration:none;border-radius:27px;font-size:13px;font-weight:550}.ds-secondary:hover{background:#e0ebe4}.ds-secondary:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:760px){.ds-secondary{min-height:40px;padding:10px 15px;gap:12px;font-size:12px}}"
+      "css": ".ds-secondary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;gap:22px;padding:13px 22px;min-height:46px;background:#ffffffc9;color:#243b3b;text-decoration:none;border-radius:27px;font-size:13px;font-weight:550}.ds-secondary:hover{background:#e0ebe4}.ds-secondary:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:900px){.ds-secondary{min-height:40px;padding:10px 15px;gap:12px;font-size:12px}}"
     },
     {
       "name": "Demo bağlantısı",
@@ -256,7 +301,7 @@
       "kind": "nav",
       "description": "Anasayfa ve sayfa içi süreç hedefi; mobilde gizlenir.",
       "html": "<nav class=\"ds-nav\" aria-label=\"Ana gezinme\"><a href=\"/\" aria-current=\"page\">Anasayfa</a><a href=\"#nasil-calisir\">Nasıl çalışır</a></nav>",
-      "css": ".ds-nav{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;gap:5px;padding:5px;background:#e9efecb3;border-radius:30px;font-size:13px;font-weight:550}.ds-nav a{padding:11px 24px;border-radius:25px;color:#536a60;text-decoration:none}.ds-nav a[aria-current]{background:#fff;color:#243b3b;box-shadow:0 3px 12px #305e5409}.ds-nav a:hover{background:#ffffffb3}.ds-nav a:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:760px){.ds-nav{display:none}}"
+      "css": ".ds-nav{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;gap:5px;padding:5px;background:#e9efecb3;border-radius:30px;font-size:13px;font-weight:550}.ds-nav a{padding:11px 24px;border-radius:25px;color:#536a60;text-decoration:none}.ds-nav a[aria-current]{background:#fff;color:#243b3b;box-shadow:0 3px 12px #305e5409}.ds-nav a:hover{background:#ffffffb3}.ds-nav a:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:900px){.ds-nav{display:none}}"
     },
     {
       "name": "Açı seçici",
@@ -264,7 +309,7 @@
       "refersTo": "angle-control",
       "description": "Ön / 45° / Profil; seçim otomatik dönüşü durdurur.",
       "html": "<div class=\"ds-angles\" role=\"group\" aria-label=\"Kafa görünümü\"><button aria-pressed=\"false\">Ön</button><button aria-pressed=\"true\">45°</button><button aria-pressed=\"false\">Profil</button></div>",
-      "css": ".ds-angles{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;padding:5px;border-radius:30px;background:#ffffffa3;backdrop-filter:blur(18px);box-shadow:0 5px 25px -14px #305e542b}.ds-angles button{font:inherit;flex:1;min-height:36px;border:0;border-radius:24px;background:transparent;color:#546d60;font-size:14px;cursor:pointer}.ds-angles button[aria-pressed=\"true\"],.ds-angles button:hover{background:#fff;color:#305e54}.ds-angles button:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:760px){.ds-angles button{min-height:33px;font-size:12px}}"
+      "css": ".ds-angles{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;padding:5px;border-radius:30px;background:#ffffffa3;backdrop-filter:blur(18px);box-shadow:0 5px 25px -14px #305e542b}.ds-angles button{font:inherit;flex:1;min-height:36px;border:0;border-radius:24px;background:transparent;color:#546d60;font-size:14px;cursor:pointer}.ds-angles button[aria-pressed=\"true\"],.ds-angles button:hover{background:#fff;color:#305e54}.ds-angles button:focus-visible{outline:2px solid #527f70;outline-offset:5px}@media(max-width:900px){.ds-angles button{min-height:33px;font-size:12px}}"
     },
     {
       "name": "Araç önizlemesi",
@@ -272,7 +317,7 @@
       "refersTo": "tools-preview",
       "description": "12 gerçek aracın üç grup altında ad ve min–max aralık bilgisi.",
       "html": "<section class=\"ds-tools\"><div class=\"ds-categories\" role=\"group\" aria-label=\"Araç grupları\"><button aria-pressed=\"true\">Burun sırtı</button><button aria-pressed=\"false\">Burun ucu</button><button aria-pressed=\"false\">Kanatlar</button></div><p class=\"ds-tools-note\">Gerçek araçlar. Tanımlı aralıklar. Karar sizin.</p></section>",
-      "css": ".ds-tools{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;background:#ffffffbc;border:1px solid #fff;box-shadow:0 15px 45px -25px #305e5425;border-radius:28px;padding:28px;color:#243b3b}.ds-categories{display:flex;border-radius:24px;background:#eaf0eb;padding:4px;gap:3px}.ds-categories button{font:inherit;flex:1;font-size:12px;background:none;border:0;border-radius:20px;padding:10px 9px;color:#4b6c59;white-space:nowrap;cursor:pointer}.ds-categories button[aria-pressed=\"true\"]{background:#305e54;color:#fff}.ds-categories button:focus-visible{outline:2px solid #527f70;outline-offset:5px}.ds-tools-note{color:#5e7668;font-size:10px;margin-top:18px}@media(max-width:760px){.ds-tools{padding:21px;border-radius:24px}.ds-categories button{padding:9px 7px;font-size:11px}}"
+      "css": ".ds-tools{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;background:#ffffffbc;border:1px solid #fff;box-shadow:0 15px 45px -25px #305e5425;border-radius:28px;padding:28px;color:#243b3b}.ds-categories{display:flex;border-radius:24px;background:#eaf0eb;padding:4px;gap:3px}.ds-categories button{font:inherit;flex:1;font-size:12px;background:none;border:0;border-radius:20px;padding:10px 9px;color:#4b6c59;white-space:nowrap;cursor:pointer}.ds-categories button[aria-pressed=\"true\"]{background:#305e54;color:#fff}.ds-categories button:focus-visible{outline:2px solid #527f70;outline-offset:5px}.ds-tools-note{color:#5e7668;font-size:10px;margin-top:18px}@media(max-width:900px){.ds-tools{padding:21px;border-radius:24px}.ds-categories button{padding:9px 7px;font-size:11px}}"
     }
   ],
   "narrative": {

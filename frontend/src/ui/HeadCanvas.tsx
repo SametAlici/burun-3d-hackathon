@@ -27,16 +27,20 @@ export function animateTo(cam: CamState, to: CamPose, dur = 900) {
   };
 }
 
+export type CameraInteraction = "rotate" | "pan";
+
 function CamSync({
   cam,
   id,
   keyIntensity,
   fov,
+  interaction,
 }: {
   cam: MutableRefObject<CamState>;
   id: string;
   keyIntensity: number;
   fov: number;
+  interaction: CameraInteraction;
 }) {
   const { camera, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
@@ -89,7 +93,17 @@ function CamSync({
       <OrbitControls
         ref={controls as never}
         enableDamping={false}
-        enablePan={false}
+        enablePan
+        screenSpacePanning
+        mouseButtons={{
+          LEFT: interaction === "pan" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.DOLLY,
+          RIGHT: THREE.MOUSE.PAN,
+        }}
+        touches={{
+          ONE: interaction === "pan" ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
+          TWO: THREE.TOUCH.DOLLY_PAN,
+        }}
         minDistance={0.12}
         maxDistance={1.0}
         onStart={() => {
@@ -191,6 +205,7 @@ export interface HeadCanvasProps {
   overlay?: React.ReactNode; // sahneye eklenecek ek 3D içerik (ölçüm çizgileri vb.)
   onCreated?: (gl: THREE.WebGLRenderer) => void;
   transparent?: boolean;
+  interaction?: CameraInteraction;
 }
 
 export default function HeadCanvas({
@@ -205,6 +220,7 @@ export default function HeadCanvas({
   look = "studio",
   fov = FOV,
   transparent = false,
+  interaction = "rotate",
 }: HeadCanvasProps) {
   const k = look === "photo" ? 0.45 : 1;
   return (
@@ -228,7 +244,7 @@ export default function HeadCanvas({
       <mesh geometry={geometry} material={material} />
       {ghostGeometry && <GhostMesh geometry={ghostGeometry} faceFade={faceFade} />}
       {overlay}
-      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} fov={fov} />
+      <CamSync cam={cam} id={id} keyIntensity={2.2 * k} fov={fov} interaction={interaction} />
     </Canvas>
   );
 }

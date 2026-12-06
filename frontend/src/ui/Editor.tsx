@@ -52,9 +52,10 @@ import {
   viewPose,
   type PerspectiveMode,
 } from "../lib/views";
-import HeadCanvas, { animateTo, newCamState, type Look } from "./HeadCanvas";
+import HeadCanvas, { animateTo, newCamState, type CameraInteraction, type Look } from "./HeadCanvas";
 import MeasureOverlay from "./Measurements";
 import ResizableDrawer from "./ResizableDrawer";
+import useViewerFullscreen from "./useViewerFullscreen";
 
 const fmtDeg = (v: number): string => `${Math.round(v)}°`;
 const fmtMm = (v: number): string => `${v.toFixed(1).replace(".", ",")} mm`;
@@ -488,6 +489,9 @@ export default function Editor({
   const [busy, setBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<"bridge" | "tip" | "wings" | "all" | "measurements">("bridge");
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [interaction, setInteraction] = useState<CameraInteraction>("rotate");
+  const viewer = useRef<HTMLElement>(null);
+  const { fullscreen, toggleFullscreen, fullscreenTrigger } = useViewerFullscreen(viewer);
 
   const poseForView = useCallback(
     (next: ViewId, dist = viewDist) => {
@@ -756,7 +760,6 @@ export default function Editor({
     const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
     setCurtain(Math.max(0, Math.min(100, ((event.clientX - bounds.left) / bounds.width) * 100)));
   };
-
   const perspectiveTitle =
     head.photoDistance !== undefined
       ? `Fotoğraf gibi: çekim mesafesi (~${Math.round(head.photoDistance * 100)} cm); Klinik (uzak): standart klinik mesafe (50 cm)`
@@ -771,7 +774,11 @@ export default function Editor({
         <div className="workbench-export-fallback">{exportActions}</div>
       )}
 
-      <section className="workbench-viewer" aria-label="3D karşılaştırma alanı">
+      <section
+        ref={viewer}
+        className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`}
+        aria-label="3D karşılaştırma alanı"
+      >
         <div className="workbench-cameras" role="group" aria-label="Referans görünüm">
           {VIEWS.map((item) => (
             <button
@@ -783,6 +790,67 @@ export default function Editor({
               {item.short}
             </button>
           ))}
+        </div>
+
+        <div className="workbench-view-tools">
+          <div role="group" aria-label="Kamera hareketi" className="workbench-interaction">
+            <button
+              type="button"
+              aria-label="Kamerayı döndür"
+              aria-pressed={interaction === "rotate"}
+              onClick={() => setInteraction("rotate")}
+              title="Sürükleyerek döndür"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5" />
+              </svg>
+              <span>Döndür</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Kamerayı taşı"
+              aria-pressed={interaction === "pan"}
+              onClick={() => setInteraction("pan")}
+              title="Sürükleyerek yukarı, aşağı veya yanlara taşı"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4" />
+              </svg>
+              <span>Taşı</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            className="workbench-view-action"
+            aria-label="Kamerayı ortala"
+            title="Kamerayı seçili görünüme geri getir"
+            onClick={() => selectView(view)}
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+          <button
+            ref={fullscreenTrigger}
+            type="button"
+            className="workbench-view-action workbench-fullscreen"
+            aria-label={fullscreen ? "Tam ekrandan çık" : "Tam ekran"}
+            aria-pressed={fullscreen}
+            title={fullscreen ? "Tam ekrandan çık (Esc)" : "Görünümü tam ekran aç"}
+            onClick={() => void toggleFullscreen()}
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d={
+                  fullscreen
+                    ? "M3 8h5V3M16 3v5h5M8 21v-5H3M21 16h-5v5"
+                    : "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"
+                }
+              />
+            </svg>
+            <span>{fullscreen ? "Çık" : "Tam ekran"}</span>
+          </button>
         </div>
 
         {(timingBreakdown.length > 0 || head.resp?.fallback_notice) && (
@@ -836,6 +904,7 @@ export default function Editor({
                   cam={cam}
                   look={look}
                   fov={viewFov}
+                  interaction={interaction}
                   overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null}
                 />
               </div>
@@ -848,6 +917,7 @@ export default function Editor({
                   cam={cam}
                   look={look}
                   fov={viewFov}
+                  interaction={interaction}
                   ghostGeometry={showGhost ? before : null}
                   faceFade={ghostFaceFade}
                   overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null}
@@ -868,6 +938,7 @@ export default function Editor({
                   cam={cam}
                   look={look}
                   fov={viewFov}
+                  interaction={interaction}
                   ghostGeometry={showGhost ? before : null}
                   faceFade={ghostFaceFade}
                   overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null}
@@ -882,6 +953,7 @@ export default function Editor({
                   cam={cam}
                   look={look}
                   fov={viewFov}
+                  interaction={interaction}
                   overlay={showMeasure ? <MeasureOverlay m={mBefore} color="#64748b" /> : null}
                 />
               </div>
