@@ -530,6 +530,21 @@ class Engine:
                     e = errs.get(v.slot)
                     if e is not None and np.isfinite(e):
                         v.weight = float(getattr(v, "weight", 1.0)) / (1.0 + (e / 5.0) ** 2)
+                # Çözünürlük: yüzü küçük (uzaktan / boydan / düşük çözünürlüklü) fotoğraflar dokuyu bulandırıp çift göz
+                # gölgesi yapıyordu → dokuya katkı, yüzün yüksek çözünürlüklü görüntüdeki piksel genişliğiyle orantılı
+                # (en büyük yüzlü görünüme göre oranın karesi). Geometriye katkıları değişmez.
+                sizes = {}
+                for v in fit_views:
+                    if getattr(v, "lmk", None) is not None:
+                        hi = getattr(v, "image_hi", None)
+                        sc_hi = (hi.shape[1] / v.image.shape[1]) if hi is not None else 1.0
+                        sizes[v.slot] = float(np.ptp(np.asarray(v.lmk)[:, 0])) * sc_hi
+                if sizes:
+                    smax = max(sizes.values())
+                    for v in fit_views:
+                        if v.slot in sizes and smax > 0:
+                            r = sizes[v.slot] / smax
+                            v.weight = float(getattr(v, "weight", 1.0)) * float(np.clip(r, 0.05, 1.0)) ** 2
                 tex = bake_texture(fit.verts, self.flame.faces.cpu().numpy(), self.uv, fit_views + profile_views,
                                    fit.cameras,
                                    masks=(dict(self.masks, _nostril_w=cavity_w) if cavity_w is not None else self.masks),
