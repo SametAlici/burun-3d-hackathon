@@ -796,6 +796,23 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     unknown_valid = valid & ~known
     if unknown_valid.any():
         tex = _fill_unseen_on_mesh(tex, known, unknown_valid, raster, np.asarray(faces), len(verts))
+        # Saçlı bölge (kafa derisi) boşlukları yalnız saçlı bölgenin GÖRÜLEN renklerinden dolsun: profil fotoğrafı
+        # yokken kulak arkası çok yatık görülür ve kulağın kırmızımsı teni / yüz teni saça sızıp leke yapıyordu
+        if masks and "scalp" in masks and len(masks["scalp"]):
+            try:
+                F_np = np.asarray(faces)
+                sc = np.zeros(len(verts), bool)
+                sc[np.asarray(masks["scalp"])] = True
+                for k in ("left_ear", "right_ear", "face", "forehead", "neck"):
+                    if k in masks:
+                        sc[np.asarray(masks[k])] = False
+                sc_face = sc[F_np].sum(1) >= 2
+                sc_t = valid & sc_face[np.clip(raster.face_id, 0, len(F_np) - 1)]
+                ks, us = known & sc_t, unknown_valid & sc_t
+                if ks.sum() > 500 and us.any():
+                    tex = _fill_unseen_on_mesh(tex, ks, us, raster, F_np, len(verts))
+            except Exception as e:
+                print("SAÇ BÖLGESİ DOLGU HATASI:", repr(e))
     # Göz küresinin kapak arkasında kalan kısmı: dolgu orayı ten rengine çekiyordu → yandan bakınca göz aralığında
     # "deri renkli küre + ikinci kirpik çizgisi" görünüyordu. O gözün kendi göz akı rengiyle (hafif gölgeli) doldur.
     if masks:
