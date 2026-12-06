@@ -260,7 +260,7 @@ def test_engine_reconstruct_uses_extras_in_full_pipeline(tmp_path, monkeypatch):
 
     captured_refine: dict[str, list[str]] = {}
 
-    def fake_refine_with_profiles(fit, lm_views, profiles, flame, emb, masks):
+    def fake_refine_with_profiles(fit, lm_views, profiles, flame, emb, masks, **kwargs):
         captured_refine["lm_slots"] = [v.slot for v in lm_views]
         captured_refine["pr_slots"] = [pv.slot for pv in profiles]
         return fit_profile_mod.RefineResult(

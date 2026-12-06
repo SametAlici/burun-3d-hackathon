@@ -48,8 +48,10 @@ W_EXPR = _float("W_EXPR", 0.2)
 W_JAW = _float("W_JAW", 20.0)
 W_NOSE = _float("W_NOSE", 3.0)
 W_EYE = _float("W_EYE", 4.0)
-# Alttan fotoğrafta burun noktaları ek ağırlık alır (burun tabanı/uç en iyi oradan görünür; alt görünüm en kötü oturandı)
-W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 2.0)
+# Alttan fotoğrafta burun noktalarına ek ağırlık (deneme ayarı, varsayılan KAPALI = 1.0). 2.0 denendi (Ali, 2 çekim):
+# alt görünüm hatası düzelmedi (7,04→7,10 px), ön/45° görünümler 0,1–0,4 px kötüleşti — alttan çekimde MediaPipe burun
+# noktaları zaten güvenilmez. Açmak için NOSE_W_NOSE_BOTTOM=2.
+W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 1.0)
 # Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
 TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
 
