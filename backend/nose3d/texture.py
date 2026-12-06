@@ -960,8 +960,18 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                     if k in masks:
                         sc[np.asarray(masks[k])] = False
                 sc_face = sc[F_np].sum(1) >= 2
-                sc_t = valid & sc_face[np.clip(raster.face_id, 0, len(F_np) - 1)]
-                ks, us = known & sc_t, unknown_valid & sc_t
+                fidc = np.clip(raster.face_id, 0, len(F_np) - 1)
+                sc_t = valid & sc_face[fidc]
+                # Kulak maskesinin kafa derisine taşan dış halkası da (kulak iç kısmı hariç) yalnız saç/kafa derisi
+                # renginden dolsun → kulak çevresinde pembe testere dişi kalmaz
+                ring = np.zeros(len(verts), bool)
+                for k in ("left_ear", "right_ear"):
+                    if k in masks and len(masks[k]):
+                        ev_k = np.zeros(len(verts), bool)
+                        ev_k[np.asarray(masks[k])] = True
+                        ring |= ev_k & ~_ear_inner_verts(ev_k, F_np)
+                tgt_t = valid & ((sc | ring)[F_np].sum(1) >= 2)[fidc]
+                ks, us = known & sc_t, unknown_valid & tgt_t
                 min_ks = max(80, int(500 * (S / 2048.0) ** 2))
                 if ks.sum() > min_ks and us.any():
                     tex = _fill_unseen_on_mesh(tex, ks, us, raster, F_np, len(verts))
@@ -978,7 +988,10 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 try:
                     ev = np.zeros(len(verts), bool)
                     ev[np.asarray(masks[ek])] = True
-                    ef = ev[F_np].sum(1) >= 2
+                    # Yalnız kulağın İÇ kısmı: kulak maskesi kafa derisine taşan bir kenar halkası içerir; saç gördüğü
+                    # için boş kalan o halka kulak teniyle dolunca kulak çevresinde pembe "testere dişleri" oluşuyordu.
+                    # Kulak dışı bir köşeye değen kulak köşeleri (2 halka) hedef dışı → onları saç/genel dolgu doldurur.
+                    ef = _ear_inner_verts(ev, F_np)[F_np].all(1)
                     et = valid & ef[np.clip(raster.face_id, 0, len(F_np) - 1)]
                     ke, ue = known & et, unknown_valid & et
                     if ke.sum() > min_ke and ue.any():
@@ -1178,6 +1191,17 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     # UV adaları dışını genişlet (mipmap/filtrelemede dikiş görünmesin)
     out = _dilate(out, valid, iters=8)
     return TextureResult(image=out, coverage=coverage, seconds=time.time() - t0)
+
+
+def _ear_inner_verts(ear_v: np.ndarray, faces: np.ndarray, rings: int = 2) -> np.ndarray:
+    """Kulak maskesinin iç köşeleri: kulak dışı bir köşeye `rings` halka içinde değmeyen kulak köşeleri."""
+    inner = np.asarray(ear_v, bool).copy()
+    F = np.asarray(faces)
+    for _ in range(rings):
+        touch = np.zeros(len(inner), bool)
+        touch[F[(~inner[F]).any(1)].ravel()] = True
+        inner &= ~touch
+    return inner
 
 
 def _fill_unseen_on_mesh(tex: np.ndarray, known: np.ndarray, unknown: np.ndarray, raster: UVRaster,
