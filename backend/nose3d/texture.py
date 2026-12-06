@@ -592,6 +592,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         low_gate = low_gate * low_gate * (3 - 2 * low_gate)
 
     colors, weights, cos_scores, slots = [], [], [], []
+    has_front = any(getattr(v, "slot", "") == "front" for v in views)
     for view in views:
         cam = cameras.get(view.slot)
         if cam is None:
@@ -666,7 +667,9 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         # Çok yatık örnekler hiç harmanlanmasın; göz bölgesine yalnız neredeyse dik bakan görünümler katılsın
         w = w * ((cos - 0.15) / 0.1).clamp(0, 1)
         if eye_lock.any():
-            k_e = ((cos - 0.55) / 0.2).clamp(0, 1)
+            # Ön fotoğraf varsa göz bölgesi yalnız göze neredeyse dik bakan görünümden (çift kapak çizgisi olmasın);
+            # yoksa eski gevşek kural (göz hiç boş kalmasın)
+            k_e = (((cos - 0.80) / 0.12) if has_front else ((cos - 0.55) / 0.2)).clamp(0, 1)
             w = torch.where(eye_lock, w * k_e * k_e * (3 - 2 * k_e), w)
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
