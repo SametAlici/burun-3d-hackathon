@@ -805,6 +805,9 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             if (has_front and err is not None and err > config.TEX_EYE_MAX_ERR_PX
                     and view.slot not in ("front", "right45", "left45")):
                 w = torch.where(eye_lock, torch.zeros_like(w), w)
+            # İsteğe bağlı: 90° profil, kapağın dış kısmını dik görse de göz çevresi hizası 45°'ler kadar iyi değil
+            if not config.TEX_EYE_PROFILE and has_front and view.slot in ("right90", "left90"):
+                w = torch.where(eye_lock, torch.zeros_like(w), w)
         if strict.any():
             k_s = ((cos - 0.45) / 0.25).clamp(0, 1)
             w = torch.where(strict, w * k_s * k_s * (3 - 2 * k_s), w)
