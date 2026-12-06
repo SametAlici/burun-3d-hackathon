@@ -75,3 +75,5 @@
   .design-name-dialog { padding: 22px; }
   .design-slot-select { min-height: 36px; padding-bottom: 7px; }
 }
+
+@media (max-width: 640px) { .workbench-viewport .nose-catalog-trigger { bottom: 52px; left: 16px; } }

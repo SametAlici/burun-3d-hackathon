@@ -24,7 +24,7 @@ Standards ve Spec denetimleri işin bu düzeltmeye başladığı `711aecf` commi
 
 ## Sonuçlar
 
-- 139 frontend testi, TypeScript kontrolü ve `build:backend` geçti; dağıtım paketi yenilendi.
+- 142 frontend testi, TypeScript kontrolü ve `build:backend` geçti; dağıtım paketi yenilendi.
 - Tarayıcıda Kaydet'e basmadan listeye kayıt eklenmediği, -1 mm ile kaydedilen görünümün -2.5 mm taslak düzenlemesinden etkilenmediği, ikinci isimli kaydın ayrı açıldığı ve yenilemede ikisinin geri geldiği doğrulandı. Escape kayıt oluşturmadı ve odağı Kaydet düğmesine döndürdü.
 - İki sentetik işin gerçek istemci yükleme akışında kayıt isimleri/değerleri birbirine karışmadı. Gerçek kişi fotoğrafı veya GPU backend'i kullanılmadı.
 - 320,390,768,1440px genişliklerde yatay taşma yok; isim formu sığdı ve otomatik odaklandı. Tam ekranda isimli kayıt oluşturuldu. Küçük ekranda sol çubuğun dikey kayması Kaydet düğmesini küçültmez.
@@ -33,3 +33,5 @@ Standards ve Spec denetimleri işin bu düzeltmeye başladığı `711aecf` commi
 - Standards: LAN kimlik sorunu giderildi; kalan bulgu yok. Spec: bulgu yok.
 
 Boş eski profilleri temizleme kontrolünde, dene/Dengeli/Belirgin adlı sıfır değerli legacy kayıtları kaldırılırken Kaydet ile oluşturulmuş sıfır değerli deneme kaydı korundu. Yenilemede yalnız deneme geri geldi; yeni iş listesi boş başladı. Bu küçük düzeltmede Gemini kullanılmadı.
+
+PR hazırlığında main üzerindeki güncel burun kataloğu ile birleştirildi. Katalog uygulaması kayıtlı tasarımı değiştirmeden taslağa geçer; Öncesi seçiliyken devre dışıdır. Mobil katalog düğmesi karşılaştırma kontrolünden ayrı tutulur. Entegrasyon standart ve gereksinim denetimleri bulgusuzdur.

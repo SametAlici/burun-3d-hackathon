@@ -1,4 +1,8 @@
-"""Yollar ve ayarlar. Tüm ayarlar ortam değişkeniyle değiştirilebilir (NOSE_<AD>)."""
+"""Yollar ve ayarlar. Tüm ayarlar ortam değişkeniyle değiştirilebilir (NOSE_<AD>).
+
+Not: geliştirme sunucusu (uvicorn --reload-dir nose3d) yalnız bu klasörü izler; app.py değişince burada bir
+değişiklik yapılmadıkça yeniden yüklenmez.
+"""
 from __future__ import annotations
 
 import os

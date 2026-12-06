@@ -59,6 +59,9 @@ import useDesignSlots from "./useDesignSlots";
 import DesignSlots from "./DesignSlots";
 import ResizableDrawer from "./ResizableDrawer";
 import useViewerFullscreen from "./useViewerFullscreen";
+import NoseTemplateCatalog from "./NoseTemplateCatalog";
+import { NOSE_TEMPLATES, type NoseTemplate } from "./noseTemplates";
+import { fitTemplate } from "../lib/templateFit";
 
 const fmtDeg = (v: number): string => `${Math.round(v)}°`;
 const fmtMm = (v: number): string => `${v.toFixed(1).replace(".", ",")} mm`;
@@ -449,6 +452,17 @@ export default function Editor({
   const [interaction, setInteraction] = useState<CameraInteraction>("rotate");
   const viewer = useRef<HTMLElement>(null);
   const { fullscreen, toggleFullscreen, fullscreenTrigger } = useViewerFullscreen(viewer);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const selectedTemplate = NOSE_TEMPLATES.find(template => template.id === selectedTemplateId);
+  const selectTemplate = (template: NoseTemplate) => {
+    if (readOnly) return;
+    // Şablonun araç değerleri hazır ayar olarak uygulanır (geri al/ileri al geçmişine girer)
+    setSelectedTemplateId(template.id);
+    // Kişinin kendi burnu ölçülüp şablonun hedef aralıklarına göre araç değerleri hesaplanır
+    const values = fitTemplate(rig, head.base, extraAnchors, template.target);
+    applyPreset({ id: `template-${template.id}`, label: template.name, values, view: template.view });
+  };
 
   const poseForView = useCallback(
     (next: ViewId, dist = viewDist) => {
@@ -719,7 +733,7 @@ export default function Editor({
         className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`}
         aria-label="3D karşılaştırma alanı"
       >
-        <DesignSlots state={designs.state} onSelect={(selection) => { designs.select(selection); setActiveTool(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
+        <DesignSlots state={designs.state} onSelect={(selection) => { designs.select(selection); setActiveTool(null); setSelectedTemplateId(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
         <div className="workbench-viewport">
         <div className="workbench-cameras" role="group" aria-label="Referans görünüm">
           {VIEWS.map((item) => (
@@ -1000,6 +1014,9 @@ export default function Editor({
         <button type="button" className="workbench-new" onClick={onNew}>
           Yeni fotoğraflar
         </button>
+        <button type="button" className={`nose-catalog-trigger${selectedTemplate ? " has-selection" : ""}`} disabled={readOnly} aria-label="Burun şablonları kataloğunu aç" aria-haspopup="dialog" title={selectedTemplate ? `Seçilen stil: ${selectedTemplate.name}` : "Hazır burun stillerini keşfedin"} onClick={() => setCatalogOpen(true)}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg><span>Burun şablonları</span></button>
+        <span className="sr-only" aria-live="polite">{selectedTemplate ? `Seçilen burun stili: ${selectedTemplate.name} modele uygulandı.` : ""}</span>
+        <NoseTemplateCatalog open={catalogOpen} selectedId={selectedTemplateId} onClose={() => setCatalogOpen(false)} onSelect={selectTemplate} />
         </div>
       </section>
 

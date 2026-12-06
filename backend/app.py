@@ -189,6 +189,11 @@ def files(job_id: str, name: str):
 # Arayüz (frontend'in derlenmiş hali, Mac'te `npm run build:backend` ile üretilir). API rotalarından SONRA bağlanır.
 _STATIC = Path(__file__).resolve().parent / "static"
 if (_STATIC / "index.html").exists():
+    import mimetypes
+
     from fastapi.staticfiles import StaticFiles
+
+    # Bazı Linux kurulumlarında .webp tanımsız → application/octet-stream gidiyor; tarayıcı SVG içinde reddedebilir
+    mimetypes.add_type("image/webp", ".webp")
 
     app.mount("/", StaticFiles(directory=_STATIC, html=True), name="ui")
