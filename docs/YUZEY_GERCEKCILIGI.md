@@ -2,6 +2,8 @@
 
 Üç değişiklik otomatik uygulanır: fotoğraf modunda iki kornea ışık noktası, UV bölgelerine göre yüzey parlaklığı ve yeni üretilen modellerin alt boyun sınırının kapatılması. Yeni yapay zekâ modeli veya ağırlığı eklenmez.
 
+Görünümün sağ altındaki **Işık açık / Işık kapalı** anahtarı, göz parıltısını ve yeni bölgesel yüzey efektlerini birlikte yönetir. Başlangıçta açıktır; kapatılınca önceki fotoğraf gölgelemesi kullanılır. Model geometrisi, burun araçları ve geçmiş değişmez; Pafta PNG/PDF seçilen ışık durumunu kullanır. Anahtar tam ekranda da erişilir. Efekt haritası bulunmayan veya Fotoğraf modunda olmayan modellerde anahtar devre dışıdır ve ipucu gösterir. Açıp kapamak dokuyu yeniden indirmez veya dispose etmez; doku modelin ömrü boyunca korunur.
+
 ## Malzeme haritası ve eski işler
 
 `Engine` başlangıcında CPU üzerinde bir kez 512 × 512 doğrusal RGB haritası ve PNG baytları hazırlanır. İstek sırasında rasterizasyon, bulanıklaştırma veya PNG kodlaması tekrarlanmaz; yalnızca hazır baytlar iş klasörüne yazılır. `R=roughness`, `G=specular`, `B=eyeCatch` kodlaması kullanılır. Öncelik varsayılan → scalp → face/forehead → nose → lips → left/right_eyeball sırasındadır. Göz kapağı/eye_region maskeleri kornea parıltısı açmaz. UV dikişleri altı piksel genişletilir; geçişlerde R/G için 1.7, B için 1.0 sigma kullanılır.

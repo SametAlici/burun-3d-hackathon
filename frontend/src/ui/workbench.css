@@ -35,7 +35,15 @@
 .workbench-timing-panel dl > div.is-total { padding-top: 6px; margin-top: 4px; border-top: 1px solid #e4ece6; color: #243b3b; font-weight: 650; }
 .workbench-timing-panel dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-timing-panel dd { margin: 0; color: #243b3b; white-space: nowrap; }
-.workbench-source { position: absolute; bottom: 19px; right: 34px; color: #53695b; font-size: 11px; }
+.workbench-source { position: absolute; bottom: 58px; right: 34px; color: #53695b; font-size: 11px; }
+.workbench-light-toggle { position: absolute; bottom: 9px; right: 24px; z-index: 7; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 9px 14px; border: 1px solid #dfe8e1; border-radius: 24px; background: #ffffffd9; color: #305e54; font-size: 12px !important; }
+.workbench-light-toggle svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.workbench-light-toggle[aria-checked="true"] { color: #fff; background: #305e54; border-color: #305e54; }
+.workbench .workbench-light-toggle:disabled { opacity: .5; }
+@media (max-width: 640px) {
+  .workbench-light-toggle { right: 16px; width: 36px; min-height: 36px; padding: 8px; }
+  .workbench-light-toggle span { display: none; }
+}
 .workbench-new { position: absolute; top: 12px; left: 30px; padding: 8px 13px; border-radius: 20px; background: #ffffffa6; color: #53695b; font-size: 11px !important; }
 .workbench-view-tools { position: absolute; z-index: 7; top: 7px; right: 24px; display: flex; align-items: center; gap: 6px; }
 .workbench-interaction { display: flex; padding: 4px; border-radius: 25px; background: #ffffffd9; }
