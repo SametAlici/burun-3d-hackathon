@@ -1071,6 +1071,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     # kırmızımsı-kahveyle yumuşakça gölgele; kenar (rim) ve açık yüzeylere dokunma.
     nose_skin_ref: np.ndarray | None = None
     col_grid: np.ndarray | None = None          # burun direği (iki delik arası) UV maskesi — AO gölgesinden muaf
+    nose_ao_grid: np.ndarray | None = None      # burun bölgesi texel AO'su (delik içi boyaması yalnız gerçek çukurda)
     if NOSE_AO and masks and "nose" in masks and len(masks["nose"]):
         try:
             F_np = np.asarray(faces)
@@ -1083,6 +1084,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             ao_t = (torch.as_tensor(ao, device=dev)[tri] * bar).sum(1).cpu().numpy()
             aog = np.ones((S, S), np.float32)
             aog[vi_idx[:, 0], vi_idx[:, 1]] = ao_t
+            nose_ao_grid = aog
             # Burun maskesi içinde (delik tabanı sığ ve aşağı açık → ao ~0.5–0.8) daha geniş eşik; dışında yalnız derin
             nm = np.zeros(len(verts), np.float32)
             nm[masks["nose"]] = 1.0
@@ -1172,6 +1174,13 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             nw_t = (torch.as_tensor(nw, device=dev)[tri] * bar).sum(1).cpu().numpy()
             ng = np.zeros((S, S), np.float32)
             ng[vi_idx[:, 0], vi_idx[:, 1]] = nw_t
+            if nose_ao_grid is not None:
+                # Boşluk ağırlığı direğin yan yüzüne taşabiliyor; orası açık yüzey (AO yüksek) olduğu halde
+                # delik içi gibi koyu boyanıp "4 delik" görüntüsü yapıyordu → yalnız gerçekten çukur yerde boya.
+                _ng0 = float((ng > 0.3).sum())
+                ng = ng * _smoothstep((0.86 - nose_ao_grid) / 0.30)
+                _dbg["cav_px_before"] = _ng0
+                _dbg["cav_px_after"] = float((ng > 0.3).sum())
             if nose_skin_ref is None:
                 if "nose" in masks and len(masks["nose"]):
                     nm_fb = np.zeros(len(verts), np.float32)
