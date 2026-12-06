@@ -105,6 +105,47 @@ def rasterize_uv(uv: UVLayout, size: int = TEX_SIZE, cache_dir: Path | None = No
 _GLCTX = None
 
 
+def build_region_mat_map(uv: UVLayout, masks: dict[str, np.ndarray], size: int = 512) -> np.ndarray | None:
+    """CPU-only linear RGB material data; geometric faces are required across UV seams.
+
+    R: roughness, G: specular strength, B: eyeball-only catchlight weight.
+    Build once per Engine, never per reconstruction or on the GPU.
+    """
+    if uv is None or not masks or getattr(uv, "faces", None) is None:
+        return None
+    faces = np.asarray(uv.faces, dtype=np.int64)
+    if not len(faces) or faces.shape != uv.ft.shape:
+        return None
+    if size < 1:
+        raise ValueError("Material map size must be positive")
+    n = int(faces.max()) + 1
+    colors = np.tile(np.array([0.68, 0.03, 0.0], np.float32), (n, 1))
+    for names, value in (
+        (("scalp",), (0.88, 0.00, 0.0)),
+        (("face", "forehead"), (0.62, 0.045, 0.0)),
+        (("nose",), (0.44, 0.09, 0.0)),
+        (("lips",), (0.30, 0.13, 0.0)),
+        (("left_eyeball", "right_eyeball"), (0.06, 0.42, 1.0)),
+    ):
+        for name in names:
+            indices = np.asarray(masks.get(name, []), dtype=np.int64).reshape(-1)
+            indices = indices[(indices >= 0) & (indices < n)]
+            colors[indices] = value
+    raster = rasterize_uv(uv, size=size)
+    valid = raster.face_id >= 0
+    if not valid.any():
+        return None
+    image = np.empty((size, size, 3), np.float32)
+    image[:] = (0.68, 0.03, 0.0)
+    triangle_colors = colors[faces[raster.face_id[valid]]]
+    image[valid] = np.sum(triangle_colors * raster.bary[valid, :, None], axis=1)
+    image = _dilate(np.rint(np.clip(image, 0, 1) * 255).astype(np.uint8), valid, iters=6)
+    # Padding before blurring keeps UV island borders free of dark data seams.
+    image[..., :2] = cv2.GaussianBlur(image[..., :2], (0, 0), 1.7)
+    image[..., 2] = cv2.GaussianBlur(image[..., 2], (0, 0), 1.0)
+    return image
+
+
 def _raster_depth(V: torch.Tensor, Fm: torch.Tensor, R: torch.Tensor, t: torch.Tensor, cam: dict, H: int, W: int):
     """nvdiffrast ile görünümün gerçek derinlik haritası (H,W) ve kapsama maskesi; kullanılamıyorsa None."""
     global _GLCTX

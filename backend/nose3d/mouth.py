@@ -56,3 +56,36 @@ def close_mouth(verts: np.ndarray, faces: np.ndarray, ft: np.ndarray | None, lip
                 vt_of[v] = int(ft[fi, c])
     new_ft = np.array([[vt_of[a], vt_of[b], vt_of[c]] for a, b, c in new_f], np.int64)
     return faces2, np.concatenate([ft, new_ft])
+
+
+def close_neck(verts: np.ndarray, faces: np.ndarray, ft: np.ndarray | None, boundary=None):
+    """Cap only the lowest closed neck rim; preserve all vertex indices and UV seams."""
+    if len(verts) == 0 or len(faces) == 0:
+        return faces, ft
+    low_y = float(verts[:, 1].min())
+    cutoff = low_y + float(np.ptp(verts[:, 1])) * 0.2
+    boundary_set = None if boundary is None else set(np.asarray(boundary, dtype=np.int64).reshape(-1).tolist())
+    candidates = []
+    edges = {tuple(map(int, edge)) for edge in np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])}
+    for loop in _boundary_loops(faces):
+        if not 6 <= len(loop) <= 250 or float(verts[loop, 1].mean()) > cutoff:
+            continue
+        if boundary_set is not None and not boundary_set.intersection(loop):
+            continue
+        if (loop[-1], loop[0]) not in edges:  # Do not bridge an open/non-manifold chain.
+            continue
+        candidates.append(loop)
+    if not candidates:
+        return faces, ft
+    loop = min(candidates, key=lambda ring: float(verts[ring, 1].mean()))[::-1]
+    new_faces = np.array([[loop[0], loop[i], loop[i + 1]] for i in range(1, len(loop) - 1)], dtype=faces.dtype)
+    new_ft = None
+    if ft is not None:
+        uv_of = {}
+        ring_set = set(loop)
+        for face, uv_face in zip(faces, ft):
+            for vertex, uv_vertex in zip(face, uv_face):
+                if int(vertex) in ring_set:
+                    uv_of.setdefault(int(vertex), int(uv_vertex))
+        new_ft = np.array([[uv_of[int(v)] for v in face] for face in new_faces], dtype=ft.dtype)
+    return np.concatenate([faces, new_faces]), None if ft is None else np.concatenate([ft, new_ft])

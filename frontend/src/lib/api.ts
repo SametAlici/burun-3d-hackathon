@@ -8,6 +8,7 @@ export interface ReconResponse {
   vmap_url: string;
   subdiv_url?: string | null;
   hair_url?: string | null;
+  region_mat_url?: string | null;
   timings: Record<string, number>;
   warnings: string[];
   errors_px: Record<string, number>;
@@ -32,6 +33,7 @@ export interface JobMeta {
   mode_used?: "full" | "fast";
   errors_px?: Record<string, number>;
   hair_file?: boolean;   // sunucu hair.json yazdıysa true (eski modellerde yok → istenmez, 404 olmaz)
+  region_mat_file?: boolean;
 }
 
 export type Slot = "front" | "right45" | "left45" | "right90" | "left90" | "bottom" | "video";

@@ -3,6 +3,17 @@
   "generatedAt": "2026-12-05T20:27:39.263385+00:00",
   "title": "Design System: Burun 3D — Anasayfa ve Stüdyo",
   "extensions": {
+    "noseTemplateCatalog": {
+      "scope": "UI selection only; no model deformation",
+      "trigger": "viewer bottom-left",
+      "panelWidth": 620,
+      "panelMaxHeight": 900,
+      "columnsDesktop": 3,
+      "columnsMobile": 2,
+      "mobileMaxWidth": 580,
+      "previewAngles": ["quarter", "profile"],
+      "assets": "6 generated grey porcelain two-view WebP illustrations"
+    },
     "viewerCamera": {
       "interactionModes": ["rotate", "pan"],
       "synchronizedComparison": true,
