@@ -120,12 +120,12 @@ async def reconstruct(
                        "NOSE_SIL") and val in ("0", "1"):
                 saved[key] = getattr(config, key)
                 setattr(config, key, int(val))
-            elif key in ("W_NOSE_SIL", "NOSE_SIL_BASE_FRAC"):    # deneme: sayısal burun silueti ayarları
+            elif key in ("W_NOSE_SIL", "NOSE_SIL_BASE_FRAC", "NOSE_SIL_TOP_MM"):    # deneme: sayısal burun silueti ayarları
                 try:
                     fv = float(val)
                 except ValueError:
                     continue
-                if 0.0 <= fv <= 5.0:
+                if 0.0 <= fv <= 100.0:
                     saved[key] = getattr(config, key)
                     setattr(config, key, fv)
         try:

@@ -57,6 +57,7 @@ W_NOSE_BOTTOM = _float("W_NOSE_BOTTOM", 1.0)
 # Ali (6 foto) ölçümü, burun dış hattı ort. sapma: kapalı 1,43 mm → açık (W=1) 0,84 mm; profil 0,56/0,70 → 0,25/0,42 mm.
 NOSE_SIL = _int("NOSE_SIL", 1)
 W_NOSE_SIL = _float("W_NOSE_SIL", 1.0)
+NOSE_SIL_TOP_MM = _float("NOSE_SIL_TOP_MM", 12.0)   # yalnız uçtan bu kadar yukarısına kadar (kök/üst sırt hariç)
 NOSE_SIL_BASE_FRAC = _float("NOSE_SIL_BASE_FRAC", 0.45)   # subnasale→uç yüksekliğinin alt bu kadarı (orta hat) hariç
 # Ek fotoğraf / video karesi bu hatadan (px) kötü oturduysa göz bölgesi dokusuna katılmaz (çift kaş / gri göz hayaleti)
 TEX_EYE_MAX_ERR_PX = _float("TEX_EYE_MAX_ERR_PX", 5.0)
