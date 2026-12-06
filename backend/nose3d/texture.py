@@ -1096,6 +1096,40 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 y_grid = np.full((S, S), tip_y + 1.0, np.float32)
                 y_grid[vi_idx[:, 0], vi_idx[:, 1]] = P[:, 1].cpu().numpy()
                 tex = clean_nostril_blobs(tex, nmg, ny_grid, y_grid, aog, tip_y, valid=valid)
+                # Burun direği (iki delik arası): gerçek delikler 3B deliklerden daha içeride kalınca ön/45°
+                # fotoğraflardaki delik koyuluğu direğin iki yanına şerit olarak basılıyordu ("4 delik" görüntüsü).
+                # Direk yanları yana baktığından ve deliğe yakın (düşük AO) olduğundan yukarıdaki temizlik
+                # yakalamıyordu → direk maskesinde (delik boşluğu hariç) direğin kendi açık teninden belirgin koyu
+                # texel'ler yerel direk teniyle doldurulur.
+                cav = masks.get("_nostril_w")
+                if cav is not None:
+                    try:
+                        cw_v = np.asarray(cav, np.float32)
+                        vv_c = np.asarray(verts)
+                        nidx_c = np.asarray(masks["nose"])
+                        cav_v = np.nonzero(cw_v > 0.05)[0]
+                        lft = cav_v[vv_c[cav_v, 0] > 0]
+                        rgt = cav_v[vv_c[cav_v, 0] < 0]
+                        if len(lft) >= 3 and len(rgt) >= 3:
+                            x_hi = float(np.percentile(vv_c[lft, 0], 15)) + 0.0015
+                            x_lo = float(np.percentile(vv_c[rgt, 0], 85)) - 0.0015
+                            y_lo = float(vv_c[cav_v, 1].min()) - 0.003
+                            nv = vv_c[nidx_c]
+                            col_sel = nidx_c[(nv[:, 0] > x_lo) & (nv[:, 0] < x_hi) & (nv[:, 1] < tip_y)
+                                             & (nv[:, 1] > y_lo) & (cw_v[nidx_c] < 0.05)]
+                            if len(col_sel) >= 6:
+                                col_v = np.zeros(len(verts), np.float32)
+                                col_v[col_sel] = 1.0
+                                if "lips" in masks and len(masks["lips"]):
+                                    col_v[np.asarray(masks["lips"])] = 0.0
+                                cg = np.zeros((S, S), np.float32)
+                                cg[vi_idx[:, 0], vi_idx[:, 1]] = (torch.as_tensor(col_v, device=dev)[tri] * bar).sum(1).cpu().numpy()
+                                tex = clean_nostril_blobs(
+                                    tex, cg, np.full((S, S), -1.0, np.float32), np.full((S, S), tip_y - 1.0, np.float32),
+                                    np.ones((S, S), np.float32), tip_y, valid=valid, dark_ratio=0.80,
+                                )
+                    except Exception as e:
+                        print("BURUN DİREĞİ TEMİZLİK HATASI:", repr(e))
             # Gölgelendirme öncesi açık burun ten rengini ölç (kapkara olmayan ten-uyarlı gölge referansı)
             open_nose = valid & (nmg > 0.5) & (aog > 0.78)
             if int(open_nose.sum()) < 50:
