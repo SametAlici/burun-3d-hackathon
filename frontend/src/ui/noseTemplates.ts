@@ -36,4 +36,5 @@ export const NOSE_TEMPLATES: readonly NoseTemplate[] = [
 ];
 
 export type TemplateAngle = "quarter" | "profile";
-export const templatePreview = (id: string) => `/nose-templates/${id}.webp`;
+// Taban yola göre (vite base "./"): uygulama alt yoldan ya da farklı porttan açılsa da resim bulunur
+export const templatePreview = (id: string) => `${import.meta.env.BASE_URL}nose-templates/${id}.webp`;
