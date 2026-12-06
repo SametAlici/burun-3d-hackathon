@@ -68,10 +68,10 @@ def read_frames(path: str | Path, n_samples: int = 36) -> list[tuple[int, np.nda
 class VideoPick:
     views: list[View]          # ek görünümler (slot = "video_<kare>")
     front: View | None         # ön fotoğraf yoksa kullanılacak en iyi düz kare
-    right45: View | None = None  # sağ çapraz fotoğraf yoksa: yaw ≈ −40° (−65…−25) en iyi kare
-    left45: View | None = None   # sol çapraz fotoğraf yoksa: yaw ≈ +40° (25…65) en iyi kare
     n_frames: int
     n_faces: int
+    right45: View | None = None  # sağ çapraz fotoğraf yoksa: yaw ≈ −40° (−65…−25) en iyi kare
+    left45: View | None = None   # sol çapraz fotoğraf yoksa: yaw ≈ +40° (25…65) en iyi kare
 
 
 def select_video_views(path: str | Path, existing_yaws: list[float] | None = None, max_views: int = 6,
