@@ -1070,6 +1070,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
     # bırakıyordu ("deri renkli oyuk"). Ortam kapanmasına göre yalnız DERİN yerleri yerel ten tonuna uyarlı sıcak
     # kırmızımsı-kahveyle yumuşakça gölgele; kenar (rim) ve açık yüzeylere dokunma.
     nose_skin_ref: np.ndarray | None = None
+    col_grid: np.ndarray | None = None          # burun direği (iki delik arası) UV maskesi — AO gölgesinden muaf
     if NOSE_AO and masks and "nose" in masks and len(masks["nose"]):
         try:
             F_np = np.asarray(faces)
@@ -1127,6 +1128,7 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                                     col_v[np.asarray(masks["lips"])] = 0.0
                                 cg = np.zeros((S, S), np.float32)
                                 cg[vi_idx[:, 0], vi_idx[:, 1]] = (torch.as_tensor(col_v, device=dev)[tri] * bar).sum(1).cpu().numpy()
+                                col_grid = cg
                                 _before = tex.copy()
                                 tex = clean_nostril_blobs(
                                     tex, cg, np.full((S, S), -1.0, np.float32), np.full((S, S), tip_y - 1.0, np.float32),
@@ -1148,6 +1150,10 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             hi = 0.68 + 0.06 * nmg
             lo = 0.20 + 0.08 * nmg
             k = np.clip((hi - aog) / (hi - lo), 0, 1)
+            if col_grid is not None:
+                # Direk yanları derin deliğe komşu olduğu için AO düşük çıkar → gölge iki koyu şerit ("4 delik")
+                # yapıyordu; delik içi zaten boşluk boyamasıyla koyulaşır, direk teni korunur.
+                k = k * (1.0 - np.clip(cv2.GaussianBlur(col_grid, (0, 0), 2.0) * 1.6, 0.0, 1.0))
             k = k * k * (3 - 2 * k)
             k = cv2.GaussianBlur(k.astype(np.float32), (0, 0), 3)
             # Kapkara değil: yerel ten rengine bağlı sıcak kırmızımsı-kahve gölge (kenar ten kalır)
