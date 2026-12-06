@@ -1181,6 +1181,29 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 ng = ng * _smoothstep((0.86 - nose_ao_grid) / 0.30)
                 _dbg["cav_px_before"] = _ng0
                 _dbg["cav_px_after"] = float((ng > 0.3).sum())
+            # Deliğin direğe bakan iç (medial) duvarı: alttan bakınca direğin yan yüzü gibi görünür; gerçekte
+            # girişte ten rengidir. Boşluk boyaması orada iki koyu çubuk ("4 delik") yapıyordu → iç duvarda
+            # (deliğin merkezinden orta hatta daha yakın ve yana, deliğe dönük normal) boyama kademeli zayıflar.
+            try:
+                cav_v = np.nonzero(nw > 0.05)[0]
+                vv_m = np.asarray(verts)
+                cx_l = vv_m[cav_v[vv_m[cav_v, 0] > 0], 0]
+                cx_r = vv_m[cav_v[vv_m[cav_v, 0] < 0], 0]
+                if len(cx_l) >= 3 and len(cx_r) >= 3:
+                    xg = np.zeros((S, S), np.float32)
+                    nxg = np.zeros((S, S), np.float32)
+                    xg[vi_idx[:, 0], vi_idx[:, 1]] = P[:, 0].cpu().numpy()
+                    nxg[vi_idx[:, 0], vi_idx[:, 1]] = N[:, 0].cpu().numpy()
+                    sgn = np.sign(xg)
+                    c_abs = np.where(xg > 0, float(np.abs(cx_l.mean())), float(np.abs(cx_r.mean())))
+                    medial_pos = _smoothstep((c_abs - np.abs(xg)) / 0.002)
+                    facing = _smoothstep((sgn * nxg - 0.15) / 0.35)
+                    medial_w = medial_pos * facing
+                    _m0 = float((ng > 0.3).sum())
+                    ng = ng * (1.0 - 0.85 * medial_w)
+                    _dbg["cav_medial_removed"] = _m0 - float((ng > 0.3).sum())
+            except Exception as e:
+                print("DELİK İÇ DUVAR HATASI:", repr(e))
             if nose_skin_ref is None:
                 if "nose" in masks and len(masks["nose"]):
                     nm_fb = np.zeros(len(verts), np.float32)
