@@ -12,10 +12,18 @@ export interface CamState {
   pose: CamPose;
   anim: { from: CamPose; to: CamPose; start: number; dur: number } | null;
   owner: string | null; // şu an sürükleyen görünüm
+  editing: boolean; // doğrudan burun düzenlemesi sırasında iki kamerayı da kilitler
+  controls: Set<{ enabled: boolean }>;
+  cancelEdit: (() => void) | null;
 }
 
 export function newCamState(pose: CamPose): CamState {
-  return { pose: { pos: pose.pos.clone(), target: pose.target.clone() }, anim: null, owner: null };
+  return { pose: { pos: pose.pos.clone(), target: pose.target.clone() }, anim: null, owner: null, editing: false, controls: new Set(), cancelEdit: null };
+}
+
+export function setCameraEditing(cam: CamState, editing: boolean) {
+  cam.editing = editing;
+  for (const control of cam.controls) control.enabled = !editing;
 }
 
 export function animateTo(cam: CamState, to: CamPose, dur = 900) {
@@ -45,6 +53,14 @@ function CamSync({
   const { camera, size } = useThree();
   const controls = useRef<OrbitControlsImpl>(null);
   const key = useRef<THREE.DirectionalLight>(null);
+  useEffect(() => {
+    const control = controls.current;
+    const state = cam.current;
+    if (!control) return;
+    control.enabled = !state.editing;
+    state.controls.add(control);
+    return () => { state.controls.delete(control); };
+  }, [cam]);
 
   // Kafa veya perspektif modu değiştiğinde kamera görüş açısını (FOV) anında güncelle
   useEffect(() => {
@@ -56,6 +72,7 @@ function CamSync({
   }, [camera, fov]);
 
   useFrame(() => {
+    if (controls.current) controls.current.enabled = !cam.current.editing;
     // Dar (dikey) tuvalde yüz kesilmesin: yatay görüş en az 0.8 en-boy oranına denk gelsin
     const pc = camera as THREE.PerspectiveCamera;
     const zoom = Math.min(1, size.width / size.height / 0.8);
@@ -107,6 +124,7 @@ function CamSync({
         minDistance={0.12}
         maxDistance={1.0}
         onStart={() => {
+          if (cam.current.editing) return;
           cam.current.anim = null;
           cam.current.owner = id;
         }}

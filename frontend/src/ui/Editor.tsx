@@ -53,6 +53,7 @@ import {
   type PerspectiveMode,
 } from "../lib/views";
 import HeadCanvas, { animateTo, newCamState, type CameraInteraction, type Look } from "./HeadCanvas";
+import NoseHandles from "./NoseHandles";
 import MeasureOverlay from "./Measurements";
 import { areToolValuesEqual, resetSingleTool } from "../lib/toolHistory";
 import useDesignSlots from "./useDesignSlots";
@@ -439,6 +440,7 @@ export default function Editor({
   const surgicalWarn = changes.length > 0 && hasSurgicalLimitWarning(mAfter);
 
   const [showMeasure, setShowMeasure] = useState(false);
+  const [directEdit, setDirectEdit] = useState(false);
   const { past, future } = history;
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [view, setView] = useState<ViewId>("right45");
@@ -547,6 +549,7 @@ export default function Editor({
 
   const selectView = useCallback(
     (v: ViewId) => {
+      if (v !== "right90" && v !== "left90") setDirectEdit(false);
       setView(v);
       animateTo(cam.current, poseForView(v));
     },
@@ -557,6 +560,11 @@ export default function Editor({
     setActiveTool(d.id);
     if (d.view !== view) selectView(d.view);
   };
+
+  const previewDirectEdit = useCallback((next: ToolValues) => {
+    valuesRef.current = next;
+    setValues(next);
+  }, [setValues]);
 
   const reset = () => {
     const next = zeroValues();
@@ -582,6 +590,7 @@ export default function Editor({
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
+        if (cam.current.editing) return;
         if (e.shiftKey) redo();
         else undo();
       }
@@ -733,7 +742,7 @@ export default function Editor({
         className={`workbench-viewer${fullscreen ? " is-fullscreen" : ""}`}
         aria-label="3D karşılaştırma alanı"
       >
-        <DesignSlots state={designs.state} onSelect={(selection) => { designs.select(selection); setActiveTool(null); setSelectedTemplateId(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
+        <DesignSlots state={designs.state} onSelect={(selection) => { cam.current.cancelEdit?.(); setDirectEdit(false); designs.select(selection); setActiveTool(null); setSelectedTemplateId(null); }} onRename={designs.rename} onSave={designs.save} storageStatus={designs.storageStatus} />
         <div className="workbench-viewport">
         <div className="workbench-cameras" role="group" aria-label="Referans görünüm">
           {VIEWS.map((item) => (
@@ -898,7 +907,13 @@ export default function Editor({
                   interaction={interaction}
                   ghostGeometry={showGhost ? before : null}
                   faceFade={ghostFaceFade}
-                  overlay={showMeasure ? <MeasureOverlay m={mAfter} /> : null}
+                  overlay={<>
+                    {showMeasure && <MeasureOverlay m={mAfter} />}
+                    {directEdit && !busy && !readOnly && <NoseHandles rig={rig} positions={afterDisplayPos} values={values} cam={cam}
+                      getValues={() => valuesRef.current}
+                      onPreview={previewDirectEdit} onCommit={commit}
+                      onBegin={(kind) => { setActiveTool(kind === "hump" ? "hump" : "tipProjection"); setTab(kind === "hump" ? "bridge" : "tip"); }} />}
+                  </>}
                 />
               </div>
             </div>
@@ -981,7 +996,7 @@ export default function Editor({
           <button type="button" aria-pressed={mode === "side"} onClick={() => setMode("side")}>
             Yan yana
           </button>
-          <button type="button" aria-pressed={mode === "curtain"} onClick={() => setMode("curtain")}>
+          <button type="button" aria-pressed={mode === "curtain"} onClick={() => { setDirectEdit(false); setMode("curtain"); }}>
             Perde
           </button>
           <span className="workbench-compare-sep" aria-hidden="true" />
@@ -994,6 +1009,16 @@ export default function Editor({
             Hayalet
           </button>
         </div>
+
+        <button type="button" className="direct-edit-toggle" aria-label="3B tut-çek düzenleme" aria-pressed={directEdit}
+          disabled={!!busy || readOnly} title="Profilde kemer ve burun ucunu doğrudan sürükleyerek düzenleyin"
+          onClick={() => {
+            if (directEdit) setDirectEdit(false);
+            else { setMode("side"); setDirectEdit(true); selectView(view === "left90" ? "left90" : "right90"); }
+          }}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="14" cy="15" r="2" /><path d="m7.5 6.5 5 7M6 9v7M3 13l3 3 3-3M14 11V4M11 7l3-3 3 3" /></svg>
+          <span>3B tut-çek</span>
+        </button>
 
         <button type="button" className="workbench-light-toggle" role="switch" aria-label="Yüzey ışığı"
           aria-checked={canAdjustSurfaceLight && surfaceLightEnabled} disabled={!canAdjustSurfaceLight}
