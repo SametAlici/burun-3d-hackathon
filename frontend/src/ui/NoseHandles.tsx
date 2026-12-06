@@ -94,11 +94,14 @@ function Handle({ kind, ...props }: Props & { kind: NoseHandle }) {
       const dx = (projected[1].x - projected[0].x) * size.width / 2;
       const dy = -(projected[1].y - projected[0].y) * size.height / 2;
       const distance = Math.hypot(dx, dy);
-      const separation = Math.max(0, (44 - distance) / 2) * (kind === "hump" ? -1 : 1);
-      const x = distance > 0.01 ? dx / distance * separation : 0;
+      const separation = Math.max(0, (48 - distance) / 2) * (kind === "hump" ? -1 : 1);
+      const anchorScreenX = (projected[kind === "hump" ? 0 : 1].x + 1) * size.width / 2;
+      const padding = button.current.offsetWidth / 2 + 3;
+      const rawX = distance > 0.01 ? dx / distance * separation : 0;
+      const x = Math.max(padding - anchorScreenX, Math.min(size.width - padding - anchorScreenX, rawX));
       const y = distance > 0.01 ? dy / distance * separation : separation;
       button.current.style.transform = `translate(${x}px, ${y}px)`;
-      const screenX = (projected[kind === "hump" ? 0 : 1].x + 1) * size.width / 2 + x;
+      const screenX = anchorScreenX + x;
       button.current.dataset.labelSide = screenX > size.width - 145 ? "left" : "right";
       tether.current.setAttribute("x2", String(x));
       tether.current.setAttribute("y2", String(y));
