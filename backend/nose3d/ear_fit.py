@@ -383,6 +383,7 @@ def _measure_component_scales(
     d_up: np.ndarray | None,
     s_cut: float | None = None,
     step: float = 1.0,
+    allow_body_as_outer: bool = False,
 ) -> tuple[float, float]:
     """Ayrık veya yarımada kulak bileşeninden (scale_h, scale_w) ölçer; belirsiz eksende ihtiyatlı yedeğe düşer."""
     iso = math.sqrt(max(A_det, 1.0) / max(A_flame, 1.0))
@@ -417,6 +418,9 @@ def _measure_component_scales(
     c_h = c_b_hi - c_b_lo
 
     hair_or_bg = (seg_win == HAIR) | (seg_win == BG)
+    if allow_body_as_outer:
+        # Kulak FACE_SKIN iken kulak memesi/arkasındaki boyun BODY_SKIN dış sınır sayılır
+        hair_or_bg = hair_or_bg | (seg_win == BODY_SKIN)
     k3 = np.ones((3, 3), dtype=np.uint8)
     ring = (cv2.dilate(comp_b.astype(np.uint8), k3) > 0) & (~comp_b)
     ry, rx = np.nonzero(ring)
@@ -573,6 +577,7 @@ def _detect_peninsula_ear(
     d_ant: np.ndarray,
     d_up: np.ndarray,
     px_per_m: float,
+    allow_body_as_outer: bool = False,
 ) -> tuple[float, float, float, float, float] | None:
     """Yanak cildine bitişik kulakları (saç/arka plana uzanan yarımada) kesit profiliyle ayırır."""
     x0, y0, _, _ = win_box
@@ -600,7 +605,10 @@ def _detect_peninsula_ear(
         return None
 
     # Arka kenar koruması: pencerenin en arka şeridi saç veya arka plan olmalı (kel kafada tüm arka cilt olur)
+    # Kulak yalnız FACE_SKIN ile aranıyorsa kulak arkasındaki boyun (BODY_SKIN) de dış sınır kabul edilir
     hair_or_bg = (seg_win == HAIR) | (seg_win == BG)
+    if allow_body_as_outer:
+        hair_or_bg = hair_or_bg | (seg_win == BODY_SKIN)
     s_min_all, s_max_all = float(s_ant.min()), float(s_ant.max())
     strip_w = max(3.0, 0.14 * (s_max_all - s_min_all))
     back_strip = (s_ant <= s_min_all + strip_w) & (np.abs(s_up) <= 0.90 * ear_h)
@@ -787,7 +795,7 @@ def _detect_peninsula_ear(
 
     sh, sw = _measure_component_scales(
         comp, flame_mask, seg_win, win_box, cu_flame, cv_flame, A_det, A_flame, d_ant, d_up,
-        s_cut=s_cut, step=step,
+        s_cut=s_cut, step=step, allow_body_as_outer=allow_body_as_outer,
     )
     return u_c, v_c, A_det, sh, sw
 
@@ -803,6 +811,7 @@ def _detect_ear_in_view(
     d_ant: np.ndarray,
     d_up: np.ndarray,
     px_per_m: float,
+    allow_body_as_outer: bool = False,
 ) -> tuple[float, float, float, float, float] | None:
     """Tek bir görünümde gerçek kulağın (cu_det, cv_det, A_det, scale_h, scale_w) değerlerini bulur; belirsizse None."""
     x0, y0, x1, y1 = win_box
@@ -856,6 +865,7 @@ def _detect_ear_in_view(
         det = _detect_peninsula_ear(
             face_win, seg_win, img_win, flame_mask, win_box,
             cu_flame, cv_flame, A_flame, d_ant, d_up, px_per_m,
+            allow_body_as_outer=True,
         )
         if det is not None:
             return det
@@ -923,15 +933,33 @@ def _detect_ear_behind_sideburn(
     # Kulak satırları: teni favori çizgisinin belirgin arkasına uzanan satırlar (yanak bu satırlara katılmaz)
     rows = (sb > b_lo - 0.45 * h) & (sb < b_hi + 0.45 * h)
     post = rows & (sa < a_line - 0.12 * h)
+    used_face_only = False
     if face_win is not None:
         # Kulak çoğu kez yüz teni, boyun vücut teni → önce yalnız yüz teni (boyun kulağa karışmasın)
         fs = face_win[sy, sx].astype(bool)
         if (post & fs).sum() >= 0.5 * post.sum() and (post & fs).sum() >= 30:
             post = post & fs
+            used_face_only = True
     if post.sum() < 30:
         _DIAG.append(f"yan5 n={int(post.sum())} h={h:.0f}"); return None
-    # Pencere kenarına dayanan bölge kırpılmış demektir (kulak penceredan büyük / yanlış bölge) → güvenme
+    # Kopuk şakak/alın ten parçalarının b_top'u yukarı çekmesini engelle: FLAME kulağıyla en çok örtüşen bağlı bileşeni al
     Hw, Ww = skin_win.shape
+    post_mask = np.zeros((Hw, Ww), dtype=np.uint8)
+    post_mask[sy[post], sx[post]] = 1
+    n_pcc, plab, pstats, _ = cv2.connectedComponentsWithStats(post_mask, connectivity=8)
+    if n_pcc > 2:
+        near_f = cv2.dilate((flame_mask > 0).astype(np.uint8), np.ones((7, 7), dtype=np.uint8)) > 0
+        best_cid, best_ov, best_area = 0, -1, 0
+        for cid in range(1, n_pcc):
+            ov = int(np.count_nonzero((plab == cid) & near_f))
+            ar = int(pstats[cid, cv2.CC_STAT_AREA])
+            if ov > best_ov or (ov == best_ov and ar > best_area):
+                best_cid, best_ov, best_area = cid, ov, ar
+        if best_cid > 0:
+            post = post & (plab[sy, sx] == best_cid)
+    if post.sum() < 30:
+        _DIAG.append(f"yan5b n={int(post.sum())} h={h:.0f}"); return None
+    # Pencere kenarına dayanan bölge kırpılmış demektir (kulak penceredan büyük / yanlış bölge) → güvenme
     px_, py_ = sx[post], sy[post]
     edge_frac = float(np.mean((px_ <= 1) | (px_ >= Ww - 2) | (py_ <= 1) | (py_ >= Hw - 2)))
     if edge_frac > 0.01:
@@ -941,11 +969,11 @@ def _detect_ear_behind_sideburn(
     b_bot = float(np.percentile(sb[post], 2))
     a_post = float(np.percentile(sa[post], 2))
 
-    # Üst/alt/arka kenarların dışındaki şeritlerin saç/arka plan (ten dışı) olup olmadığını denetle
+    # Üst/alt/arka kenarların dışındaki şeritlerin saç/arka plan (veya yalnız FACE_SKIN seçildiyse boyun) olduğunu denetle
     yy_g, xx_g = np.mgrid[0:Hw, 0:Ww]
     ga, gb = coords(xx_g.astype(np.float64), yy_g.astype(np.float64))
     if seg_win is not None:
-        non_skin = (seg_win == HAIR) | (seg_win == BG)
+        non_skin = (seg_win != FACE_SKIN) if used_face_only else ((seg_win == HAIR) | (seg_win == BG))
     else:
         non_skin = ~(skin_win.astype(bool))
 
@@ -1016,6 +1044,9 @@ def _fit_single_ear(
     scales_w: list[float] = []
     weights: list[float] = []
     used_views: list[str] = []
+    # Tam profile yakın (cos ≥ 0.78, ~±90°) görünüm varsa eğik 45° tahminlere göre önceliklidir
+    profile_cos_min = 0.78
+    has_profile_candidate = False
 
     for view in views:
         try:
@@ -1047,6 +1078,8 @@ def _fit_single_ear(
             if cos_val <= COS_MIN:
                 _DIAG.append(f"{slot}:cos={cos_val:.2f}")
                 continue
+            if cos_val >= profile_cos_min:
+                has_profile_candidate = True
 
             px_per_m = f / z_c
             if not math.isfinite(px_per_m) or px_per_m <= 10.0:
@@ -1092,6 +1125,23 @@ def _fit_single_ear(
     if not weights:
         return np.zeros(3, dtype=np.float64), 1.0, 1.0, [], False
 
+    # Tam profile yakın (cos ≥ 0.78) en az bir görünüm başarılı olduysa yalnız onları kullan (45° kısaltması bozmasın)
+    prof_idx = [i for i, wv in enumerate(weights) if wv >= profile_cos_min]
+    oblique_only = False
+    if prof_idx:
+        shifts_3d = [shifts_3d[i] for i in prof_idx]
+        scales_h = [scales_h[i] for i in prof_idx]
+        scales_w = [scales_w[i] for i in prof_idx]
+        weights = [weights[i] for i in prof_idx]
+        used_views = [used_views[i] for i in prof_idx]
+    else:
+        # 90° profil görünümü mevcut olduğu halde kulak bulunamadıysa (saç örtülü / belirsiz),
+        # kısaltılmış 45° görünüme güvenip kulağı şakağa fırlatma; karşı taraf varsa simetri aynalar.
+        if has_profile_candidate:
+            _DIAG.append("profil-basarisiz-egik-atlandi")
+            return np.zeros(3, dtype=np.float64), 1.0, 1.0, [], False
+        oblique_only = True
+
     w_arr = np.asarray(weights, dtype=np.float64)
     w_sum = float(w_arr.sum())
     if w_sum <= 1e-12:
@@ -1099,12 +1149,12 @@ def _fit_single_ear(
 
     shift_3d = (np.stack(shifts_3d, axis=0) * w_arr[:, None]).sum(axis=0) / w_sum
     scale_h = float(np.dot(np.asarray(scales_h, dtype=np.float64), w_arr) / w_sum)
-    scale_w = float(np.dot(np.asarray(scales_w, dtype=np.float64), w_arr) / w_sum)
+    scale_w = 1.0 if oblique_only else float(np.dot(np.asarray(scales_w, dtype=np.float64), w_arr) / w_sum)
 
-    # Sıkıştırma: |shift_y| ≤ 7 mm, |shift| ≤ 15 mm, scale_h ve scale_w ∈ [0.85, 1.25]
-    max_shift_y_m = MAX_APPLY_SHIFT_Y_MM / 1000.0
+    # Sıkıştırma: profilde |shift_y| ≤ 7 mm, |shift| ≤ 15 mm; yalnız eğik 45° varsa daha ihtiyatlı (4 mm / 6 mm)
+    max_shift_y_m = (4.0 if oblique_only else MAX_APPLY_SHIFT_Y_MM) / 1000.0
     shift_3d[1] = float(np.clip(shift_3d[1], -max_shift_y_m, max_shift_y_m))
-    max_shift_m = MAX_APPLY_SHIFT_MM / 1000.0
+    max_shift_m = (6.0 if oblique_only else MAX_APPLY_SHIFT_MM) / 1000.0
     shift_norm = float(np.linalg.norm(shift_3d))
     if shift_norm > max_shift_m and shift_norm > 1e-12:
         shift_3d = shift_3d * (max_shift_m / shift_norm)
@@ -1236,7 +1286,7 @@ def _verify_front_ear_top(
         c_e = seg[ve[in_e], ue[in_e]]
         return float(np.mean((c_e == FACE_SKIN) | (c_e == BODY_SKIN)))
 
-    has_front_ear_skin = max(_ear_skin_frac(0.0), _ear_skin_frac(0.5 * sy_orig)) >= 0.20
+    has_front_ear_skin = max(_ear_skin_frac(0.0), _ear_skin_frac(0.5 * sy_orig)) >= 0.10
     top_base = base_xz[top_local]
 
     def _top_on_bg_or_hair(sy: float) -> bool:
@@ -1252,7 +1302,7 @@ def _verify_front_ear_top(
             c = seg[vi[in_b], ui[in_b]]
             is_bad = (c == BG) | ((c == HAIR) if has_front_ear_skin else False)
             bad[in_b] = is_bad
-        return float(bad.mean()) >= 0.50
+        return float(bad.mean()) >= 0.35
 
     if not _top_on_bg_or_hair(sy_orig):
         return shift_m

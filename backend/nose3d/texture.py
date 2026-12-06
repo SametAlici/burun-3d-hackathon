@@ -405,6 +405,47 @@ def clean_nostril_blobs(
     return out
 
 
+def shade_nostril_cavity(
+    tex: np.ndarray,
+    cavity_w: np.ndarray,
+    skin_ref: np.ndarray,
+    valid: np.ndarray | None = None,
+    *,
+    blur_sigma: float | None = None,
+) -> np.ndarray:
+    """Derinleştirilmiş burun deliği boşluğunu gerçekçi, sıcak kırmızımsı-kahve gölgeyle boyar (saf NumPy/OpenCV).
+
+    Dış kenar (rim, cavity_w≈0) ten renginde kalır; kenarın hemen içindeki vestibül pembe/sıcak gölgeli ten tonunu
+    korur; en derin merkez ise kapkara olmadan yerel ten parlaklığının ≈0.25–0.35'i düzeyinde sıcak kırmızımsı-kahveye
+    yumuşakça geçer.
+    """
+    tex_f = np.asarray(tex, dtype=np.float32)
+    if tex_f.ndim != 3 or tex_f.shape[2] != 3:
+        raise ValueError(f"tex (H, W, 3) boyutunda olmalıdır, gelen: {tex_f.shape}")
+    H, W = tex_f.shape[:2]
+    cw = np.clip(np.asarray(cavity_w, dtype=np.float32), 0.0, 1.0)
+    if float(cw.max()) <= 1e-4:
+        return tex_f.copy()
+    skin = np.clip(np.asarray(skin_ref, dtype=np.float32).reshape(3), 0.10, 0.98)
+
+    sig = float(blur_sigma) if blur_sigma is not None else max(1.5, min(2.5, max(H, W) / 1024.0))
+    ng = cv2.GaussianBlur(cw, (0, 0), sig) if sig > 0.0 else cw
+
+    # Kenar (ng <= 0.08) tamamen ten kalır; vestibül (0.08..0.50) pembe/sıcak ten; en derin merkez (0.30..0.80) koyu gölge
+    vest_m = _smoothstep((ng - 0.08) / 0.42)
+    deep_m = _smoothstep((ng - 0.30) / 0.50)
+
+    # Yerel ten tonuna uyarlı sıcak kırmızımsı vestibül ve derin gölge renkleri (en derinde ≈0.25–0.35 parlaklık)
+    vest_col = np.clip(skin * np.array([0.75, 0.55, 0.49], np.float32), 0.06, 0.95)
+    deep_col = np.clip(skin * np.array([0.38, 0.23, 0.19], np.float32), 0.04, 0.85)
+    cav_col = vest_col[None, None, :] * (1.0 - deep_m[..., None]) + deep_col[None, None, :] * deep_m[..., None]
+
+    alpha = (0.92 * vest_m)[..., None]
+    if valid is not None:
+        alpha = alpha * np.asarray(valid, dtype=np.float32)[..., None]
+    return np.clip(tex_f * (1.0 - alpha) + cav_col * alpha, 0.0, 1.0)
+
+
 def winner_take_all_weights(
     weights: np.ndarray,
     region_mask: np.ndarray,
@@ -565,14 +606,49 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
         ball = torch.as_tensor(bsel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
     # Kulaklar: FLAME kulağı gerçek kulakla birebir örtüşmez ve ön/45° fotoğraflar kulağı çok yatık görür → kulak
     # arkasındaki saç/arka plan kulağa boyanıp "kayma" yapıyordu. Kulağa yalnız ona dik bakan görünümler ve yalnız
-    # segmentasyonda ten olan pikseller katılır.
+    # segmentasyonda ten olan pikseller katılır. Her kulak tarafı (sol/sağ) ayrı izlenir.
     ear = torch.zeros(T, dtype=torch.bool, device=dev)
+    ear_sides: dict[str, torch.Tensor] = {}
     if masks:
+        F_np0 = np.asarray(faces)
         asel = np.zeros(len(verts), bool)
         for k in ("left_ear", "right_ear"):
-            if k in masks:
-                asel[masks[k]] = True
-        ear = torch.as_tensor(asel[np.asarray(faces)].sum(1) >= 2, device=dev)[fid]
+            if k in masks and len(masks[k]):
+                s_v = np.zeros(len(verts), bool)
+                s_v[np.asarray(masks[k])] = True
+                asel |= s_v
+                ear_sides[k] = torch.as_tensor(s_v[F_np0].sum(1) >= 2, device=dev)[fid]
+        ear = torch.as_tensor(asel[F_np0].sum(1) >= 2, device=dev)[fid]
+    # Saçlı kafada kulak çevresindeki (üst/arka) kafa derisi halkası: gerçek kulak 3B kulaktan birkaç mm taşınca
+    # kafa derisine pembe kulak yaması / çift kulak boyamasını engellemek için kullanılır (kel kafayı etkilemez).
+    scalp_pure = torch.zeros(T, dtype=torch.bool, device=dev)
+    scalp_halo = torch.zeros(T, dtype=torch.bool, device=dev)
+    if masks and "scalp" in masks and len(masks["scalp"]) and ear_sides:
+        F_np0 = np.asarray(faces)
+        v_np0 = np.asarray(verts, np.float32)
+        sc_v = np.zeros(len(verts), bool)
+        sc_v[np.asarray(masks["scalp"])] = True
+        for pk in ("left_ear", "right_ear", "face", "forehead", "neck", "lips", "nose"):
+            if pk in masks and len(masks[pk]):
+                sc_v[np.asarray(masks[pk])] = False
+        if sc_v.any():
+            scalp_pure = torch.as_tensor(sc_v[F_np0].sum(1) >= 2, device=dev)[fid]
+            halo_v = np.zeros(len(verts), bool)
+            sc_idx = np.nonzero(sc_v)[0]
+            sc_pts = v_np0[sc_idx]
+            for ek in ("left_ear", "right_ear"):
+                if ek not in masks or not len(masks[ek]):
+                    continue
+                ep = v_np0[np.asarray(masks[ek])]
+                y_lobe_e = float(ep[:, 1].min())
+                z_mid_e = float(ep[:, 2].mean())
+                cand = (sc_pts[:, 1] >= y_lobe_e + 0.003) & (sc_pts[:, 2] <= z_mid_e + 0.015)
+                if np.any(cand):
+                    c_pts = sc_pts[cand]
+                    d2 = ((c_pts[:, None, :] - ep[None, :, :]) ** 2).sum(-1).min(axis=1)
+                    halo_v[sc_idx[cand][d2 <= 0.030 ** 2]] = True
+            if halo_v.any():
+                scalp_halo = torch.as_tensor(halo_v[F_np0].sum(1) >= 2, device=dev)[fid]
     lip_lock = torch.zeros(T, dtype=torch.bool, device=dev)
     if masks and "lips" in masks:
         lsel = np.zeros(len(verts), bool)
@@ -676,10 +752,11 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             w = torch.where(ball, w * _eye_opening_weight(view, u, v, H, W, dev), w)
         seg = getattr(view, "seg", None)
         if ear.any():
-            k_a = ((cos - 0.5) / 0.25).clamp(0, 1)
+            # Kulak kepçesi dış kenarı (helix) profilde bile cos≈0.35–0.55'e eğilir; 3×3 erozyon kenarı yemeden saçı eler
+            k_a = ((cos - 0.35) / 0.25).clamp(0, 1)
             w = torch.where(ear, w * k_a * k_a * (3 - 2 * k_a), w)
             if seg is not None:
-                skin = cv2.erode(np.isin(seg, (2, 3)).astype(np.uint8), np.ones((5, 5), np.uint8))
+                skin = cv2.erode(np.isin(seg, (2, 3)).astype(np.uint8), np.ones((3, 3), np.uint8))
                 sk = torch.as_tensor(skin, device=dev)[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)]
                 w = torch.where(ear, w * sk.float(), w)
         if seg is not None:
@@ -688,6 +765,19 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             person = cv2.erode(((seg != 0) & (seg != 4)).astype(np.uint8), np.ones((7, 7), np.uint8))
             pm = torch.as_tensor(person, device=dev)
             w = w * pm[v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)].float()
+            # Saçlı kafada kulak çevresindeki (üst/arka) kafa derisine gerçek kulak teninin (pembe yama / çift kulak)
+            # boyanmasını engelle; kel kafada (saç oranı < %40) devreye girmez.
+            if scalp_halo.any() and scalp_pure.any():
+                vis_sc = vis & scalp_pure
+                if int(vis_sc.sum()) >= 100:
+                    seg_t = torch.as_tensor(seg, device=dev)
+                    sv = seg_t[v[vis_sc].round().long().clamp(0, H - 1), u[vis_sc].round().long().clamp(0, W - 1)]
+                    if float((sv == 1).float().mean()) >= 0.40:
+                        not_skin = 1 - cv2.dilate(np.isin(seg, (2, 3)).astype(np.uint8), np.ones((3, 3), np.uint8))
+                        ns = torch.as_tensor(not_skin, device=dev)[
+                            v.round().long().clamp(0, H - 1), u.round().long().clamp(0, W - 1)
+                        ]
+                        w = torch.where(scalp_halo, w * ns.float(), w)
             # Boyun / çene altı: kazak ve saç pikselleri boyun kenarına siyah sivri çizgi olarak taşıyordu → yalnız ten
             if strict.any():
                 skin_n = cv2.erode(np.isin(seg, (2, 3)).astype(np.uint8), np.ones((5, 5), np.uint8))
@@ -745,10 +835,16 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             if bool(zt.any()):
                 Lk = (C * torch.tensor([0.299, 0.587, 0.114], device=dev)).sum(-1)   # (K,T)
                 wmax = Wt.max(0).values
-                strong = Wt >= 0.2 * wmax[None]
-                Lmax = torch.where(strong, Lk, torch.full_like(Lk, -1.0)).max(0).values
-                dark = strong & (Lk < Lmax[None] - 0.12) & zt[None]
-                Wt = torch.where(dark, Wt * 0.03, Wt)
+                # Burun yan duvarında ön fotoğrafın ağırlığı yan fotoğraftan küçük olabilir (cos^3);
+                # %8 eşiği temiz ten gören ön görünümün referansa katılmasını sağlar.
+                ref_elig = (Wt >= 0.08 * wmax[None]) & (Wt > 1e-4)
+                Lmax = torch.where(ref_elig, Lk, torch.full_like(Lk, -1.0)).max(0).values
+                # Kirpik merkezi ve gri kenar yarı gölgesi (penumbra) için yumuşak zayıflatma
+                diff = Lmax[None] - Lk
+                t_g = ((diff - 0.07) / 0.06).clamp(0.0, 1.0)
+                att = 1.0 - 0.98 * (t_g * t_g * (3.0 - 2.0 * t_g))
+                rel_dark = (Wt > 0) & (Lmax[None] > 0) & (Lk < 0.85 * Lmax[None]) & zt[None]
+                Wt = torch.where(rel_dark, Wt * att, Wt)
         except Exception as e:
             print("KİRPİK HAYALETİ FİLTRE HATASI:", repr(e))
     coverage = {s: float((Wt[k] > 0).float().mean()) for k, s in enumerate(slots)}
@@ -774,34 +870,62 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
             del Ck, Wk, out_c
         except Exception as e:  # hizalama başarısızsa hizalamasız devam
             print("UV HİZALAMA HATASI:", repr(e))
-    # Kulaklar: farklı hiza hatalı birden fazla fotoğrafı harmanlamak kulakta hayalet/bozulma yapıyor →
-    # kulak texel'lerinde en yüksek cos (profil) veren tek en iyi görünümü seç, görünüm sınırında ~3 texel yumuşak geçiş.
+    # Kulaklar: farklı hiza hatalı birden fazla fotoğrafı harmanlamak veya kulak içinde görünümler arası atlamak
+    # çift kulak / bozulma yapıyor → her kulak (sol/sağ) için en yüksek profil+ten kapsamasına sahip TEK en iyi
+    # görünümü tüm kulakta önceliklendir, yanak/kulak sınırında ~3 texel yumuşak geçiş uygula.
     if EAR_WTA and ear.any() and len(slots) > 1:
         r_, c_ = vi_idx[:, 0], vi_idx[:, 1]
-        ear_grid = np.zeros((S, S), bool)
-        ear_grid[r_, c_] = ear.cpu().numpy()
-        ys, xs = np.nonzero(ear_grid)
-        if len(ys):
+        cos_stack = torch.stack(cos_scores)                                # (K,T)
+        K = len(slots)
+        side_list = list(ear_sides.values()) if ear_sides else [ear]
+        for side_t in side_list:
+            if not bool(side_t.any()):
+                continue
+            # Bu kulak tarafı için toplam profil×ten kapsamasına göre tek en iyi görünümü seç
+            w_side = Wt[:, side_t]                                         # (K, Te)
+            c_side = cos_stack[:, side_t]                                  # (K, Te)
+            view_q = (w_side * (c_side ** 2)).sum(dim=1)
+            k_best = int(torch.argmax(view_q).item())
+            if float(view_q[k_best]) > 0.0:
+                cov_best = float((w_side[k_best] > 1e-4).float().mean())
+                # En iyi görünüm kulağın kayda değer kısmını görüyorsa, çok yatık görünümlerin (ön/alttan/karşı)
+                # erozyonla boşalan kulak kenarına arka plan veya kayık doku basmasını önle
+                if cov_best >= 0.35:
+                    for k_i in range(K):
+                        if k_i == k_best:
+                            continue
+                        mean_cos_i = float(c_side[k_i].mean())
+                        if mean_cos_i < 0.55:
+                            Wt[k_i, side_t] = 0.0
+
+            ear_grid = np.zeros((S, S), bool)
+            ear_grid[r_, c_] = side_t.cpu().numpy()
+            ys, xs = np.nonzero(ear_grid)
+            if not len(ys):
+                continue
             pad = 16
             r0, r1 = max(0, int(ys.min()) - pad), min(S, int(ys.max()) + pad + 1)
             c0, c1 = max(0, int(xs.min()) - pad), min(S, int(xs.max()) + pad + 1)
             box_idx = np.nonzero((r_ >= r0) & (r_ < r1) & (c_ >= c0) & (c_ < c1))[0]
-            if len(box_idx):
-                box_idx_t = torch.as_tensor(box_idx, dtype=torch.long, device=dev)
-                rb, cb = r_[box_idx] - r0, c_[box_idx] - c0
-                K = len(slots)
-                W_box = np.zeros((K, r1 - r0, c1 - c0), np.float32)
-                S_box = np.zeros((K, r1 - r0, c1 - c0), np.float32)
-                W_box[:, rb, cb] = Wt[:, box_idx_t].cpu().numpy()
-                S_box[:, rb, cb] = torch.stack(cos_scores)[:, box_idx_t].cpu().numpy()
-                W_box = winner_take_all_weights(
-                    W_box,
-                    ear_grid[r0:r1, c0:c1],
-                    scores=S_box,
-                    valid=valid[r0:r1, c0:c1],
-                    transition_px=3.0,
-                )
-                Wt[:, box_idx_t] = torch.as_tensor(W_box[:, rb, cb], dtype=Wt.dtype, device=dev)
+            if not len(box_idx):
+                continue
+            box_idx_t = torch.as_tensor(box_idx, dtype=torch.long, device=dev)
+            rb, cb = r_[box_idx] - r0, c_[box_idx] - c0
+            W_box = np.zeros((K, r1 - r0, c1 - c0), np.float32)
+            S_box = np.zeros((K, r1 - r0, c1 - c0), np.float32)
+            W_box[:, rb, cb] = Wt[:, box_idx_t].cpu().numpy()
+            S_box[:, rb, cb] = cos_stack[:, box_idx_t].cpu().numpy()
+            # En iyi görünümün geçerli (ten) olduğu her kulak texel'inde yamalı geçiş yerine tutarlı biçimde kazanması
+            if float(view_q[k_best]) > 0.0:
+                S_box[k_best] = np.where(W_box[k_best] > 1e-6, S_box[k_best] + 2.0, S_box[k_best])
+            W_box = winner_take_all_weights(
+                W_box,
+                ear_grid[r0:r1, c0:c1],
+                scores=S_box,
+                valid=valid[r0:r1, c0:c1],
+                transition_px=3.0,
+            )
+            Wt[:, box_idx_t] = torch.as_tensor(W_box[:, rb, cb], dtype=Wt.dtype, device=dev)
     if MULTIBAND:
         # İki bantlı harmanlama (Brown & Lowe): düşük frekans (renk/ışık tonu) geniş yumuşak ağırlıklarla → dikiş ve
         # fotoğraflar arası renk sıçraması kaybolur; yüksek frekans (gözenek, kıl) en iyi gören fotoğraftan → netlik.
@@ -838,10 +962,29 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 sc_face = sc[F_np].sum(1) >= 2
                 sc_t = valid & sc_face[np.clip(raster.face_id, 0, len(F_np) - 1)]
                 ks, us = known & sc_t, unknown_valid & sc_t
-                if ks.sum() > 500 and us.any():
+                min_ks = max(80, int(500 * (S / 2048.0) ** 2))
+                if ks.sum() > min_ks and us.any():
                     tex = _fill_unseen_on_mesh(tex, ks, us, raster, F_np, len(verts))
             except Exception as e:
                 print("SAÇ BÖLGESİ DOLGU HATASI:", repr(e))
+        # Kulakların görülmeyen (arka/kenar) kısımları yalnız o kulağın kendi görülen ten renginden dolsun:
+        # aksi halde genel dolgu komşu koyu saçı kulak kenarına/arkasına sızdırıp kirli koyu sınır yapıyordu.
+        if masks:
+            F_np = np.asarray(faces)
+            min_ke = max(20, int(80 * (S / 2048.0) ** 2))
+            for ek in ("left_ear", "right_ear"):
+                if ek not in masks or not len(masks[ek]):
+                    continue
+                try:
+                    ev = np.zeros(len(verts), bool)
+                    ev[np.asarray(masks[ek])] = True
+                    ef = ev[F_np].sum(1) >= 2
+                    et = valid & ef[np.clip(raster.face_id, 0, len(F_np) - 1)]
+                    ke, ue = known & et, unknown_valid & et
+                    if ke.sum() > min_ke and ue.any():
+                        tex = _fill_unseen_on_mesh(tex, ke, ue, raster, F_np, len(verts))
+                except Exception as e:
+                    print("KULAK DOLGU HATASI:", repr(e))
     # Göz küresinin kapak arkasında kalan kısmı: dolgu orayı ten rengine çekiyordu → yandan bakınca göz aralığında
     # "deri renkli küre + ikinci kirpik çizgisi" görünüyordu. O gözün kendi göz akı rengiyle (hafif gölgeli) doldur.
     if masks:
@@ -874,8 +1017,9 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 up = up * up * (3 - 2 * up) * g
                 tex = tex * (1 - 0.18 * up[..., None])
     # Burun deliği içi ve kanat–yanak oluğu: fotoğraflar buraları görmez ya da çok yatık görür, dolgu ten rengi
-    # bırakıyordu ("deri renkli oyuk"). Ortam kapanmasına göre yalnız DERİN yerleri koyulaştır (delik içi ≈ gölge),
-    # oluklara hafif gölge; açık yüzeylere (ao ≥ ~0.7) dokunma → fotoğrafın iyi gördüğü renk aynı kalır.
+    # bırakıyordu ("deri renkli oyuk"). Ortam kapanmasına göre yalnız DERİN yerleri yerel ten tonuna uyarlı sıcak
+    # kırmızımsı-kahveyle yumuşakça gölgele; kenar (rim) ve açık yüzeylere dokunma.
+    nose_skin_ref: np.ndarray | None = None
     if NOSE_AO and masks and "nose" in masks and len(masks["nose"]):
         try:
             F_np = np.asarray(faces)
@@ -903,31 +1047,50 @@ def bake_texture(verts: np.ndarray, faces: np.ndarray, uv: UVLayout, views: list
                 y_grid = np.full((S, S), tip_y + 1.0, np.float32)
                 y_grid[vi_idx[:, 0], vi_idx[:, 1]] = P[:, 1].cpu().numpy()
                 tex = clean_nostril_blobs(tex, nmg, ny_grid, y_grid, aog, tip_y, valid=valid)
-            hi = 0.72 + 0.10 * nmg
-            lo = 0.18 + 0.12 * nmg
+            # Gölgelendirme öncesi açık burun ten rengini ölç (kapkara olmayan ten-uyarlı gölge referansı)
+            open_nose = valid & (nmg > 0.5) & (aog > 0.78)
+            if int(open_nose.sum()) < 50:
+                open_nose = valid & (nmg > 0.3)
+            if int(open_nose.sum()) >= 10:
+                nose_skin_ref = np.median(tex[open_nose], axis=0).astype(np.float32)
+            else:
+                nose_skin_ref = np.array([0.62, 0.44, 0.36], np.float32)
+            hi = 0.68 + 0.06 * nmg
+            lo = 0.20 + 0.08 * nmg
             k = np.clip((hi - aog) / (hi - lo), 0, 1)
             k = k * k * (3 - 2 * k)
             k = cv2.GaussianBlur(k.astype(np.float32), (0, 0), 3)
-            # Delik içi düz siyah değil: deri tonundan koyu kırmızımsı kahveye kademeli geçiş (gerçek burun deliği)
-            inner = np.array([0.13, 0.07, 0.06], np.float32)
-            dark = tex * 0.35 * 0.5 + inner[None, None, :] * 0.5
-            a = (0.92 * k)[..., None]
+            # Kapkara değil: yerel ten rengine bağlı sıcak kırmızımsı-kahve gölge (kenar ten kalır)
+            ao_inner = np.clip(nose_skin_ref * np.array([0.44, 0.28, 0.23], np.float32), 0.05, 0.90)
+            dark = tex * 0.48 * 0.5 + ao_inner[None, None, :] * 0.5
+            ao_str = 0.58 if "bottom" in slots else 0.70
+            a = (ao_str * k)[..., None]
             tex = tex * (1 - a) + np.minimum(dark, tex) * a
         except Exception as e:  # gölge eklenemezse doku olduğu gibi kalır
             print("BURUN AO HATASI:", repr(e))
-    # Derinleştirilmiş burun deliği boşluğu: iç duvarlar fotoğraflarda görünmez → gerilmiş doku / ten şeritleri yerine
-    # gerçek delik içi gibi koyu kırmızımsı kahve (kenarda yumuşak geçiş)
+    # Derinleştirilmiş burun deliği boşluğu: kenar (rim) ten renginde, vestibül pembe/sıcak gölgeli ten,
+    # en derin merkez ise yerel ten parlaklığının ≈0.25–0.35'i düzeyinde sıcak kırmızımsı-kahve
     if masks is not None and masks.get("_nostril_w") is not None:
         try:
             nw = np.asarray(masks["_nostril_w"], np.float32)
             nw_t = (torch.as_tensor(nw, device=dev)[tri] * bar).sum(1).cpu().numpy()
             ng = np.zeros((S, S), np.float32)
             ng[vi_idx[:, 0], vi_idx[:, 1]] = nw_t
-            ng = cv2.GaussianBlur(ng, (0, 0), 2)
-            a = np.clip((ng - 0.15) / 0.55, 0, 1)
-            a = (a * a * (3 - 2 * a))[..., None] * valid[..., None]
-            inner = np.array([0.11, 0.06, 0.05], np.float32)
-            tex = tex * (1 - 0.95 * a) + inner[None, None, :] * 0.95 * a
+            if nose_skin_ref is None:
+                if "nose" in masks and len(masks["nose"]):
+                    nm_fb = np.zeros(len(verts), np.float32)
+                    nm_fb[masks["nose"]] = 1.0
+                    nmg_fb = np.zeros((S, S), np.float32)
+                    nmg_fb[vi_idx[:, 0], vi_idx[:, 1]] = (torch.as_tensor(nm_fb, device=dev)[tri] * bar).sum(1).cpu().numpy()
+                    sel_fb = valid & (nmg_fb > 0.3) & (ng < 0.05)
+                    nose_skin_ref = (
+                        np.median(tex[sel_fb], axis=0).astype(np.float32)
+                        if int(sel_fb.sum()) >= 10
+                        else np.array([0.62, 0.44, 0.36], np.float32)
+                    )
+                else:
+                    nose_skin_ref = np.array([0.62, 0.44, 0.36], np.float32)
+            tex = shade_nostril_cavity(tex, ng, nose_skin_ref, valid=valid)
         except Exception as e:
             print("DELİK İÇİ BOYAMA HATASI:", repr(e))
     # Saç ayrıntısı: kafa tepesi/arkası fotoğraflarda görünmez ya da çok yatık görünür → düz "kask" yerine

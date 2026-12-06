@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-DEPTH_MM = 3.5          # en derin noktada içeri itme (mm)
+DEPTH_MM = 2.6          # en derin noktada içeri itme (mm — dik siyah duvar yapmadan doğal açıklık)
 AO_SEED = 0.80          # bu değerin altındaki AO → delik tohumu
 MID_GAP_M = 0.0015      # kolumella şeridi (orta hat ±1,5 mm) korunur
 
@@ -119,8 +119,11 @@ def deepen_nostrils(verts: np.ndarray, faces: np.ndarray, masks: dict, depth_mm:
                         hops[j] = d
                         nxt.append(j)
             cur = nxt
-        t = np.clip(hops / 1.0, 0, 1)   # FLAME çukuru 1–2 halka derin: içteki halka tam derinlik
-        w = np.where(cav, t * t * (3 - 2 * t), 0.0)
+        # Kenar (hops=0) sabit kalır; ≥2 halkalı boşlukta vestibülden tabana 2 adımda yumuşak derinleşir
+        max_hop = int(hops[cav].max()) if cav.any() else 1
+        denom = 2.0 if max_hop >= 2 else 1.0
+        t = np.clip(hops / denom, 0.0, 1.0)
+        w = np.where(cav, t * t * (3.0 - 2.0 * t), 0.0)
         axis = np.array([0.0, 1.0, -0.35])
         axis /= np.linalg.norm(axis)
         move = (depth_mm / 1000.0) * w
@@ -128,8 +131,9 @@ def deepen_nostrils(verts: np.ndarray, faces: np.ndarray, masks: dict, depth_mm:
         # Burun sırtının üstüne çıkmasın
         over = out[:, 1] > tip_y + 0.008
         out[over] = v[over]
-        # Doku için boşluk ağırlığı: kenar 0.5 (geçiş), içerisi 1 — delik içi fotoğrafta görünmez, koyu boyanacak
-        info["cavity_w"] = np.where(cav, 0.5 + 0.5 * w, 0.0).astype(np.float32)
+        # Doku için boşluk ağırlığı: kenar (hops=0, w=0) 0 kalır (rim ten rengi korunur),
+        # vestibülden derin merkeze doğru 0 → 1 yumuşak yükselir
+        info["cavity_w"] = np.where(cav, w, 0.0).astype(np.float32)
         info.update(applied=True, n_left=counts.get("left", 0), n_right=counts.get("right", 0),
                     max_depth_mm=round(float(move.max() * 1000), 2))
         return out.astype(np.asarray(verts).dtype), info

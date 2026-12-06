@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from nose3d.texture import clean_nostril_blobs, winner_take_all_weights  # noqa: E402
+from nose3d.texture import clean_nostril_blobs, shade_nostril_cavity, winner_take_all_weights  # noqa: E402
 
 try:
     import torch as _torch  # noqa: F401
@@ -349,3 +349,97 @@ def test_bake_texture_ear_wta_prefers_profile_and_skin_seg(tmp_path):
     cols = res.image[valid][ear_center].astype(np.float32).mean(0)
     # Profil (yeşil) baskın olmalı, 45° (kırmızı) hayalet/karışım yapmamalı
     assert cols[1] > 160 and cols[1] > 3.0 * cols[0], cols
+
+
+def test_shade_nostril_cavity_warm_gradient_rim_skin_vestibule_pinkish():
+    """Burun deliği gölgesi: kenar ten kalmalı, vestibül sıcak pembe-ten, en derin merkez 0.25–0.35 parlaklıkta sıcak kahve."""
+    H, W = 96, 96
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r = np.hypot(yy - 48.0, xx - 48.0)
+    # 0 (dış/rim, r >= 18) → 1 (en derin merkez, r <= 5)
+    cw = np.clip((18.0 - r) / 13.0, 0.0, 1.0).astype(np.float32)
+
+    for skin in (np.array([0.68, 0.48, 0.39], np.float32), np.array([0.46, 0.31, 0.24], np.float32)):
+        skin_l = float(0.2126 * skin[0] + 0.7152 * skin[1] + 0.0722 * skin[2])
+        # Hem açık ten hem de fotoğraftan kapkara gelmiş delik içi üzerinde doğrula
+        for base_inner in (skin, np.array([0.04, 0.02, 0.02], np.float32)):
+            tex = np.broadcast_to(skin[None, None, :], (H, W, 3)).copy()
+            tex[r <= 6.0] = base_inner
+            out = shade_nostril_cavity(tex, cw, skin, blur_sigma=1.5)
+            # 1) Kenar (r >= 22) tamamen ten kalmalı
+            assert np.allclose(out[48, 72], skin, atol=1e-4)
+            # 2) Vestibül (r ≈ 14, cw ≈ 0.30): sıcak pembe/gölgeli ten (0.55..0.90 × L_skin, R > G > B)
+            vest = out[48, 62]
+            vest_l = float(0.2126 * vest[0] + 0.7152 * vest[1] + 0.0722 * vest[2])
+            assert 0.50 <= vest_l / skin_l <= 0.92, (vest, vest_l / skin_l)
+            assert vest[0] > vest[1] > vest[2], vest
+            # 3) En derin merkez (r = 0): kapkara değil, 0.25–0.35 × L_skin sıcak kırmızımsı-kahve
+            deep = out[48, 48]
+            deep_l = float(0.2126 * deep[0] + 0.7152 * deep[1] + 0.0722 * deep[2])
+            assert 0.23 <= deep_l / skin_l <= 0.36, (deep, deep_l / skin_l)
+            assert deep[0] > deep[1] > deep[2], deep
+
+
+@_needs_torch
+def test_bake_texture_ear_halo_blocks_pink_ear_bleed_on_hairy_scalp(tmp_path):
+    """Saçlı kafada kulak çevresindeki (arka/üst) kafa derisine taşan pembe kulak teni boyanmamalı, saç dolmalı."""
+    from nose3d.segment import FACE_SKIN, HAIR
+
+    v, f, uv = uv_sphere()
+    raster = rasterize_uv(uv, size=256, cache_dir=tmp_path)
+    w, h = 240, 320
+
+    # +x yanını kulak, arkasındaki/üstündeki bölgeyi saçlı kafa derisi olarak işaretle
+    ear_verts = np.nonzero((v[:, 0] > 0.07) & (np.abs(v[:, 1]) < 0.025) & (np.abs(v[:, 2]) < 0.025))[0]
+    scalp_verts = np.nonzero((v[:, 0] > 0.0) & ((v[:, 1] > -0.02) | (v[:, 2] < -0.01)))[0]
+    scalp_verts = np.setdiff1d(scalp_verts, ear_verts)
+
+    # Profil görüntüsünde kafa saçı koyu kahve (HAIR), ancak gerçek kulak biraz geriye taşıp pembe (FACE_SKIN) düşmüş
+    img = np.full((h, w, 3), (45, 38, 32), np.uint8)
+    seg = np.full((h, w), HAIR, np.uint8)
+    # Gerçek kulak kutusu (kulak u∈[106,134], v∈[143,177]) + arkasına sızan pembe kenar (u∈[134,154])
+    img[142:178, 106:154] = (230, 140, 130)
+    seg[142:178, 106:154] = FACE_SKIN
+
+    views = [View(slot="left90", image=img, lmk=np.zeros((478, 2), np.float32), yaw=90, seg=seg)]
+    cams = {"left90": cam(90, w, h)}
+    res = bake_texture(v, f, uv, views, cams, raster=raster, masks={"left_ear": ear_verts, "scalp": scalp_verts})
+
+    valid = raster.face_id >= 0
+    tri = f[raster.face_id[valid]]
+    P = (v[tri] * raster.bary[valid][..., None]).sum(1)
+    # Kulağın hemen arkasındaki kafa derisi (z < -0.025, kulak memesi üstü): pembe (230,140,130) DEĞİL koyu saç olmalı
+    behind_ear = (P[:, 0] > 0.06) & (P[:, 1] > -0.014) & (P[:, 1] < 0.020) & (P[:, 2] < -0.024) & (P[:, 2] > -0.044)
+    assert behind_ear.sum() > 10
+    col_b = res.image[valid][behind_ear].astype(np.float32).mean(0)
+    assert col_b[0] < 110, f"Kafa derisine pembe kulak sızdı: {col_b}"
+
+
+@_needs_torch
+def test_bake_texture_eyelash_ghost_suppressed_with_low_weight_front(tmp_path):
+    """Burun yan duvarında yüksek ağırlıklı yan görünüm koyu kirpik hayaleti taşısa bile, düşük ağırlıklı temiz ön ten baskın olmalı."""
+    v, f, uv = uv_sphere()
+    raster = rasterize_uv(uv, size=128, cache_dir=tmp_path)
+    w, h = 240, 320
+
+    # Burun sırtı (+z ön üst) maskesi
+    nose_verts = np.nonzero((v[:, 2] > 0.05) & (np.abs(v[:, 0]) < 0.035) & (v[:, 1] > -0.03) & (v[:, 1] < 0.045))[0]
+    skin_col = (195, 145, 120)
+    img_front = np.full((h, w, 3), skin_col, np.uint8)
+    img_side = np.full((h, w, 3), skin_col, np.uint8)
+    # Yan görünümde burun üst yan duvarına düşen koyu kirpik şeridi (siyah-kahve)
+    img_side[90:155, :] = (30, 22, 20)
+
+    v_front = View(slot="front", image=img_front, lmk=np.zeros((478, 2), np.float32), yaw=0, weight=0.45)
+    v_side = View(slot="left45", image=img_side, lmk=np.zeros((478, 2), np.float32), yaw=45, weight=1.0)
+    cams = {"front": cam(0, w, h), "left45": cam(45, w, h)}
+    res = bake_texture(v, f, uv, [v_front, v_side], cams, raster=raster, masks={"nose": nose_verts})
+
+    valid = raster.face_id >= 0
+    tri = f[raster.face_id[valid]]
+    P = (v[tri] * raster.bary[valid][..., None]).sum(1)
+    # Burun sırtı üst yan duvarı (y > tip_y + 0.008)
+    bridge_side = (P[:, 2] > 0.065) & (P[:, 0] > 0.012) & (P[:, 0] < 0.030) & (P[:, 1] > 0.014) & (P[:, 1] < 0.036)
+    assert bridge_side.sum() > 10
+    col = res.image[valid][bridge_side].astype(np.float32).mean(0)
+    assert col[0] > 140, f"Kirpik hayaleti bastırılmadı: {col}"

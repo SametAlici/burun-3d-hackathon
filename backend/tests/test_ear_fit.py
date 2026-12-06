@@ -818,3 +818,73 @@ def test_sideburn_relaxed_band_and_min_pixels():
     assert det is not None
     _, cv, _ = det
     assert abs((cv - cv_f) - 5.0) < 4.0
+
+
+def test_face_skin_ear_with_body_skin_neck_detected_cleanly():
+    """Kulak+yanak FACE_SKIN iken kulak arkasında/altında BODY_SKIN boyun bulunması yarımada tespitini bozmamalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_ears()
+    left_ear = masks["left_ear"]
+    c_prof = _cam(90.0, w, h)
+
+    shift_true_m = np.array([0.0, 0.003, -0.004], dtype=np.float64)
+    seg = _render_head_and_ear_seg(v, f, left_ear, c_prof, w, h, shift_m=shift_true_m, scale=1.0)
+    ys_e, xs_e = np.nonzero(seg == FACE_SKIN)
+    u_front = int(xs_e.min()) + 4
+    v_mid = int(ys_e.mean())
+    # Ön yanak FACE_SKIN (kulağa bitişik), kulağın arka-altında ise BODY_SKIN boyun (kisi3/kisi12 profil maskesi)
+    seg[(seg == HAIR) & (np.arange(w)[None, :] <= u_front)] = FACE_SKIN
+    neck_zone = (seg == HAIR) & (np.arange(h)[:, None] >= v_mid) & (np.arange(w)[None, :] > u_front)
+    seg[neck_zone] = BODY_SKIN
+
+    view = View(slot="left90", image=np.zeros((h, w, 3), dtype=np.uint8), seg=seg)
+    _, info = fit_ears(v, f, [view], {"left90": c_prof}, masks, log=None)
+
+    assert info["left"]["prof_ok"] is True, info["left"]
+    shift_rec_mm = np.array(info["left"]["shift_mm"], dtype=np.float64)
+    assert float(np.linalg.norm(shift_rec_mm - shift_true_m * 1000.0)) < 3.0, (shift_rec_mm, shift_true_m * 1000.0)
+
+
+def test_profile_failed_rejects_oblique_45_fallback():
+    """90° profil görünümü varken kulak bulunamadıysa (saç örtülü), kısaltılmış 45° görünüm kulağı fırlatmamalı."""
+    w, h = 600, 800
+    v, f, masks = _make_head_with_ears()
+    left_ear = masks["left_ear"]
+    c_90 = _cam(90.0, w, h)
+    c_50 = _cam(50.0, w, h)  # cos ≈ 0.76 < 0.78 (eğik görünüm)
+    blank = np.zeros((h, w, 3), dtype=np.uint8)
+
+    # 90° profilde kulak saçla örtülü (tespit başarısız); 50° eğik görünümde kayık cilt yaması var
+    seg_90 = _render_head_and_ear_seg(v, f, left_ear, c_90, w, h, draw_ear=False)
+    seg_50 = _render_head_and_ear_seg(
+        v, f, left_ear, c_50, w, h, shift_m=np.array([0.0, 0.008, -0.008]), scale=1.0
+    )
+    views = [View(slot="left90", image=blank, seg=seg_90), View(slot="left45", image=blank, seg=seg_50)]
+    v_out, info = fit_ears(v, f, views, {"left90": c_90, "left45": c_50}, masks, log=None)
+
+    assert info["left"]["prof_ok"] is False, info["left"]
+    assert "profil-basarisiz-egik-atlandi" in info["left"]["reasons"], info["left"]
+    assert np.array_equal(v_out, v)
+
+
+def test_sideburn_ignores_disconnected_temple_blob():
+    """Favori arkası tespitte kulağın üstündeki kopuk şakak/alın ten parçası kulağı yukarı çekmemeli."""
+    from nose3d.ear_fit import _detect_ear_behind_sideburn
+
+    H = W = 220
+    flame = np.zeros((H, W), np.uint8)
+    flame[95:145, 85:130] = 1
+    fy, fx = np.nonzero(flame)
+    cu_f, cv_f = float(fx.mean()), float(fy.mean())
+
+    skin = np.zeros((H, W), np.uint8)
+    skin[20:200, 125:205] = 1   # yüz/şakak teni (favori x=125)
+    skin[95:145, 85:130] = 1    # gerçek kulak (FLAME ile aynı yükseklikte, kayma ≈ 0)
+    skin[74:82, 95:115] = 1     # kulağın üstünde saçla ayrılmış kopuk şakak teni lekesi
+
+    det = _detect_ear_behind_sideburn(
+        skin.astype(bool), flame, (0, 0, W, H), cu_f, cv_f, np.array([1.0, 0.0]), np.array([0.0, -1.0]), float(flame.sum())
+    )
+    assert det is not None
+    _, cv, _ = det
+    assert abs(cv - cv_f) < 3.0, (cv, cv_f)
