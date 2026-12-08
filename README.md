@@ -48,3 +48,13 @@ harmanlama) → Loop alt bölümleme → GLB. Ek eğitilmiş model kullanılmaz;
 ## Gizlilik
 
 Yüz fotoğrafları yalnızca GPU sunucusunda geçici iş klasöründe işlenir, iş bitince silinir, hiçbir üçüncü tarafa gönderilmez ve repoya eklenmez.
+
+## Lisans
+
+Bu projenin kendi kodu [PolyForm Noncommercial 1.0.0](LICENSE) lisansıyla paylaşılır:
+kişisel kullanım, eğitim, araştırma ve kâr amacı gütmeyen kurumlar için serbesttir; **ticari kullanım yasaktır**.
+Kopyalayan veya değiştiren herkes `LICENSE` dosyasını ve içindeki `Required Notice:` satırını korumalıdır.
+Ticari kullanım için ekiple iletişime geçin.
+
+Yukarıdaki tablodaki üçüncü taraf bileşenler (FLAME, MediaPipe, nvdiffrast, örnek 3D modeller vb.) bu lisansa
+dahil değildir; her biri kendi lisansına tabidir.
